@@ -1,0 +1,21 @@
+[project]
+name = "sunreeview"
+version = "0.1.0"
+description = "sunReeview: a spaced-repetition flashcard app ported from Anki to pure Python, with GitHub-based deck sharing"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+sunreeview = "sunreeview:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]

@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+
+# Tools
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# sunReeview local data (rebuilt from git)
+*.sqlite
+*.sqlite-journal
+.sunreeview-cache/
+
+# macOS
+.DS_Store
+
+# Claude Code local settings (may contain secrets)
+.claude/settings.local.json
+
+# shucle source clones (read-only, not committed)
+src/shucle-proto/
+src/shucle-gitlab-ci/
+src/shucle-gopkg/
+src/shucle-svc-gopkg/
+src/shucle-demand/
+src/shucle-server/
+src/shucle-platform-web/
+src/shucle-rider-android/
+src/shucle-driver-android/
+src/shucle-taxi-driver-android/
+src/shucle-operation-tool-doc/
+src/shucle-map/
