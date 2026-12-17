@@ -41,6 +41,7 @@ from _ref_fold import ref_fold
 from sunreeview import events as ev
 from sunreeview.ids import Aliases
 from sunreeview.store import fold as fo
+from sunreeview.store.lines import parse_stored_line
 
 DEV = "d-k3q7x2m6a4tb"
 
@@ -375,3 +376,44 @@ def test_T27_concurrent_answers_record_forks_and_count_both() -> None:
 # ---------------------------------------------------------------------------
 # Property tests (hypothesis, derandomized)
 # ---------------------------------------------------------------------------
+
+
+def unknown_line(seq: int, ts: int, op: str = "future", val: Any = 1, k: str = "ovr") -> bytes:
+    """The text of an unknown ``ovr`` op or ``cfg`` key line, as a newer writer would write it."""
+    if k == "cfg":
+        body = f'"k":"cfg","key":"{op}","scope":"all","val":{val}'
+    else:
+        body = f'"k":"ovr","op":"{op}","tgt":"{CARD}","val":{val}'
+    return f'{{"v":1,"seq":{seq},"ts":{ts},{body}}}'.encode()
+
+
+def parsed_unknown(raw: bytes, dev: str = DEV_A) -> ev.UnknownEvent:
+    e = parse_stored_line(raw, dev)
+    assert isinstance(e, ev.UnknownEvent)
+    return e
+
+
+def test_packed_left_is_read_as_is_and_folds_to_another_state() -> None:
+    """Contract 6.4 rule 3a: a left of 1000 or more is accepted but never reduced.
+
+    The reader does not take the remainder of 1000, so 1001 and 1 are different states.
+    """
+    packed = fold_pairs(pairs(DEV, [rev(1, 1_700_000_000_000, after=after(left=1001))]))
+    plain = fold_pairs(pairs(DEV, [rev(1, 1_700_000_000_000, after=after(left=1))]))
+    assert packed.sched[CARD].left == 1001
+    assert fo.digest(packed) != fo.digest(plain)
+
+
+def test_CI38_an_unknown_line_with_an_infinite_float_is_skipped_not_rejected() -> None:
+    """A value the serializer refuses (1e999 reads as infinity) must not stop the lenient reader."""
+    for k in ("ovr", "cfg"):
+        raw = unknown_line(5, 1_700_000_000_000, "pin", "[1e999,1]", k)
+        e = parsed_unknown(raw)
+        assert e.k == k and e.line
+        other = parsed_unknown(unknown_line(5, 1_700_000_000_000, "pin", "[1e999,2]", k))
+        assert other.line != e.line  # a different line stays a different key
+        # Folded: the line is skipped and counted, and the same line twice counts once.
+        st = fold_pairs([(DEV_A, e), (DEV_A, parsed_unknown(raw))])
+        assert st.unknown_skipped == 1 and not st.integrity_errors
+    kind = parse_stored_line(b'{"v":1,"seq":1,"ts":1700000000000,"k":"zzz","x":1e999}', DEV_A)
+    assert isinstance(kind, ev.UnknownEvent) and kind.k == "zzz"

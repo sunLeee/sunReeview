@@ -74,6 +74,7 @@ from sunreeview.ids import (
     new_device_id,
     split_event_id,
 )
+from sunreeview.store.lines import parse_stored_line
 
 try:  # POSIX only. Windows support is not implemented (6.10 rule 6).
     import fcntl
@@ -1016,11 +1017,17 @@ def resolve_device_fork(
     moved_old = {e.seq for e in unsent}
     moved_sorted = sorted(moved_old)
 
-    # What the server already undoes in the old device (6.6 rule 4 allows one undo per target).
+    # What the server already undoes in the old device. A moved undo of such a target adds
+    # nothing (the cancel set is a union) and only raises a double_undo warning, so it is
+    # dropped. The other install may be a newer app (14.2): a line of an unknown kind or one
+    # that does not parse cannot be an undo this app knows, so the scan skips it.
     server_undone: list[tuple[int, int]] = list(other_undo_ranges)
     for data in server.values():
         for raw in data.split(b"\n")[:-1]:
-            line = parse_line(raw, device_id=old_device_id, strict=False, limits=limits)
+            try:
+                line = parse_stored_line(raw, old_device_id, limits)
+            except EventError:
+                continue
             if isinstance(line, Undo) and line.td in (None, old_device_id):
                 server_undone.append((line.tgt, line.to if line.to is not None else line.tgt))
     undone = _merge_ranges(server_undone)

@@ -450,3 +450,25 @@ def test_T13_a_resolved_fork_folds_like_the_server_plus_the_original_unsent_line
             assert result.retargeted_undos == len(sent_undos), trial
         else:
             assert not sent_undos, trial
+
+
+def test_T13_a_server_line_of_an_unknown_kind_or_a_corrupt_server_line_does_not_stop_the_fork(
+    tmp_path: Path,
+) -> None:
+    """The other install may be a newer app (14.2): the undo scan skips lines it cannot read."""
+    local_events: list[ev.Event] = [
+        _rev(1, T0),
+        _rev(2, T0 + 1),
+        ev.Undo(seq=3, ts=T0 + 2, tgt=2),  # unsent undo of the sent line 2
+        ev.Undo(seq=4, ts=T0 + 3, tgt=1),  # unsent undo of the sent line 1
+    ]
+    _write_local(tmp_path, local_events)
+    unknown = b'{"v":1,"seq":3,"ts":%d,"k":"zzz","x":1}\n' % (T0 + 2)
+    server_undo = _lines([ev.Undo(seq=4, ts=T0 + 4, tgt=1)])
+    garbage = b"not json at all\n"
+    server = {"2026-12.jsonl": _lines(local_events[:2]) + unknown + server_undo + garbage}
+    result = el.resolve_device_fork(layout_of(tmp_path), DEV, server, new_device_id_=NEW_DEV)
+    assert result.forked
+    # Line 1 is undone on the server (a known undo after the unknown line): that unsent undo
+    # is dropped. Line 2 is not, so its undo moves on.
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (1, 1, 1)
