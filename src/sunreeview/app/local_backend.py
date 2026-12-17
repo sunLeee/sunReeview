@@ -334,6 +334,22 @@ class LocalBackend:
 
     # ----- StudyBackend ---------------------------------------------------------------
 
+    def stats(self, deck: str | None) -> dict[str, Any]:
+        """Learner statistics for ``/api/stats`` (``None``: every deck).
+
+        Reads through its own connection: the stats route runs on another worker thread.
+        """
+        from sunreeview.stats.learner import learner_stats
+
+        if deck is not None and deck not in {d.deck_id for d in self.list_decks()}:
+            raise NotFoundError("There is no deck with that id.")
+        day, offset = self._day_off()
+        conn = ca.connect(self.layout.cache_path)
+        try:
+            return learner_stats(conn, day, offset, deck=deck)
+        finally:
+            conn.close()
+
     def list_decks(self) -> list[DeckSummary]:
         snap = self._snapshot()
         result = []
