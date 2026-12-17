@@ -25,7 +25,7 @@ import tempfile
 import threading
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
@@ -87,6 +87,15 @@ _MATH_SCRIPT = (
     "<script>if (window.SrMath) { window.SrMath.render(document.getElementById('sr-card')); }"
     "</script>"
 )
+# Image files a card frame may fetch from the media folder (no SVG: it can carry script).
+_FRAME_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+_FRAME_IMG_SRC = re.compile(r"""(<img\b[^>]*?\bsrc=["'])/media/""", re.IGNORECASE)
 _UNSAFE_NAME_CHARS = re.compile(r"[^\w.\- ]")
 
 # Base style of a card frame. The card CSS comes after it and wins.
@@ -194,6 +203,7 @@ class StudyApi:
             Route("/", self._index, methods=["GET"]),
             Route("/static/{path:path}", self._static, methods=["GET"]),
             Route("/card/frame/{frame_id}", self._frame, methods=["GET"]),
+            Route("/card/frame/{frame_id}/media/{name}", self._frame_media, methods=["GET"]),
             Route(CARD_ASSET_PREFIX + "{path:path}", self._card_asset, methods=["GET"]),
             Route("/api/decks", self._guard(self._decks), methods=["GET"]),
             Route("/api/study/next", self._guard(self._next), methods=["GET"]),
@@ -263,12 +273,41 @@ class StudyApi:
         if parts is None:
             return error_response("not_found", 404)
         dark = request.query_params.get("dark") == "1"
-        document = build_frame_document(parts[0], parts[1], dark=dark)
+        frame_id = request.path_params["frame_id"]
+        # A card frame has an opaque origin and sends no cookie, so its images go through the
+        # frame's own path (see _frame_media) instead of /media/.
+        inner = _FRAME_IMG_SRC.sub(
+            lambda m: f"{m.group(1)}/card/frame/{quote(frame_id)}/media/", parts[0]
+        )
+        document = build_frame_document(inner, parts[1], dark=dark)
         csp = CARD_CSP
         if has_math(parts[0]):
             # The Host header passed the allowlist check in the security middleware.
             csp = card_csp_with_assets(f"{request.url.scheme}://{request.headers['host']}")
         return HTMLResponse(document, headers={"Content-Security-Policy": csp})
+
+    async def _frame_media(self, request: Request) -> Response:
+        """An image of the media folder for a card frame. The frame id is the capability: it must
+        be a live frame. Only png, jpg, gif and webp files are served (never SVG or HTML)."""
+        with self._frames_lock:
+            known = request.path_params["frame_id"] in self._frames
+        name = request.path_params["name"]
+        media_type = _FRAME_IMAGE_TYPES.get(PurePosixPath(name).suffix.lower())
+        backend = self.backend
+        if not known or backend is None or media_type is None or "\\" in name or "\x00" in name:
+            return error_response("not_found", 404)
+        try:
+            found = await self._call(backend.media_path, name)
+            target = ensure_safe_path(found.parent, found.name)
+        except (NotFoundError, UnsafePathError, OSError):
+            return error_response("not_found", 404)
+        if not target.is_file():
+            return error_response("not_found", 404)
+        return FileResponse(
+            target,
+            media_type=media_type,
+            headers={"Content-Security-Policy": MEDIA_CSP, "Cache-Control": "private, no-store"},
+        )
 
     async def _card_asset(self, request: Request) -> Response:
         """KaTeX files and mathrender.js for card frames (no token, see security.py)."""

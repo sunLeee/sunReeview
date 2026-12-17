@@ -7,6 +7,8 @@
   <title>sunReeview</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/static/editor/editor.css">
   <link rel="stylesheet" href="/static/notes.css">
 </head>
 <body class="notes-page">
@@ -144,13 +146,6 @@
         </div>
         <p id="editor-meta" class="muted small"></p>
         <div id="editor-error" class="notice error" role="alert" hidden></div>
-        <div class="nb-format" role="toolbar" aria-label="서식" data-n-label="fmt.label">
-          <button type="button" class="btn" data-fmt="bold" data-n="fmt.bold" data-n-title="fmt.boldTip"><b>B</b></button>
-          <button type="button" class="btn" data-fmt="italic" data-n="fmt.italic" data-n-title="fmt.italicTip"><i>I</i></button>
-          <button type="button" class="btn" data-fmt="br" data-n="fmt.br">줄바꿈</button>
-          <button type="button" class="btn" data-fmt="cloze" data-n="fmt.cloze" data-n-title="fmt.clozeTip">cloze</button>
-          <button type="button" class="btn" data-fmt="cloze-same" data-n="fmt.clozeSame" data-n-title="fmt.clozeSameTip">cloze 같은 번호</button>
-        </div>
         <form id="editor-form" class="nb-form" novalidate>
           <div id="editor-fields"></div>
           <div class="field">
@@ -200,13 +195,6 @@
         <label for="add-deck" data-n="add.deck">덱</label>
         <select id="add-deck" class="input"></select>
       </div>
-      <div class="nb-format" role="toolbar" aria-label="서식" data-n-label="fmt.label">
-        <button type="button" class="btn" data-fmt="bold" data-n="fmt.bold"><b>B</b></button>
-        <button type="button" class="btn" data-fmt="italic" data-n="fmt.italic"><i>I</i></button>
-        <button type="button" class="btn" data-fmt="br" data-n="fmt.br">줄바꿈</button>
-        <button type="button" class="btn" data-fmt="cloze" data-n="fmt.cloze">cloze</button>
-        <button type="button" class="btn" data-fmt="cloze-same" data-n="fmt.clozeSame">cloze 같은 번호</button>
-      </div>
       <div id="add-fields"></div>
       <div class="field">
         <label for="add-tags" data-n="edit.tags">태그</label>
@@ -232,6 +220,12 @@
     </form>
   </dialog>
 
+  <script src="/static/vendor/katex/katex.min.js"></script>
+  <script src="/static/vendor/katex/contrib/mhchem.min.js"></script>
+  <script src="/static/vendor/katex/contrib/auto-render.min.js"></script>
+  <script src="/static/mathrender.js"></script>
+  <script src="/static/editor/toolbar.js"></script>
+  <script src="/static/editor/editor.js"></script>
   <script src="/static/notes.js"></script>
 </body>
 </html>

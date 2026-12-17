@@ -183,6 +183,7 @@ class DemoNotes:
             "deck_name": self.demo._decks[note.deck_id].name,
             "notetype_id": nt.id_key,
             "notetype_name": nt.name,
+            "notetype_kind": nt.kind,
             "fields": {f.name: note.values.get(f.name, "") for f in nt.fields},
             "tags": sorted(note.tags),
             "cards": cards,

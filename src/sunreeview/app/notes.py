@@ -549,6 +549,7 @@ class NotesMixin:
             "deck_name": store.decks[entry.deck_id].name,
             "notetype_id": nt.id_key,
             "notetype_name": nt.name,
+            "notetype_kind": nt.kind,
             "fields": {f.name: rnote.fields.get(f.name, "") for f in nt.fields},
             "tags": self._effective_tags(entry, register),
             "cards": cards,
