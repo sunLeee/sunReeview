@@ -1,0 +1,86 @@
+sunReeview 고지문 (NOTICE)
+
+이 파일은 scripts/gen_notice.py가 NOTICE.template에서 생성합니다. 손으로 고치지 않습니다.
+고칠 내용은 NOTICE.template, third_party/vendor.toml, third_party/ported.toml,
+uv.lock에 있는 의존성 중 하나에 반영합니다.
+
+sunReeview @@VERSION@@
+
+================================================================================
+1. 출처와 라이선스
+================================================================================
+
+sunReeview는 GNU Affero General Public License 3판 또는 그 이후 판
+(AGPL-3.0-or-later)으로 배포하는 자유 소프트웨어입니다. 전문은 이 배포물의 LICENSE
+파일에 있습니다. 보증은 전혀 없습니다.
+
+sunReeview는 Anki(https://github.com/ankitects/anki)에서 유래한 부분을 포함할 수 있습니다.
+
+  Portions derived from Anki (Copyright: Anki Software, LLC and contributors),
+  https://github.com/ankitects/anki, commit @@ANKI_COMMIT@@.
+  License: AGPL-3.0-or-later.
+  Modified by the sunReeview authors: ported to Python.
+
+Anki의 LICENSE는 AGPL 3판 이상으로 배포하되, Anki 사용자가 기여한 일부는 BSD 3조항
+라이선스를 따른다고 밝힙니다. 이 배포물은 Anki의 이름, 로고, 번역 파일을 쓰지 않습니다.
+
+================================================================================
+2. Anki에서 포팅한 파일
+================================================================================
+
+@@PORTED@@
+
+================================================================================
+3. BSD 3조항 고지 (Anki 기여자)
+================================================================================
+
+아래는 Anki의 CONTRIBUTORS 파일이 밝힌 BSD 3조항 라이선스 문구입니다. 기여자 명단은
+Anki 저장소의 CONTRIBUTORS 파일을 봅니다.
+
+  Contributions copyright the above contributors, 2010-Present.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its contributors
+  may be used to endorse or promote products derived from this software without
+  specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+  FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+  CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+  OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+4. 서드파티 의존성
+================================================================================
+
+이 배포물이 싣는 의존성입니다. 라이선스 식이 "A OR B"이면 앞쪽의 허용된 라이선스를
+선택해 적었습니다.
+
+@@DEPENDENCIES@@
+
+================================================================================
+5. 저장소에 vendor한 파일
+================================================================================
+
+@@VENDOR@@
+
+================================================================================
+6. 소스 코드
+================================================================================
+
+대응 소스(Corresponding Source)의 위치는 다음과 같습니다. @@SOURCE_URL@@

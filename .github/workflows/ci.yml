@@ -1,0 +1,67 @@
+# General CI (Phase 1 exit check 4). No oracle wheel is installed here; oracle tests are
+# deselected by `-m 'not oracle'` in pyproject.toml. The oracle job lives in oracle.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: the jobs only read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON: "3.11"
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # Windows is recorded, not required (plan 5.13). The summary step below writes its result.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-22.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync dependencies
+        run: uv sync --locked
+
+      - name: Lint (ruff check)
+        run: uv run ruff check src tests scripts packaging
+
+      # Paths are explicit: this ruff also formats Python code blocks inside Markdown, and
+      # docs/design holds illustrative snippets that are not meant to be formatted.
+      - name: Format check (ruff format --check)
+        run: uv run ruff format --check src tests scripts packaging
+
+      - name: Tests (oracle tests are deselected)
+        run: uv run pytest -q
+
+      - name: Record result
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### test (${{ matrix.os }})"
+            echo
+            echo "- job status: \`${{ job.status }}\`"
+            echo "- required: \`${{ matrix.os != 'windows-latest' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

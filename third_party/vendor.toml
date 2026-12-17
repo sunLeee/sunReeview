@@ -1,0 +1,20 @@
+# Manifest of vendored third-party files (plan v2 section 6.3 LC-09, section 6.4).
+#
+# Every file that is copied into this repository from elsewhere (JS, CSS, images, fonts, source)
+# must have one [[vendor]] table here. scripts/check_licenses.py fails when a file under
+# third_party/ or under any src/**/vendor/ directory is not listed, when the sha256 does not
+# match, or when the SPDX id is not on the allow list.
+#
+# Phase 1 vendors nothing, so the list is empty. Example entry (all six fields are required):
+#
+#   [[vendor]]
+#   name = "plot.js"
+#   version = "1.2.3"
+#   spdx = "MIT"
+#   url = "https://example.invalid/source-of-this-file"
+#   sha256 = "<64 hex characters>"
+#   path = "third_party/plot/plot.js"      # relative to the repository root
+#
+# Code from the oracle wheel (anki, aqt) must never be vendored (plan section 6.6).
+
+vendor = []

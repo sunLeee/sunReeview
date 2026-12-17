@@ -1,0 +1,285 @@
+"""Run the local server: bind, announce the port, optionally open the window, shut down.
+
+Start order (plan v2 section 1.19): single-instance lock, bind ``127.0.0.1`` with the
+requested port (0 lets the OS choose), create the per-run tokens, print ``PORT=<n>``, open the
+window. The server runs in uvicorn (h11) inside this process, on a worker thread, so the main
+thread stays free for signals and for the pywebview window.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import html
+import os
+import signal
+import socket
+import sys
+import tempfile
+import threading
+import time
+import webbrowser
+from collections.abc import Sequence
+from pathlib import Path
+from types import FrameType
+
+import uvicorn
+
+from sunreeview import catalog
+from sunreeview.web.app import create_app
+from sunreeview.web.instance import InstanceLock, app_data_dir
+from sunreeview.web.security import LOOPBACK_HOST, SecurityPolicy
+
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_ALREADY_RUNNING = 3
+STARTUP_TIMEOUT = 10.0
+SHUTDOWN_TIMEOUT = 5.0
+
+
+def no_window_requested() -> bool:
+    """``NO_WINDOW=1`` starts the server without a window (CI, frozen binary smoke test)."""
+    return os.environ.get("NO_WINDOW", "").strip().lower() in {"1", "true", "yes"}
+
+
+def add_serve_arguments(parser: argparse.ArgumentParser) -> None:
+    """Options of ``serve``. There is no host option: the bind address is fixed."""
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        help="port on 127.0.0.1; 0 lets the OS choose a free one (default: 0)",
+    )
+    parser.add_argument(
+        "--print-port",
+        action="store_true",
+        help="print PORT=<number> as the first output line (always done without a window)",
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=None,
+        help="app data folder (default: the OS app data folder or $SUNREEVIEW_DATA_DIR)",
+    )
+    parser.add_argument(
+        "--media-dir",
+        type=Path,
+        default=None,
+        help="folder served under /media/ (every path goes through ensure_safe_path)",
+    )
+    parser.add_argument(
+        "--launch-file",
+        type=Path,
+        default=None,
+        help="write the one-time launch value to this new file (mode 0600) instead of a window",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m sunreeview.web", description="sunReeview local server"
+    )
+    add_serve_arguments(parser)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return run_from_args(args)
+
+
+def run_from_args(args: argparse.Namespace) -> int:
+    if not 0 <= args.port <= 65535:
+        print(catalog.get("serve.port_range", port=args.port), file=sys.stderr)
+        return EXIT_ERROR
+    data_dir = args.data_dir if args.data_dir is not None else app_data_dir()
+    return serve(
+        port=args.port,
+        data_dir=data_dir,
+        print_port=args.print_port,
+        launch_file=args.launch_file,
+        no_window=no_window_requested(),
+        media_dir=args.media_dir,
+    )
+
+
+def _bind(port: int) -> socket.socket:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform != "win32":  # on Windows SO_REUSEADDR would let others share the port
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((LOOPBACK_HOST, port))
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def _write_private_file(path: Path, text: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def serve(
+    *,
+    port: int,
+    data_dir: Path,
+    print_port: bool,
+    launch_file: Path | None,
+    no_window: bool,
+    media_dir: Path | None = None,
+) -> int:
+    """Run until a signal or the window ends. Returns the process exit code."""
+    lock = InstanceLock(data_dir)
+    if not lock.acquire():
+        _announce_running_instance(lock)
+        return EXIT_ALREADY_RUNNING
+    sock: socket.socket | None = None
+    server: uvicorn.Server | None = None
+    thread: threading.Thread | None = None
+    launch_written = False
+    try:
+        try:
+            sock = _bind(port)
+        except OSError as exc:
+            message = catalog.get(
+                "serve.cannot_listen", host=LOOPBACK_HOST, port=port, reason=exc.strerror
+            )
+            print(message, file=sys.stderr)
+            return EXIT_ERROR
+        real_port = sock.getsockname()[1]
+        app = create_app(port=real_port, media_dir=media_dir)
+        policy = app.state.policy
+        config = uvicorn.Config(
+            app,
+            host=LOOPBACK_HOST,
+            port=real_port,
+            http="h11",
+            ws="none",
+            lifespan="off",
+            loop="asyncio",
+            interface="asgi3",
+            log_level="warning",
+            access_log=False,  # access lines would carry the launch value in the query
+            server_header=False,
+            date_header=False,
+            timeout_graceful_shutdown=2,
+        )
+        server = uvicorn.Server(config)
+        thread = threading.Thread(
+            target=server.run, kwargs={"sockets": [sock]}, name="sunreeview-web", daemon=True
+        )
+        thread.start()
+        deadline = time.monotonic() + STARTUP_TIMEOUT
+        while not server.started and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if not server.started:
+            print(catalog.get("serve.not_started"), file=sys.stderr)
+            return EXIT_ERROR
+
+        lock.write_info(real_port)
+        if print_port or no_window:
+            print(f"PORT={real_port}", flush=True)
+        if launch_file is not None:
+            _write_private_file(launch_file, policy.launch_url() + "\n")
+            launch_written = True
+
+        stop = threading.Event()
+        _install_signal_handlers(stop)
+        if no_window or launch_file is not None:
+            _wait_until_stopped(stop, thread)
+        else:
+            _run_window(policy, data_dir, stop, thread)
+        return EXIT_OK
+    finally:
+        if server is not None:
+            server.should_exit = True
+        if thread is not None:
+            thread.join(SHUTDOWN_TIMEOUT)
+            if thread.is_alive() and server is not None:
+                server.force_exit = True
+                thread.join(SHUTDOWN_TIMEOUT)
+        if sock is not None:
+            sock.close()
+        if launch_written and launch_file is not None:
+            with contextlib.suppress(OSError):
+                launch_file.unlink()
+        lock.release()
+
+
+def _announce_running_instance(lock: InstanceLock) -> None:
+    info = lock.read_info()
+    if info is None:
+        print(catalog.get("serve.already_starting"), file=sys.stderr)
+        return
+    url = f"http://{LOOPBACK_HOST}:{info['port']}/"
+    print(catalog.get("serve.already_running", pid=info.get("pid"), url=url), file=sys.stderr)
+
+
+def _install_signal_handlers(stop: threading.Event) -> None:
+    def handler(signum: int, frame: FrameType | None) -> None:
+        stop.set()
+
+    for name in ("SIGINT", "SIGTERM"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            signal.signal(sig, handler)
+
+
+def _wait_until_stopped(stop: threading.Event, thread: threading.Thread) -> None:
+    while not stop.is_set() and thread.is_alive():
+        stop.wait(0.2)
+
+
+def write_redirect_page(directory: Path, url: str) -> Path:
+    """Write a private (mode 0600) HTML page that only redirects to ``url``.
+
+    The system browser is opened on this file, not on ``url``: a URL given to
+    ``webbrowser.open`` becomes a command-line argument on Linux, which every local user can
+    read in ``ps`` or ``/proc/<pid>/cmdline``. ``tempfile.mkstemp`` creates the file with
+    mode 0600 and a name nobody can guess.
+    """
+    page = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<meta http-equiv="refresh" content="0;url={html.escape(url, quote=True)}">'
+        "<title>sunReeview</title></head><body></body></html>\n"
+    )
+    fd, name = tempfile.mkstemp(prefix="launch-", suffix=".html", dir=directory)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(page)
+    return Path(name)
+
+
+def _run_window(
+    policy: SecurityPolicy, data_dir: Path, stop: threading.Event, thread: threading.Thread
+) -> None:
+    """Open the app window. Falls back to the system browser when pywebview is missing.
+
+    Not exercised by the automated tests: they never open a window.
+    """
+    try:
+        import webview  # type: ignore[import-not-found]
+    except ImportError:
+        _run_browser(policy, data_dir, stop, thread)
+        return
+    webview.create_window("sunReeview", policy.launch_url())
+    webview.start()
+
+
+def _run_browser(
+    policy: SecurityPolicy, data_dir: Path, stop: threading.Event, thread: threading.Thread
+) -> None:
+    """Open the system browser on a private redirect page and delete the page when spent."""
+    page = write_redirect_page(data_dir, policy.launch_url())
+    try:
+        # A file URL has no secret in it. The launch value stays in the browser history
+        # after the redirect; it is one-time and short-lived.
+        webbrowser.open(page.as_uri())
+        while not stop.is_set() and thread.is_alive():
+            if page.exists() and policy.tokens.launch_value is None:
+                page.unlink(missing_ok=True)  # the launch value was used or has expired
+            stop.wait(0.2)
+    finally:
+        with contextlib.suppress(OSError):
+            page.unlink(missing_ok=True)

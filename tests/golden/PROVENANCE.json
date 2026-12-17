@@ -1,0 +1,55 @@
+{
+  "base_commit": "a90419171cd4d00e06515aa52e9b8ed1681c8f7a",
+  "commands": [
+    "uv run --group oracle python scripts/regen_golden.py fixture-v18",
+    "uv run --group oracle python scripts/regen_golden.py write",
+    "uv run --group oracle python scripts/regen_golden.py --check"
+  ],
+  "files": {
+    "tests/fixtures/v18/v18-small.apkg": {
+      "byte_reproducible": false,
+      "bytes": 57286,
+      "frozen": true,
+      "sha256": "e1dd0fd11ba00fe42cf9161552f1d0a80dd5980a8b096dcd635c17c22ac46d1f"
+    },
+    "tests/golden/fsrs/defaults.json": {
+      "bytes": 804,
+      "sha256": "e8df696c6bb1976b9be23781a76e84465a91346dd200e36467d70e6f218c49aa"
+    },
+    "tests/golden/import/v18-small.json": {
+      "bytes": 3641,
+      "sha256": "5dfcafd8f1c1c2f3ecb23e6012bbbceb6f7d5252c07717b694c34675b51cb249"
+    },
+    "tests/golden/smoke/s4-result.json": {
+      "bytes": 21909,
+      "sha256": "0eb9aeccd52f08ee23d257f7bce4d7f8f6c0e86ee82a07fccbd4da1da593f791"
+    }
+  },
+  "generated_at": "2026-12-17T05:26:34Z",
+  "generated_on": {
+    "machine": "arm64",
+    "platform": "macOS-14.7.5-arm64-arm-64bit",
+    "python": "3.11.6"
+  },
+  "inputs": "synthetic only (no Anki shared decks, no legacy fixtures)",
+  "legal_note": "Committing oracle output is pending legal review (data-contract 13.2).",
+  "normalization": [
+    "JSON: UTF-8 without BOM, LF line endings, sorted keys, 2-space indent, final newline.",
+    "Floats are rounded to 6 decimals; computed FSRS memory states (stability, difficulty) to 4 decimals because f32 libm results can differ in the last bit across platforms.",
+    "Card, note, revlog ids, modification times and .apkg bytes are never written.",
+    "Review and day-learning due values are written as days relative to the collection's today (due_offset_days).",
+    "Intraday learning due values are written as seconds relative to the card's last_review_time (due_offset_s).",
+    "New card due is the queue position and is written as is (position).",
+    "Revlog rows keep only (ease, ivl, last_ivl, factor, kind); id and time are dropped.",
+    "Unicode bidi isolates (U+2068, U+2069) around numbers in button labels are removed.",
+    "The V18 .apkg is frozen once; --check compares the decompressed collection.anki21b after normalization (guids, ids, mod times dropped), never the .apkg bytes.",
+    "Platform and Python version are recorded once in PROVENANCE.json, not per file."
+  ],
+  "oracle": {
+    "package": "anki",
+    "test_mode": "1",
+    "version": "26.11",
+    "wheel_license": "AGPL-3.0-or-later (dev/test only, never imported from src/)"
+  },
+  "provenance_format": 1
+}

@@ -1,0 +1,110 @@
+# Packaging, licenses and portability on 3 OS (plan v2 section 7.6, exit checks 6, 7, 11, 12).
+#
+# DRAFT: written without being able to run GitHub Actions. Only its YAML syntax was checked
+# locally. The action versions below are the ones the author knew, not verified against the
+# current marketplace. oracle.yml belongs to Lane C and is not touched here; ci.yml only got
+# packaging/ added to its ruff targets.
+#
+# What it does per OS:
+#   1. portability tests (sqlite3 deterministic functions, zoneinfo from tzdata)
+#   2. the Lane A portability tests of exit check 12 (writer lock, CRLF) and a dulwich install
+#   3. license check and NOTICE generation
+#   4. PyInstaller onedir build in a fresh --no-dev venv with NO_WINDOW=1 start check (/health
+#      within 60 s) and the probe verdict (sqlite3, schema files, tzdata, zstandard in the
+#      bundle); size and start time recorded in result.json (uploaded as an artifact)
+# Signing and notarization are NOT done here (they need the owner's approval, decision 6).
+
+name: packaging
+
+on:
+  push:
+    branches: [main, "phase1/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaging-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  packaging:
+    name: packaging (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # Only macos-15-intel is best effort (delegated decision 6). Windows is NOT exempt for the
+    # job: plan 7.6 exempts it for exit checks 3 and 12 only (the writer lock and CRLF step
+    # below has its own continue-on-error), so a Windows build, /health, license or NOTICE
+    # failure must turn the workflow red (exit check 11).
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            experimental: false
+          - os: ubuntu-22.04
+            experimental: false
+          - os: windows-latest
+            experimental: false
+          - os: macos-15-intel
+            experimental: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install project, dev tools, build group and the desktop extra
+        run: uv sync --frozen --group build --extra desktop
+
+      - name: Portability tests (sqlite3 deterministic functions, zoneinfo with tzdata)
+        run: uv run pytest tests/portability tests/packaging -q
+
+      - name: Writer lock and CRLF tests (exit check 12; Windows is record only, K10)
+        continue-on-error: ${{ runner.os == 'Windows' }}
+        run: uv run pytest -q tests/spec/test_writer_lock.py tests/spec/test_crlf.py
+
+      - name: dulwich installs (exit check 12)
+        run: uv run --no-project --with "dulwich~=1.2" python -c "import dulwich; print('dulwich', dulwich.__version__)"
+
+      - name: License check (exit check 7)
+        run: uv run python scripts/check_licenses.py
+
+      - name: NOTICE generates
+        run: uv run python scripts/gen_notice.py -o NOTICE.generated
+
+      - name: Distribution check (exit check 6)
+        if: runner.os == 'Linux'
+        run: uv run python scripts/check_dist.py
+
+      # The bundle is built in its own venv (uv sync --no-dev), not in the job environment: the
+      # job environment has the dev group, whose packages (pytest, PyYAML) must not be in a
+      # bundle. tzdata and zstandard are only probed by the spike build: tzdata is a Windows-only
+      # dependency, and zstandard is not an app dependency before Phase 3 (plan S3, H15). The
+      # --require flags make a bundle without them fail the build (the probe verdict).
+      - name: Build the onedir bundle and run it headless (exit check 11)
+        run: >
+          uv run --no-sync python packaging/build.py
+          --probe --keep
+          --install tzdata --install zstandard
+          --require-tzdata --require-zstandard
+          --out-dir build-output
+
+      - name: Show the measurements
+        if: always()
+        run: uv run --no-sync python -c "import pathlib; p = pathlib.Path('build-output/result.json'); print(p.read_text() if p.exists() else 'no result.json')"
+
+      - name: Upload the measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaging-result-${{ matrix.os }}
+          path: build-output/result.json
+          if-no-files-found: warn

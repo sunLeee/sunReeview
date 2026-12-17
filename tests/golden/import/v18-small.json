@@ -1,0 +1,180 @@
+{
+  "area": "import",
+  "case": "v18-small",
+  "expected": {
+    "cards": [
+      {
+        "deck": "Fixture::Small",
+        "due_offset_days": 4,
+        "factor": 2500,
+        "first_field": "fixture basic 1",
+        "ivl": 4,
+        "lapses": 0,
+        "left": 0,
+        "notetype": "Basic",
+        "ord": 0,
+        "queue": 2,
+        "reps": 1,
+        "type": 2
+      },
+      {
+        "deck": "Fixture::Small",
+        "due_offset_s": 600,
+        "factor": 0,
+        "first_field": "fixture basic 2",
+        "ivl": 0,
+        "lapses": 0,
+        "left": 1,
+        "notetype": "Basic",
+        "ord": 0,
+        "queue": 1,
+        "reps": 1,
+        "type": 1
+      },
+      {
+        "deck": "Fixture::Small",
+        "factor": 0,
+        "first_field": "fixture reversed",
+        "ivl": 0,
+        "lapses": 0,
+        "left": 0,
+        "notetype": "Basic (and reversed card)",
+        "ord": 0,
+        "position": 3,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+      },
+      {
+        "deck": "Fixture::Small",
+        "factor": 0,
+        "first_field": "fixture reversed",
+        "ivl": 0,
+        "lapses": 0,
+        "left": 0,
+        "notetype": "Basic (and reversed card)",
+        "ord": 1,
+        "position": 3,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+      },
+      {
+        "deck": "Fixture::Small",
+        "factor": 0,
+        "first_field": "fixture {{c1::first}} and {{c2::second}} deletion",
+        "ivl": 0,
+        "lapses": 0,
+        "left": 0,
+        "notetype": "Cloze",
+        "ord": 0,
+        "position": 4,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+      },
+      {
+        "deck": "Fixture::Small",
+        "factor": 0,
+        "first_field": "fixture {{c1::first}} and {{c2::second}} deletion",
+        "ivl": 0,
+        "lapses": 0,
+        "left": 0,
+        "notetype": "Cloze",
+        "ord": 1,
+        "position": 4,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+      }
+    ],
+    "col_ver": 18,
+    "decks": [
+      "Default",
+      "Fixture",
+      "Fixture::Small"
+    ],
+    "notes": [
+      {
+        "fields": [
+          "fixture basic 1",
+          "answer 1"
+        ],
+        "notetype": "Basic",
+        "tags": [
+          "alpha"
+        ]
+      },
+      {
+        "fields": [
+          "fixture basic 2",
+          "answer 2"
+        ],
+        "notetype": "Basic",
+        "tags": []
+      },
+      {
+        "fields": [
+          "fixture reversed",
+          "answer reversed"
+        ],
+        "notetype": "Basic (and reversed card)",
+        "tags": [
+          "alpha",
+          "beta"
+        ]
+      },
+      {
+        "fields": [
+          "fixture {{c1::first}} and {{c2::second}} deletion",
+          "extra"
+        ],
+        "notetype": "Cloze",
+        "tags": []
+      }
+    ],
+    "notetypes": {
+      "Basic": {
+        "fields": [
+          "Front",
+          "Back"
+        ],
+        "templates": [
+          "Card 1"
+        ]
+      },
+      "Basic (and reversed card)": {
+        "fields": [
+          "Front",
+          "Back"
+        ],
+        "templates": [
+          "Card 1",
+          "Card 2"
+        ]
+      },
+      "Cloze": {
+        "fields": [
+          "Text",
+          "Back Extra"
+        ],
+        "templates": [
+          "Cloze"
+        ]
+      }
+    },
+    "revlog_count": 2
+  },
+  "generator": "scripts/regen_golden.py",
+  "golden_format": 1,
+  "inputs": {
+    "fixture": "tests/fixtures/v18/v18-small.apkg",
+    "format": "V18 (legacy=False)"
+  },
+  "oracle": {
+    "package": "anki",
+    "test_mode": "1",
+    "version": "26.11"
+  },
+  "seed": null
+}

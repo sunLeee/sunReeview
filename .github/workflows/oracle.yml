@@ -1,0 +1,74 @@
+# Oracle job (Phase 1 exit checks 2 and 3). Installs the dev/test-only anki==26.11 wheel
+# (dependency group `oracle`) and compares sunReeview data against it.
+# macOS arm64 and ubuntu-22.04 x86_64 must pass. Windows is recorded only.
+name: oracle
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON: "3.11"
+
+jobs:
+  oracle:
+    name: oracle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-22.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync dependencies (dev and oracle groups)
+        run: uv sync --locked --group oracle
+
+      # With ANKI_TEST_MODE set, Anki shifts its clock back two hours between local 02:00 and
+      # 04:00 (rslib/src/timestamp.rs). Wait that window out instead of failing at random.
+      - name: Wait out the Anki test-mode clock shift window
+        run: uv run python scripts/regen_golden.py wait-window
+
+      # Exit code 0 is the only success. Code 5 (no tests ran) and code 4 (anki missing) fail.
+      - name: Oracle tests
+        run: uv run --group oracle pytest -m oracle -q -rs --junitxml=oracle-junit.xml
+
+      # CI rule (plan 5.4): at least one test ran and none was skipped.
+      - name: Oracle gate (tests ran, zero skipped)
+        run: uv run --group oracle python scripts/regen_golden.py junit-gate oracle-junit.xml
+
+      - name: Golden regeneration (diff 0, two consecutive runs byte-identical)
+        run: uv run --group oracle python scripts/regen_golden.py --check
+
+      - name: Known diffs list
+        run: uv run python scripts/check_known_diffs.py
+
+      - name: Record result
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### oracle (${{ matrix.os }})"
+            echo
+            echo "- job status: \`${{ job.status }}\`"
+            echo "- required: \`${{ matrix.os != 'windows-latest' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,14 @@
+# Files ported from Anki, for the generated NOTICE (plan v2 section 6.4, input 3).
+#
+# Phase 1 has ported nothing yet (LC-01 starts in Phase 2). Add one [[ported]] table per
+# sunReeview module, listing the Anki source files it was translated from:
+#
+#   [[ported]]
+#   module = "sunreeview/scheduler/fsrs.py"
+#   anki_files = ["rslib/src/scheduler/fsrs/memory_state.rs"]
+#   ported_on = "2026-12-17"
+#
+# The upstream commit is recorded once, below.
+
+anki_commit = "d0d3522"
+ported = []

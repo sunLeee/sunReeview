@@ -1,0 +1,872 @@
+{
+  "area": "smoke",
+  "case": "s4-result",
+  "expected": {
+    "contract_evidence": {
+      "O01": {
+        "checks": {
+          "rescheduling_filtered_keeps_review_kind": true,
+          "review_rows_carry_nonzero_factor": true,
+          "rk0_new_answer_is_learning": true,
+          "rk1_review_answer_is_review": true,
+          "rk2_relearning_answer_is_relearning": true,
+          "rk3_cram_has_factor_0": true
+        },
+        "note": "rev kinds 0-3 and cram (rk 3, fac 0). rk 4 and 5 (manual, rescheduled) belong to O07.",
+        "status": "확인"
+      },
+      "O02": {
+        "checks": {},
+        "note": "Not decided by S4; confirmed after the freeze.",
+        "status": "미확인"
+      },
+      "O03": {
+        "checks": {
+          "day_learning_queue_3_due_is_day_offset": true,
+          "fac_is_0_for_fsrs_learning_cards": true,
+          "fac_is_0_for_fsrs_review_cards": false,
+          "learning_due_is_seconds_after_answer": true,
+          "left_is_remaining_steps": true,
+          "new_due_is_position": true,
+          "review_due_is_day_offset": true
+        },
+        "note": "left equals the number of steps still to do; 0 outside learning. MISMATCH: under FSRS the oracle keeps card.factor 2500 for review cards (contract 6.4 says 0), and the revlog factor holds a difficulty-derived value instead.",
+        "status": "불일치"
+      },
+      "O04": {
+        "checks": {},
+        "note": "Not decided by S4; confirmed after the freeze.",
+        "status": "미확인"
+      },
+      "O05": {
+        "checks": {},
+        "note": "Not decided by S4; confirmed after the freeze.",
+        "status": "미확인"
+      },
+      "O06": {
+        "checks": {
+          "day_learning_is_positive_days": true,
+          "last_ivl_negative_seconds_for_relearning": true,
+          "learning_steps_are_negative_seconds": true,
+          "review_intervals_are_positive_days": true
+        },
+        "note": "ivl <= 0 is seconds (negative), ivl > 0 is days.",
+        "status": "확인"
+      },
+      "O07": {
+        "checks": {},
+        "note": "Not decided by S4; confirmed after the freeze.",
+        "status": "미확인"
+      },
+      "O08": {
+        "checks": {
+          "card_carries_dec": true,
+          "card_carries_dr": true,
+          "dr_default_0_9": true,
+          "fsrs5_fsrs4_empty": true,
+          "fsrs6_defaults_21": true
+        },
+        "note": "dr is 0.9 by default. dec is read from the card after an FSRS answer.",
+        "status": "확인"
+      },
+      "O09": {
+        "checks": {},
+        "note": "Not decided by S4; confirmed after the freeze.",
+        "status": "미확인"
+      },
+      "O10": {
+        "checks": {
+          "changed_fields_inside_after_union_derived_and_bookkeeping": true,
+          "transitions_observed": true
+        },
+        "note": "Union of contract 6.4 `after` fields, derived counters (reps, lapses) and bookkeeping.",
+        "status": "확인"
+      },
+      "O11": {
+        "checks": {},
+        "note": "Not decided by S4; confirmed after the freeze.",
+        "status": "미확인"
+      },
+      "O12": {
+        "checks": {},
+        "note": "Not decided by S4; confirmed after the freeze.",
+        "status": "미확인"
+      }
+    },
+    "contract_items": {
+      "O01": "확인",
+      "O02": "미확인",
+      "O03": "불일치",
+      "O04": "미확인",
+      "O05": "미확인",
+      "O06": "확인",
+      "O07": "미확인",
+      "O08": "확인",
+      "O09": "미확인",
+      "O10": "확인",
+      "O11": "미확인",
+      "O12": "미확인"
+    },
+    "repeat_runs": {
+      "byte_identical": true,
+      "count": 2
+    },
+    "steps": {
+      "1_install": {
+        "aqt_imported": false,
+        "version": "26.11"
+      },
+      "2_collection": {
+        "card_count": 6,
+        "decks": [
+          "Default"
+        ],
+        "new_card": {
+          "ivl": 0,
+          "queue": 0,
+          "type": 0
+        },
+        "note_count": 6,
+        "notetypes": [
+          "Basic",
+          "Basic (and reversed card)",
+          "Basic (optional reversed card)",
+          "Basic (type in the answer)",
+          "Cloze",
+          "Image Occlusion"
+        ]
+      },
+      "3_answer_card": {
+        "fuzz": {
+          "cards": 8,
+          "input": {
+            "factor": 2500,
+            "ivl": 30
+          },
+          "ivls_after_good": [
+            75,
+            75,
+            75,
+            75,
+            75,
+            75,
+            75,
+            75
+          ],
+          "negative_control": {
+            "scattered": true
+          }
+        },
+        "transitions": [
+          {
+            "after": {
+              "due_offset_s": 600,
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 1,
+              "queue": 1,
+              "reps": 1,
+              "type": 1
+            },
+            "before": {
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 0,
+              "position": 1,
+              "queue": 0,
+              "reps": 0,
+              "type": 0
+            },
+            "button_labels": [
+              "<1m",
+              "<6m",
+              "<10m",
+              "4d"
+            ],
+            "case": "sm2-new-good",
+            "changed_attrs": [
+              "due",
+              "last_review_time",
+              "left",
+              "original_position",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 0,
+              "ivl": -600,
+              "kind": 0,
+              "last_ivl": 0
+            }
+          },
+          {
+            "after": {
+              "due_offset_days": 4,
+              "factor": 2500,
+              "ivl": 4,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 1,
+              "type": 2
+            },
+            "before": {
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 0,
+              "position": 2,
+              "queue": 0,
+              "reps": 0,
+              "type": 0
+            },
+            "button_labels": [
+              "<1m",
+              "<6m",
+              "<10m",
+              "4d"
+            ],
+            "case": "sm2-new-easy",
+            "changed_attrs": [
+              "due",
+              "factor",
+              "ivl",
+              "last_review_time",
+              "original_position",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 3,
+            "revlog": {
+              "ease": 4,
+              "factor": 2500,
+              "ivl": 4,
+              "kind": 0,
+              "last_ivl": 0
+            }
+          },
+          {
+            "after": {
+              "due_offset_s": 600,
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 1,
+              "queue": 1,
+              "reps": 1,
+              "type": 1
+            },
+            "before": {
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 0,
+              "position": 1,
+              "queue": 0,
+              "reps": 0,
+              "type": 0
+            },
+            "button_labels": [
+              "<1m",
+              "<6m",
+              "<10m",
+              "4d"
+            ],
+            "case": "sm2-new-good-single",
+            "changed_attrs": [
+              "due",
+              "last_review_time",
+              "left",
+              "original_position",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 0,
+              "ivl": -600,
+              "kind": 0,
+              "last_ivl": 0
+            }
+          },
+          {
+            "after": {
+              "due_offset_days": 1,
+              "factor": 2500,
+              "ivl": 1,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 2,
+              "type": 2
+            },
+            "before": {
+              "due_offset_s": 600,
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 1,
+              "queue": 1,
+              "reps": 1,
+              "type": 1
+            },
+            "button_labels": [
+              "<1m",
+              "<10m",
+              "1d",
+              "4d"
+            ],
+            "case": "sm2-learning-good-graduate",
+            "changed_attrs": [
+              "due",
+              "factor",
+              "ivl",
+              "left",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 2500,
+              "ivl": 1,
+              "kind": 0,
+              "last_ivl": -600
+            }
+          },
+          {
+            "after": {
+              "due_offset_days": 75,
+              "factor": 2500,
+              "ivl": 75,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 6,
+              "type": 2
+            },
+            "before": {
+              "due_offset_days": 0,
+              "factor": 2500,
+              "ivl": 30,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 5,
+              "type": 2
+            },
+            "button_labels": [
+              "<10m",
+              "1.2mo",
+              "2.5mo",
+              "3.2mo"
+            ],
+            "case": "sm2-review-good",
+            "changed_attrs": [
+              "due",
+              "ivl",
+              "last_review_time",
+              "reps"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 2500,
+              "ivl": 75,
+              "kind": 1,
+              "last_ivl": 30
+            }
+          },
+          {
+            "after": {
+              "due_offset_s": 600,
+              "factor": 2300,
+              "ivl": 1,
+              "lapses": 1,
+              "left": 1,
+              "queue": 1,
+              "reps": 6,
+              "type": 3
+            },
+            "before": {
+              "due_offset_days": 0,
+              "factor": 2500,
+              "ivl": 30,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 5,
+              "type": 2
+            },
+            "button_labels": [
+              "<10m",
+              "1.2mo",
+              "2.5mo",
+              "3.2mo"
+            ],
+            "case": "sm2-review-again",
+            "changed_attrs": [
+              "due",
+              "factor",
+              "ivl",
+              "lapses",
+              "last_review_time",
+              "left",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 0,
+            "revlog": {
+              "ease": 1,
+              "factor": 2300,
+              "ivl": -600,
+              "kind": 1,
+              "last_ivl": 30
+            }
+          },
+          {
+            "after": {
+              "due_offset_days": 1,
+              "factor": 2300,
+              "ivl": 1,
+              "lapses": 1,
+              "left": 0,
+              "queue": 2,
+              "reps": 7,
+              "type": 2
+            },
+            "before": {
+              "due_offset_s": 600,
+              "factor": 2300,
+              "ivl": 1,
+              "lapses": 1,
+              "left": 1,
+              "queue": 1,
+              "reps": 6,
+              "type": 3
+            },
+            "button_labels": [
+              "<10m",
+              "<15m",
+              "1d",
+              "2d"
+            ],
+            "case": "sm2-relearning-good",
+            "changed_attrs": [
+              "due",
+              "left",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 2300,
+              "ivl": 1,
+              "kind": 2,
+              "last_ivl": -600
+            }
+          },
+          {
+            "after": {
+              "due_offset_days": 2,
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 1,
+              "queue": 3,
+              "reps": 1,
+              "type": 1
+            },
+            "before": {
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 0,
+              "position": 1,
+              "queue": 0,
+              "reps": 0,
+              "type": 0
+            },
+            "button_labels": [
+              "<1m",
+              "1d",
+              "2d",
+              "4d"
+            ],
+            "case": "sm2-new-good-daylearn",
+            "changed_attrs": [
+              "due",
+              "last_review_time",
+              "left",
+              "original_position",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 0,
+              "ivl": 2,
+              "kind": 0,
+              "last_ivl": 0
+            }
+          },
+          {
+            "after": {
+              "due_offset_days": 0,
+              "factor": 2500,
+              "ivl": 30,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 5,
+              "type": 2
+            },
+            "before": {
+              "due_offset_days": 0,
+              "factor": 2500,
+              "ivl": 30,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 5,
+              "type": 2
+            },
+            "button_labels": [
+              "<1m",
+              "<10m",
+              "(end)",
+              "(end)"
+            ],
+            "case": "filtered-cram-good",
+            "changed_attrs": [
+              "did",
+              "odid"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 0,
+              "ivl": 0,
+              "kind": 3,
+              "last_ivl": -60
+            }
+          },
+          {
+            "after": {
+              "due_offset_days": 75,
+              "factor": 2500,
+              "ivl": 75,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 6,
+              "type": 2
+            },
+            "before": {
+              "due_offset_days": 0,
+              "factor": 2500,
+              "ivl": 30,
+              "lapses": 0,
+              "left": 0,
+              "queue": 2,
+              "reps": 5,
+              "type": 2
+            },
+            "button_labels": [
+              "<10m",
+              "1.2mo",
+              "2.5mo",
+              "3.2mo"
+            ],
+            "case": "filtered-resched-good",
+            "changed_attrs": [
+              "did",
+              "due",
+              "ivl",
+              "last_review_time",
+              "odid",
+              "reps"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 2500,
+              "ivl": 75,
+              "kind": 1,
+              "last_ivl": 30
+            }
+          }
+        ]
+      },
+      "4_export_v18": {
+        "added_notes": 6,
+        "exported_notes": 6,
+        "import": {
+          "duplicate": 0,
+          "new": 6,
+          "updated": 0
+        },
+        "import_counts_equal": true,
+        "import_scheduling_equal": true,
+        "legacy_stub_col_ver": 11,
+        "legacy_stub_note_count": 1,
+        "meta_hex": "0803",
+        "v18_col_ver": 18,
+        "v18_note_count": 6,
+        "zip_entries": [
+          "meta",
+          "collection.anki21b",
+          "collection.anki2",
+          "media"
+        ]
+      },
+      "5_fsrs": {
+        "deck_params_6_before_optimize": 0,
+        "defaults": {
+          "desired_retention": 0.9,
+          "fsrs_params_4_len": 0,
+          "fsrs_params_5_len": 0,
+          "fsrs_params_6": [
+            0.212,
+            1.2931,
+            2.3065,
+            8.2956,
+            6.4133,
+            0.8334,
+            3.0194,
+            0.001,
+            1.8722,
+            0.1666,
+            0.796,
+            1.4835,
+            0.0614,
+            0.2629,
+            1.6483,
+            0.6014,
+            1.8729,
+            0.5425,
+            0.0912,
+            0.0658,
+            0.1542
+          ]
+        },
+        "fsrs_enabled_flag": true,
+        "fsrs_off_by_default": true,
+        "transitions": [
+          {
+            "after": {
+              "decay": 0.154,
+              "desired_retention": 0.9,
+              "due_offset_s": 600,
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 1,
+              "memory_state": {
+                "difficulty": 2.118,
+                "stability": 2.3065
+              },
+              "queue": 1,
+              "reps": 1,
+              "type": 1
+            },
+            "before": {
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 0,
+              "position": 1,
+              "queue": 0,
+              "reps": 0,
+              "type": 0
+            },
+            "button_labels": [
+              "<1m",
+              "<6m",
+              "<10m",
+              "8d"
+            ],
+            "case": "fsrs-new-good",
+            "changed_attrs": [
+              "decay",
+              "desired_retention",
+              "due",
+              "last_review_time",
+              "left",
+              "memory_state",
+              "original_position",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 224,
+              "ivl": -600,
+              "kind": 0,
+              "last_ivl": 0
+            }
+          },
+          {
+            "after": {
+              "decay": 0.154,
+              "desired_retention": 0.9,
+              "due_offset_days": 2,
+              "factor": 2500,
+              "ivl": 2,
+              "lapses": 0,
+              "left": 0,
+              "memory_state": {
+                "difficulty": 2.111,
+                "stability": 2.3065
+              },
+              "queue": 2,
+              "reps": 2,
+              "type": 2
+            },
+            "before": {
+              "decay": 0.154,
+              "desired_retention": 0.9,
+              "due_offset_s": 600,
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 1,
+              "memory_state": {
+                "difficulty": 2.118,
+                "stability": 2.3065
+              },
+              "queue": 1,
+              "reps": 1,
+              "type": 1
+            },
+            "button_labels": [
+              "<1m",
+              "<10m",
+              "2d",
+              "4d"
+            ],
+            "case": "fsrs-learning-good",
+            "changed_attrs": [
+              "due",
+              "factor",
+              "ivl",
+              "left",
+              "memory_state",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 2,
+            "revlog": {
+              "ease": 3,
+              "factor": 223,
+              "ivl": 2,
+              "kind": 0,
+              "last_ivl": -600
+            }
+          },
+          {
+            "after": {
+              "decay": 0.154,
+              "desired_retention": 0.9,
+              "due_offset_days": 8,
+              "factor": 2500,
+              "ivl": 8,
+              "lapses": 0,
+              "left": 0,
+              "memory_state": {
+                "difficulty": 1.0,
+                "stability": 8.2956
+              },
+              "queue": 2,
+              "reps": 1,
+              "type": 2
+            },
+            "before": {
+              "factor": 0,
+              "ivl": 0,
+              "lapses": 0,
+              "left": 0,
+              "position": 1,
+              "queue": 0,
+              "reps": 0,
+              "type": 0
+            },
+            "button_labels": [
+              "<1m",
+              "<6m",
+              "<10m",
+              "8d"
+            ],
+            "case": "fsrs-new-easy",
+            "changed_attrs": [
+              "decay",
+              "desired_retention",
+              "due",
+              "factor",
+              "ivl",
+              "last_review_time",
+              "memory_state",
+              "original_position",
+              "queue",
+              "reps",
+              "type"
+            ],
+            "rating": 3,
+            "revlog": {
+              "ease": 4,
+              "factor": 100,
+              "ivl": 8,
+              "kind": 0,
+              "last_ivl": 0
+            }
+          }
+        ]
+      }
+    }
+  },
+  "generator": "scripts/regen_golden.py",
+  "golden_format": 1,
+  "inputs": {
+    "added_notes_export": 6,
+    "fuzz_cards": 8,
+    "notetype": "Basic",
+    "scenarios": [
+      "filtered-cram-good",
+      "filtered-resched-good",
+      "fsrs-learning-good",
+      "fsrs-new-easy",
+      "fsrs-new-good",
+      "sm2-learning-good-graduate",
+      "sm2-new-easy",
+      "sm2-new-good",
+      "sm2-new-good-daylearn",
+      "sm2-new-good-single",
+      "sm2-relearning-good",
+      "sm2-review-again",
+      "sm2-review-good"
+    ]
+  },
+  "oracle": {
+    "package": "anki",
+    "test_mode": "1",
+    "version": "26.11"
+  },
+  "seed": null
+}
