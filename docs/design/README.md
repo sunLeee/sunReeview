@@ -10,7 +10,7 @@ sunReeview의 설계 문서 모음입니다. 처음이면 아래 순서로 읽�
 | 2 | [anki-port-plan-v2-summary.md](anki-port-plan-v2-summary.md) | 계획 v2의 요약본 | 약 900줄 |
 | 3 | [decisions.md](decisions.md) | 확정 결정, 위임 결정, 용어 | 약 160줄 |
 | 4 | [anki-port-plan-v2.md](anki-port-plan-v2.md) | 계획 v2 본문. 근거 ID와 부록 포함 | 약 9,900줄 |
-| 5 | [data-contract.md](data-contract.md) | 데이터·git 계약. 코드의 유일한 명세 | 약 2,260줄 |
+| 5 | [data-contract.md](data-contract.md) | 데이터·git 계약. 코드의 유일한 명세 | 약 2,680줄 |
 
 ## 보조 문서
 

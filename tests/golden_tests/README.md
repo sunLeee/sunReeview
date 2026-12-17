@@ -42,4 +42,4 @@ uv run pytest tests/golden_tests -q
 
 ## 알려진 불일치
 
-`s4-result.json`의 O03은 `불일치`입니다. 계약 6.4절은 FSRS에서 `after.fac`가 0이라고 쓰지만, oracle은 FSRS 복습 카드의 `card.factor`를 기본값 2500으로 둡니다(revlog의 factor는 난이도에서 온 다른 값입니다). 필드 설명을 고칠지는 Lane A와 소유자가 정합니다.
+없습니다. `s4-result.json`의 O03은 `확인`입니다. 계약 6.4절 규칙 3은 FSRS를 켜도 `after.fac`가 졸업 전에는 0이고 졸업 뒤에는 SM-2 규칙(시작 2500)을 따른다고 씁니다. oracle 결과와 같습니다. revlog의 factor는 난이도에서 온 다른 값입니다(6.4절 규칙 3b).

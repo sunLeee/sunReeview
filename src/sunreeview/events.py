@@ -998,8 +998,18 @@ def canonical_object_key(obj: Mapping[str, Any]) -> bytes:
 
     Same form as ``canonical_key`` (sorted keys, compact, floats rounded to 6 decimals). It is
     used for lines of an unknown ``k``, ``ovr`` op or ``cfg`` key (``UnknownEvent.line``).
+
+    A value the serializer refuses (a float that reads as infinity, such as ``1e999``) must not
+    stop the lenient reader: the line is skipped and counted like any other unknown line. The
+    key then uses plain ``json.dumps`` with sorted keys. It is still the same bytes for the same
+    line, which is all the fold needs.
     """
-    return _dumps(dict(obj), sort=True).encode("utf-8")
+    try:
+        return _dumps(dict(obj), sort=True).encode("utf-8")
+    except EventError:
+        return json.dumps(
+            dict(obj), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8", "surrogatepass")
 
 
 # ---------------------------------------------------------------------------

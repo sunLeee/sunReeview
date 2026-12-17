@@ -357,7 +357,7 @@ def test_T12_roll_over_before_the_file_reaches_the_limit(tmp_path: Path) -> None
 def test_T12_default_limit_is_512_kib_and_parts_stay_below_it(tmp_path: Path) -> None:
     assert ev.PART_MAX_BYTES == 524_288 == el.DEFAULT_LIMITS.part_bytes
     with make_writer(tmp_path, durable=False) as writer:
-        for _ in range(1400):  # about 400 bytes per rev: roughly 560 KB
+        for _ in range(1500):  # about 370 bytes per rev: roughly 555 KB
             writer.append(rev(writer.next_seq, writer.next_ts()))
     files = snapshot(writer.events_dir)
     assert sorted(files) == ["2026-12.jsonl", "2026-12.p2.jsonl"]
@@ -1034,7 +1034,7 @@ def test_T13_undo_and_pe_follow_the_new_seq_and_an_undo_of_a_sent_line_points_ba
 def test_T13_an_unsent_undo_is_dropped_when_the_server_already_undoes_that_line(
     tmp_path: Path,
 ) -> None:
-    """CI-18: a second undo of one target would break 6.6 rule 4; the fork drops it."""
+    """CI-18: the target is already undone on the server, so the fork drops the moved undo."""
     local_events: list[ev.Event] = [
         _rev(1, T0),
         _rev(2, T0 + 1),
@@ -1050,6 +1050,28 @@ def test_T13_an_unsent_undo_is_dropped_when_the_server_already_undoes_that_line(
     assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (1, 0, 1)
     moved = [e for _, e in _device_pairs(lay.events_dir(NEW_DEV), NEW_DEV)]
     assert len(moved) == 1 and isinstance(moved[0], ev.Rev)
+
+
+def test_T13_a_server_line_of_an_unknown_kind_or_a_corrupt_server_line_does_not_stop_the_fork(
+    tmp_path: Path,
+) -> None:
+    """The other install may be a newer app (14.2): the undo scan skips lines it cannot read."""
+    local_events: list[ev.Event] = [
+        _rev(1, T0),
+        _rev(2, T0 + 1),
+        ev.Undo(seq=3, ts=T0 + 2, tgt=2),  # unsent undo of the sent line 2
+        ev.Undo(seq=4, ts=T0 + 3, tgt=1),  # unsent undo of the sent line 1
+    ]
+    _write_local(tmp_path, local_events)
+    unknown = b'{"v":1,"seq":3,"ts":%d,"k":"zzz","x":1}\n' % (T0 + 2)
+    server_undo = _lines([ev.Undo(seq=4, ts=T0 + 4, tgt=1)])
+    garbage = b"not json at all\n"
+    server = {"2026-12.jsonl": _lines(local_events[:2]) + unknown + server_undo + garbage}
+    result = el.resolve_device_fork(layout_of(tmp_path), DEV, server, new_device_id_=NEW_DEV)
+    assert result.forked
+    # Line 1 is undone on the server (a known undo after the unknown line): that unsent undo
+    # is dropped. Line 2 is not, so its undo moves on.
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (1, 1, 1)
 
 
 def test_T13_an_undo_range_of_another_device_on_the_server_also_drops_the_undo(
