@@ -144,7 +144,9 @@
     var hash = window.location.hash;
     leaveStudy();
     if (hash === "#/study" || hash.indexOf("#/study/") === 0) {
-      var id = hash.length > 8 ? decodeURIComponent(hash.slice(8)) : null;
+      var id = null;
+      try { id = hash.length > 8 ? decodeURIComponent(hash.slice(8)) : null; }
+      catch (e) { id = null; }  // a hand-typed bad escape: study all decks, do not crash
       showStudy(id);
     } else {
       showDecks();
