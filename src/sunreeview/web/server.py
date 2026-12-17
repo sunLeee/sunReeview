@@ -222,9 +222,9 @@ def _serve(
     ops: OpsReader | None,
 ) -> int:
     if demo and backend is None:
-        from sunreeview.web.demo_backend import DemoBackend
+        from sunreeview.web.demo_settings import DemoSettingsBackend
 
-        backend = DemoBackend()
+        backend = DemoSettingsBackend()
     lock = InstanceLock(data_dir)
     if not lock.acquire():
         _announce_running_instance(lock)

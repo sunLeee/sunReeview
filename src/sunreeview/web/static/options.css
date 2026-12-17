@@ -1,0 +1,48 @@
+/* Study settings screen. Uses the colour variables of style.css (light and dark). */
+
+.deck-pick { display: flex; align-items: center; gap: 8px; }
+.deck-pick select.input { min-width: 200px; }
+
+.opt-section {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 18px 20px; margin-bottom: 16px;
+}
+.opt-section > h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.opt-section > p.muted { margin: 0 0 12px; }
+
+.opt-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 220px) 150px;
+  gap: 8px 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--border);
+}
+.opt-row:first-of-type { border-top: 0; }
+.opt-label { font-weight: 600; font-size: 0.95rem; }
+.opt-help { display: block; font-weight: 400; color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+.opt-control { display: grid; gap: 4px; }
+.opt-control .input { width: 100%; }
+.opt-control input[type="range"] { width: 100%; min-height: 28px; accent-color: var(--accent); }
+.opt-control input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); }
+.opt-extra { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.opt-error { color: var(--error-fg); font-size: 0.85rem; min-height: 1.1em; }
+.opt-row.invalid .input { border-color: var(--error-fg); }
+.opt-row.dirty { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
+
+.badge {
+  display: inline-block; font-size: 0.75rem; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--muted); background: var(--surface-2);
+  white-space: nowrap;
+}
+.badge.teacher { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-bd); }
+.badge.learner { color: var(--easy-fg); background: var(--easy-bg); border-color: var(--easy-bd); }
+.badge.locked { color: var(--error-fg); background: var(--error-bg); border-color: var(--error-bd); }
+
+.retention-readout { font-variant-numeric: tabular-nums; font-weight: 600; }
+.opt-actions {
+  position: sticky; bottom: 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+  padding: 12px 0; background: var(--bg);
+}
+.opt-actions .spacer { flex: 1 1 auto; }
+
+@media (max-width: 640px) {
+  .opt-row { grid-template-columns: 1fr; }
+  .opt-extra { justify-content: flex-start; }
+}

@@ -35,6 +35,7 @@ from sunreeview.web.security import (
     error_response,
     validate_bind_host,
 )
+from sunreeview.web.settings_api import SettingsApi
 from sunreeview.web.study_api import DEFAULT_MAX_UPLOAD_BYTES, UPLOAD_PATH, StudyApi
 
 LOGGER_NAME = "sunreeview.web"
@@ -126,6 +127,7 @@ def create_app(
         Route("/api/probe", probe, methods=["POST"]),
         *(OpsApi(ops, logger=policy.logger, root_page=backend is None).routes() if ops else []),
         *study.routes(),
+        *SettingsApi(backend, call=study._call, logger=policy.logger).routes(),
         *extra_routes,
     ]
     if backend is None:

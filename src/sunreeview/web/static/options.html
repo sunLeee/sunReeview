@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>sunReeview</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/options.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" id="skip">본문으로 건너뛰기</a>
+
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="sunReeview">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">sunReeview</span>
+    </a>
+    <nav class="topbar-actions">
+      <a class="btn ghost" href="/" id="back-link">덱 목록</a>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="view-head">
+      <h1 id="page-title">학습 설정</h1>
+      <div class="deck-pick">
+        <label for="deck-select" id="deck-label" class="small muted">덱</label>
+        <select id="deck-select" class="input"></select>
+      </div>
+    </div>
+    <div id="notice" class="notice" role="alert" hidden></div>
+    <form id="options-form" novalidate hidden></form>
+    <div id="loading" class="working"><span class="spinner" aria-hidden="true"></span>
+      <span id="loading-text">불러오는 중...</span></div>
+  </main>
+
+  <div id="toasts" role="status" aria-live="polite"></div>
+
+  <script src="/static/options.js"></script>
+</body>
+</html>
