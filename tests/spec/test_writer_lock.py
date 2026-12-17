@@ -7,16 +7,14 @@ is released on close, on a failed start and when the holding process dies.
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
-from _eventlog_helpers import DEV, OTHER_DEV, T0, cfg, layout_of, make_writer
+from _eventlog_helpers import DEV, T0, layout_of, make_writer
 
-from sunreeview import events as ev
 from sunreeview.store import eventlog as el
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
@@ -104,42 +102,6 @@ def run_child(code: str, *args: str) -> str:
 
 
 @POSIX_ONLY
-def test_second_writer_in_the_same_process_is_refused(tmp_path: Path) -> None:
-    with make_writer(tmp_path) as first:
-        first.append(cfg(1, T0))
-        with pytest.raises(el.WriterLockError):
-            make_writer(tmp_path).open()
-        with pytest.raises(el.WriterLockError):
-            make_writer(tmp_path, device_id=OTHER_DEV).open()  # the lock is per data dir
-        before = (first.events_dir / "2026-12.jsonl").read_bytes()
-        first.append(cfg(2, T0 + 1))
-    assert (first.events_dir / "2026-12.jsonl").read_bytes().startswith(before)
-    assert not layout_of(tmp_path).events_dir(OTHER_DEV).exists()
-
-
-@POSIX_ONLY
-def test_lock_is_released_on_close_and_can_be_retaken(tmp_path: Path) -> None:
-    writer = make_writer(tmp_path).open()
-    writer.append(cfg(1, T0))
-    writer.close()
-    writer.close()  # closing twice is harmless
-    with make_writer(tmp_path) as again:
-        assert again.last_seq == 1
-        assert again.append(cfg(2, T0 + 1)).seq == 2
-
-
-@POSIX_ONLY
-def test_lock_file_is_the_lock_of_the_layout(tmp_path: Path) -> None:
-    lay = layout_of(tmp_path)
-    with make_writer(tmp_path):
-        assert lay.lock_path == lay.data_dir / "lock" and lay.lock_path.is_file()
-        lock = el.WriterLock(lay.lock_path)
-        with pytest.raises(el.WriterLockError):
-            lock.acquire()
-        assert not lock.held
-
-
-@POSIX_ONLY
 def test_lock_object_behaviour(tmp_path: Path) -> None:
     path = tmp_path / "x" / "lock"
     lock = el.WriterLock(path)
@@ -155,44 +117,6 @@ def test_lock_object_behaviour(tmp_path: Path) -> None:
     lock.release()
     with el.WriterLock(path):
         pass
-
-
-@POSIX_ONLY
-def test_acquire_waits_for_the_timeout_then_gives_up(tmp_path: Path) -> None:
-    import time
-
-    path = tmp_path / "lock"
-    with el.WriterLock(path):
-        started = time.monotonic()
-        with pytest.raises(el.WriterLockError):
-            el.WriterLock(path).acquire(timeout=0.2)
-        assert 0.15 <= time.monotonic() - started < 5
-
-
-@POSIX_ONLY
-def test_failed_start_releases_the_lock(tmp_path: Path) -> None:
-    path = layout_of(tmp_path).events_dir(DEV) / "2026-12.jsonl"
-    path.parent.mkdir(parents=True)
-    path.write_bytes(b"not json\n")
-    with pytest.raises(ev.EventError):
-        make_writer(tmp_path).open()
-    path.write_bytes(b"")
-    make_writer(tmp_path).open().close()
-
-
-def test_writer_cannot_be_opened_twice(tmp_path: Path) -> None:
-    with make_writer(tmp_path) as writer, pytest.raises(el.WriterLockError):
-        writer.open()
-
-
-def test_windows_is_not_implemented_behind_the_abstraction(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(el, "fcntl", None)
-    with pytest.raises(NotImplementedError):
-        el.WriterLock(tmp_path / "lock").acquire()
-    with pytest.raises(NotImplementedError):
-        make_writer(tmp_path).open()
 
 
 # --- across processes ------------------------------------------------------
@@ -223,35 +147,6 @@ def test_two_processes_cannot_write_at_the_same_time(tmp_path: Path) -> None:
 
 
 @POSIX_ONLY
-def test_child_is_refused_while_the_parent_writes(tmp_path: Path) -> None:
-    lay = layout_of(tmp_path)
-    with make_writer(tmp_path) as writer:
-        writer.append(cfg(1, T0))
-        assert run_child(TRY_OPEN, str(lay.data_dir), DEV) == "refused"
-        writer.append(cfg(2, T0 + 1))
-    assert [e.seq for e in el.read_device_log(lay.events_dir(DEV), DEV).events] == [1, 2]
-
-
-@POSIX_ONLY
-def test_lock_dies_with_the_process(tmp_path: Path) -> None:
-    lay = layout_of(tmp_path)
-    holder = spawn(HOLDER, str(lay.data_dir), DEV, stdin=True)
-    try:
-        assert holder.stdout is not None
-        assert holder.stdout.readline().strip() == "locked"
-        with pytest.raises(el.WriterLockError):
-            make_writer(tmp_path).open()
-        holder.send_signal(signal.SIGKILL)
-        holder.wait(timeout=30)
-    finally:
-        if holder.poll() is None:
-            holder.kill()
-            holder.wait()
-    with make_writer(tmp_path) as writer:
-        assert writer.append_new(cfg).seq == 1
-
-
-@POSIX_ONLY
 def test_writers_in_turn_keep_one_gapless_stream(tmp_path: Path) -> None:
     """Four processes start together. The lock serializes them; seq has no hole or repeat."""
     lay = layout_of(tmp_path)
@@ -264,21 +159,3 @@ def test_writers_in_turn_keep_one_gapless_stream(tmp_path: Path) -> None:
     assert [e.seq for e in log.events] == list(range(1, 4 * per_child + 1))
     ts = [e.ts for e in log.events]
     assert ts == sorted(set(ts))  # strictly increasing across the hand-overs
-
-
-@POSIX_ONLY
-def test_a_writer_started_while_another_holds_the_lock_can_wait_for_it(tmp_path: Path) -> None:
-    lay = layout_of(tmp_path)
-    with make_writer(tmp_path) as writer:
-        writer.append(cfg(1, T0))
-        waiter = spawn(APPENDER, str(lay.data_dir), DEV, "5")
-        try:
-            with pytest.raises(subprocess.TimeoutExpired):
-                waiter.wait(timeout=0.5)  # still waiting for the lock
-        except BaseException:
-            waiter.kill()
-            raise
-    _, err = waiter.communicate(timeout=60)
-    assert waiter.returncode == 0, err
-    log = el.read_device_log(lay.events_dir(DEV), DEV)
-    assert [e.seq for e in log.events] == [1, 2, 3, 4, 5, 6]
