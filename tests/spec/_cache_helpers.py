@@ -6,12 +6,9 @@ copy is ``tests/fixtures/records``; tests copy it into ``tmp_path`` before they 
 
 from __future__ import annotations
 
-import importlib.util
 import shutil
-import sys
 from collections.abc import Iterable
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 from sunreeview import events as ev
@@ -36,20 +33,6 @@ T0 = 1_797_471_000_000
 """Base ``ts`` for hand-made events (2026-12-17, above the lower bound of 6.2)."""
 NOW_MS = T0 + 30 * 86_400_000
 """A fixed receipt time for verify, so the tests do not depend on the wall clock."""
-
-
-def load_maker() -> ModuleType:
-    """Import ``tests/fixtures/make_records.py`` without putting the folder on ``sys.path``."""
-    name = "_make_records"
-    cached = sys.modules.get(name)
-    if cached is not None:
-        return cached
-    spec = importlib.util.spec_from_file_location(name, FIXTURES / "make_records.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def copy_records(tmp_path: Path, name: str = "records") -> Path:

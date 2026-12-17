@@ -17,7 +17,6 @@ from sunreeview.store import fold as fo
 
 DEV_A = "d-aaaaaaaaaaaa"
 DEV_B = "d-bbbbbbbbbbbb"
-DEV_C = "d-cccccccccccc"
 DEV_I = "i-aaaaaaaaaaaa"
 
 NOTE = "e4ajq7ngxz5k2mrw"
