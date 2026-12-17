@@ -130,7 +130,7 @@ def scan_bundle(bundle: Path) -> dict[str, list[str]]:
         for name in [*dirs, *files]:
             base = name.lower()
             stem = base.split(".", 1)[0] if base.endswith((".so", ".pyd", ".pyc", ".py")) else base
-            relative = os.path.relpath(os.path.join(root, name), bundle)
+            relative = Path(os.path.relpath(os.path.join(root, name), bundle)).as_posix()
             if base in FORBIDDEN_NAMES or stem in FORBIDDEN_NAMES:
                 hits.append(relative)
             elif base in DEV_ONLY_NAMES or stem in DEV_ONLY_NAMES:
@@ -268,7 +268,8 @@ def pyinstaller_version(python: Path) -> str:
 
 
 def build(args: argparse.Namespace) -> dict[str, object]:
-    out_dir = args.out_dir
+    # Absolute: the build runs PyInstaller with cwd=out_dir, so relative paths would break.
+    out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     result: dict[str, object] = {
         "platform": f"{platform.system()} {platform.machine()}",
