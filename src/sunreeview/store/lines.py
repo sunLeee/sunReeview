@@ -13,6 +13,7 @@ from sunreeview.events import (
     EventError,
     Limits,
     UnknownEvent,
+    canonical_object_key,
     parse_line,
 )
 
@@ -48,4 +49,11 @@ def _unknown_kind(raw: bytes) -> UnknownEvent | None:
     k = obj.get("k")
     if not isinstance(k, str) or not 1 <= len(k) <= 16 or not k.isascii() or not k.isalnum():
         return None
-    return UnknownEvent(v=obj["v"], seq=obj["seq"], ts=obj["ts"], k=k, what=f"k:{k}")
+    return UnknownEvent(
+        v=obj["v"],
+        seq=obj["seq"],
+        ts=obj["ts"],
+        k=k,
+        what=f"k:{k}",
+        line=canonical_object_key(obj),
+    )

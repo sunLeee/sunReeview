@@ -35,7 +35,8 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from bisect import bisect_left
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -857,33 +858,56 @@ class ForkResolution:
     new_device_id: str | None
     moved_lines: int
     """Unsent lines now in the new device (not counting copies)."""
-    copied_lines: int
-    """Already-sent lines copied along because an unsent ``undo`` points at them."""
+    retargeted_undos: int
+    """Moved ``undo`` lines that now point at an already-sent line of the old device by ``td``."""
     dropped_lines: int
-    """Unsent ``undo`` lines left out because their target is no ``rev``/``ovr`` line."""
+    """Unsent ``undo`` lines left out: no ``rev``/``ovr`` target, or the server already has one."""
     seq_map: Mapping[int, int]
-    """Old ``seq`` of every moved line to its new ``seq`` (copies are not in it)."""
+    """Old ``seq`` of every moved line to its new ``seq``."""
     restored_files: tuple[str, ...]
     """Old device files whose bytes were replaced by the server's copy (or created)."""
     removed_files: tuple[str, ...]
     """Old device files the server does not have, now deleted."""
 
 
-def _remap_event(
-    e: Event, seq: int, tgt_map: Mapping[int, int], pe_map: Mapping[int, int], old: str, new: str
-) -> Event:
-    """Return ``e`` with its new ``seq`` and with ``undo.tgt`` and ``pe`` pointing at new seqs."""
+def _remap_event(e: Event, seq: int, moved_map: Mapping[int, int], old: str, new: str) -> Event:
+    """Return ``e`` with its new ``seq`` and with ``undo.tgt`` and ``pe`` pointing at new seqs.
+
+    An ``undo`` without ``td`` whose target moved gets the target's new ``seq``. One whose
+    target stays in the old device (already sent) points at that line with ``td`` (CI-18):
+    the old device keeps the original line, so the undo cancels it exactly.
+    """
     if isinstance(e, Undo):
-        tgt = e.tgt if e.td is not None else tgt_map[e.tgt]
-        return dataclasses.replace(e, seq=seq, tgt=tgt)
+        if e.td is not None:
+            return dataclasses.replace(e, seq=seq)
+        if e.tgt in moved_map:
+            return dataclasses.replace(e, seq=seq, tgt=moved_map[e.tgt])
+        return dataclasses.replace(e, seq=seq, td=old)
     if isinstance(e, Rev | Ovr) and e.pe is not None:
         try:
             dev, pe_seq = split_event_id(e.pe)
         except IdError:
             dev, pe_seq = "", 0
-        if dev == old and pe_seq in pe_map:
-            return dataclasses.replace(e, seq=seq, pe=event_id(new, pe_map[pe_seq]))
+        if dev == old and pe_seq in moved_map:
+            return dataclasses.replace(e, seq=seq, pe=event_id(new, moved_map[pe_seq]))
     return dataclasses.replace(e, seq=seq)
+
+
+def _merge_ranges(ranges: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Sort inclusive ranges and join those that overlap or touch."""
+    merged: list[tuple[int, int]] = []
+    for lo, hi in sorted(ranges):
+        if merged and lo <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    return merged
+
+
+def _hits(merged: list[tuple[int, int]], lo: int, hi: int) -> bool:
+    """Tell whether the inclusive range ``lo..hi`` shares a number with the merged ranges."""
+    at = bisect_left(merged, (hi + 1,)) - 1  # the last range that starts at or before hi
+    return at >= 0 and merged[at][1] >= lo
 
 
 def _write_file_atomic(path: Path, data: bytes, *, durable: bool) -> None:
@@ -910,6 +934,7 @@ def resolve_device_fork(
     server_files: Mapping[str, bytes],
     *,
     new_device_id_: str | None = None,
+    other_undo_ranges: Iterable[tuple[int, int]] = (),
     limits: Limits = DEFAULT_LIMITS,
     durable: bool = True,
 ) -> ForkResolution:
@@ -917,22 +942,29 @@ def resolve_device_fork(
 
     ``server_files`` maps a file name of the old device to the bytes the server holds (the
     lines of the other install). The caller needs these bytes anyway to know the common
-    prefix. The function takes the writer lock of ``layout``: no ``EventLogWriter`` of this
-    data directory may be open (``WriterLockError`` otherwise, and nothing changes).
+    prefix. ``other_undo_ranges`` are the ``(tgt, to)`` ranges that undo lines of *other*
+    devices (``td`` equal to the old device) already cover on the server; the caller knows
+    them from the foreign files it holds. The function takes the writer lock of ``layout``:
+    no ``EventLogWriter`` of this data directory may be open (``WriterLockError`` otherwise,
+    and nothing changes).
 
-    1. For every file, the longest common line prefix with the server's copy is found
-       (``unsent_lines``); the local lines after it are the unsent lines, in file order.
+    0. A file is a fork when ``compare_with_server`` says ``DIVERGED`` for the server's bytes
+       as they are (CI-17). A server file without a final LF, one that is longer than the
+       local file, and one the device does not have are forks, like ``plan_upload`` finds.
+    1. For every file, the longest common line prefix with the server's complete lines is
+       found (``unsent_lines``); the local lines after it are the unsent lines, in file order.
     2. A new own device id is made (or ``new_device_id_`` is used, see below). The unsent lines
        are written to it through the normal writer: ``seq`` renumbered from 1, ``ts`` kept,
        the files chosen by ``ts`` as always.
-    3. In moved lines, ``undo.tgt`` and ``pe`` get the new ``seq``. An unsent ``undo`` whose
-       target is an already-sent ``rev`` or ``ovr`` (it stays in the old device) gets a copy
-       of that target line in the new device (at its old place in the order) and points at
-       the copy. An ``undo`` whose target is no ``rev``/``ovr`` line has no effect (6.6) and
-       is dropped. ``undo`` with ``td`` (import devices) and ``pe`` of already-sent lines are
-       kept as they are.
-    4. The old device files are replaced by the server's bytes (through a temporary file, flush
-       and rename); old files the server does not have are deleted.
+    3. In moved lines, ``undo.tgt`` and ``pe`` get the new ``seq``. An unsent ``undo`` of an
+       already-sent ``rev`` or ``ovr`` (it stays in the old device) is written with ``td`` set
+       to the old device and the old ``tgt`` (CI-18, choice C), so it cancels the original
+       line. It is dropped when the server already holds an ``undo`` of that target. An
+       ``undo`` whose target is no ``rev``/``ovr`` line has no effect (6.6) and is dropped.
+       ``undo`` with ``td`` of another device and ``pe`` of already-sent lines are kept as they
+       are. A ``td`` range of the old device itself that reaches a moved line is dropped.
+    4. The old device files are replaced by the server's complete lines (through a temporary
+       file, flush and rename); old files the server does not have are deleted.
 
     The new lines are written before the old files change, so a crash cannot lose lines. A
     retry with the same ``new_device_id_`` (the caller keeps it) finds the lines already there
@@ -954,10 +986,12 @@ def resolve_device_fork(
         key=lambda n: (lambda p: (p.year, p.month, p.part))(parse_part_file_name(n)),
     )
 
+    # Judge with the server's bytes as they are: cutting a fragment first would hide it (CI-17).
     diverged = [
         n
         for n in names
-        if compare_with_server(local.get(n, b""), server.get(n, b"")).status is ForkStatus.DIVERGED
+        if compare_with_server(local.get(n, b""), server_files.get(n, b"")).status
+        is ForkStatus.DIVERGED
     ]
     if not diverged:
         return ForkResolution(False, old_device_id, None, 0, 0, 0, {}, (), ())
@@ -980,27 +1014,46 @@ def resolve_device_fork(
                 if bucket is not None:
                     bucket.append(parsed)
     moved_old = {e.seq for e in unsent}
+    moved_sorted = sorted(moved_old)
+
+    # What the server already undoes in the old device (6.6 rule 4 allows one undo per target).
+    server_undone: list[tuple[int, int]] = list(other_undo_ranges)
+    for data in server.values():
+        for raw in data.split(b"\n")[:-1]:
+            line = parse_line(raw, device_id=old_device_id, strict=False, limits=limits)
+            if isinstance(line, Undo) and line.td in (None, old_device_id):
+                server_undone.append((line.tgt, line.to if line.to is not None else line.tgt))
+    undone = _merge_ranges(server_undone)
 
     kept: list[Event] = []
-    copies: dict[int, Event] = {}
+    retargeted = 0
     dropped = 0
     for e in unsent:
-        if isinstance(e, Undo) and e.td is None and e.tgt not in moved_old:
-            target = by_seq.get(e.tgt)
-            if not isinstance(target, Rev | Ovr):
+        if isinstance(e, Undo) and e.td in (None, old_device_id):
+            if e.td is not None and e.to is None and e.tgt < e.seq:
+                e = dataclasses.replace(e, td=None)  # td of this very device: use the plain form
+            lo, hi = e.tgt, e.to if e.to is not None else e.tgt
+            at = bisect_left(moved_sorted, lo)
+            if e.td is not None and (
+                e.to is None or (at < len(moved_sorted) and moved_sorted[at] <= hi)
+            ):
+                # A target in the future, or a range that reaches moved lines and would need
+                # splitting. No writer makes either; nothing is lost that could have effect.
+                dropped += 1
+                continue
+            if e.td is None and not isinstance(by_seq.get(e.tgt), Rev | Ovr):
                 dropped += 1  # no target, or one that cannot be undone: it has no effect
                 continue
-            copies.setdefault(e.tgt, target)
+            if e.tgt not in moved_old:
+                if _hits(undone, lo, hi):
+                    dropped += 1  # the server already holds an undo of this target
+                    continue
+                retargeted += e.td is None
         kept.append(e)
 
-    # Copies and moved lines keep their old relative order, so ``ts`` still strictly grows
-    # and a copy always comes before the ``undo`` that points at it.
-    order = sorted([*copies.values(), *kept], key=lambda e: e.seq)
-    position = {e.seq: i for i, e in enumerate(order, start=1)}
-    moved_map = {seq: pos for seq, pos in position.items() if seq in moved_old}
-    new_events = [
-        _remap_event(e, position[e.seq], position, moved_map, old_device_id, new_id) for e in order
-    ]
+    # Moved lines keep their old relative order, so ``ts`` still strictly grows.
+    moved_map = {e.seq: i for i, e in enumerate(kept, start=1)}
+    new_events = [_remap_event(e, moved_map[e.seq], moved_map, old_device_id, new_id) for e in kept]
     expected = [serialize_line(e, device_id=new_id, limits=limits) for e in new_events]
 
     with EventLogWriter(layout, new_id, limits=limits, durable=durable) as writer:
@@ -1031,7 +1084,7 @@ def resolve_device_fork(
         old_device_id,
         new_id,
         len(moved_map),
-        len(copies),
+        retargeted,
         dropped,
         moved_map,
         tuple(restored),

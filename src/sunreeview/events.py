@@ -22,8 +22,9 @@ import json
 import math
 import re
 import time
+from bisect import bisect_left
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -35,7 +36,6 @@ from sunreeview.ids import (
     CARD_KEY_RE,
     DECK_ID_RE,
     GITHUB_ID_RE,
-    IMPORT_DEVICE_ID_RE,
     NOTE_ID_RE,
     event_id,
 )
@@ -292,7 +292,11 @@ class Ovr:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Undo:
-    """A compensating event (6.6). ``tgt`` is a ``seq``; ``td`` and ``to`` are for imports."""
+    """A compensating event (6.6). ``tgt`` is a ``seq``.
+
+    ``td`` is the target device (any device of the learner, CI-18) and ``to`` the end of
+    a ``seq`` range; both are optional and ``to`` needs ``td``.
+    """
 
     k: ClassVar[str] = "undo"
     v: int = EVENT_SCHEMA_VERSION
@@ -320,7 +324,10 @@ class Cfg:
 class UnknownEvent:
     """An ``ovr`` op or ``cfg`` key this version does not know (lenient parsing only, 14.2).
 
-    A reader skips it and counts it. It never takes part in folding.
+    A reader skips it and counts it. It never takes part in folding. ``line`` is the
+    key-sorted canonical form of the whole line (``canonical_object_key``). The fold compares
+    it to find two different lines with the same key (6.1 rule 4). It is ``b""`` for an
+    event that was built by hand and not parsed.
     """
 
     v: int
@@ -328,6 +335,7 @@ class UnknownEvent:
     ts: int
     k: str
     what: str
+    line: bytes = field(default=b"", repr=False)
 
 
 Event = Rev | Ovr | Undo | Cfg
@@ -588,7 +596,14 @@ def _parse_ovr(
     if op not in OVR_OPS:
         if strict:
             raise _err("op", f"must be one of {list(OVR_OPS)}")
-        return UnknownEvent(v=v, seq=seq, ts=ts, k="ovr", what=f"ovr op {op[:40]!r}")
+        return UnknownEvent(
+            v=v,
+            seq=seq,
+            ts=ts,
+            k="ovr",
+            what=f"ovr op {op[:40]!r}",
+            line=canonical_object_key(obj),
+        )
     needs_day = op in ("bury", "extend")
     allowed = list(COMMON_KEYS) + ["op", "tgt", "val"]
     required = ["op", "tgt", "val"]
@@ -624,7 +639,7 @@ def _parse_undo(obj: Mapping[str, Any], v: int, seq: int, ts: int, *, strict: bo
     td = None
     to = None
     if "td" in obj:
-        td = _str(obj["td"], "td", IMPORT_DEVICE_ID_RE)
+        td = _str(obj["td"], "td", ANY_DEVICE_ID_RE)
     if "to" in obj:
         if "td" not in obj:
             raise _err("to", "is only allowed together with td")
@@ -667,7 +682,14 @@ def _parse_cfg(
     if key not in _CFG_SPECS:
         if strict:
             raise _err("key", f"must be one of {list(CFG_KEY_NAMES)}")
-        return UnknownEvent(v=v, seq=seq, ts=ts, k="cfg", what=f"cfg key {key[:40]!r}")
+        return UnknownEvent(
+            v=v,
+            seq=seq,
+            ts=ts,
+            k="cfg",
+            what=f"cfg key {key[:40]!r}",
+            line=canonical_object_key(obj),
+        )
     _check_keys(obj, "", COMMON_KEYS + CFG_KEYS, CFG_KEYS, strict)
     scope = _str(obj["scope"], "scope", _SCOPE_RE)
     scopes, conv = _CFG_SPECS[key]
@@ -971,6 +993,15 @@ def canonical_key(ev: Event) -> bytes:
     return _dumps(event_to_dict(ev, fill_required=False), sort=True).encode("utf-8")
 
 
+def canonical_object_key(obj: Mapping[str, Any]) -> bytes:
+    """Return the key-sorted canonical form of a whole decoded line, unknown keys included.
+
+    Same form as ``canonical_key`` (sorted keys, compact, floats rounded to 6 decimals). It is
+    used for lines of an unknown ``k``, ``ovr`` op or ``cfg`` key (``UnknownEvent.line``).
+    """
+    return _dumps(dict(obj), sort=True).encode("utf-8")
+
+
 # ---------------------------------------------------------------------------
 # Identity, ordering and ts (6.2)
 # ---------------------------------------------------------------------------
@@ -1025,16 +1056,22 @@ def validate_device_stream(
     ``events`` is the device's lines in file order (parts concatenated). ``seq`` must
     run ``start_seq, start_seq + 1, ...`` without holes (``E_SEQ``). ``ts`` must be
     strictly increasing, at least ``limits.ts_min``, and at most ``received_ms`` plus
-    ``limits.ts_future_ms`` when ``received_ms`` is given (``E_TS``). An ``undo``
-    without ``td`` must target a ``rev`` or ``ovr`` with a smaller seq, at most once;
-    targets below ``start_seq`` are outside the given events and are not checked
-    (``E_SCHEMA``). Overlapping ``td`` ranges inside this stream are rejected.
+    ``limits.ts_future_ms`` when ``received_ms`` is given (``E_TS``).
+
+    V09 (6.6 rule 4, CI-11): every ``undo`` covers a range of one target device. Without
+    ``td`` the target is this device and the range is ``tgt`` alone, with ``td`` it is
+    ``tgt`` to ``to`` (or ``tgt``) on that device, which may be this one. Inside this
+    stream two ranges on the same target device must not overlap (``E_SCHEMA``); that
+    includes an ``undo`` without ``td`` and a ``td`` range of this very device. Ranges
+    on different target devices never clash, and ranges written by *other* devices are not
+    compared (the reader only warns, 6.6 rule 4). An ``undo`` without ``td`` must also
+    target a ``rev`` or ``ovr`` with a smaller seq; targets below ``start_seq`` are
+    outside the given events and are not checked for this (``E_SCHEMA``).
     """
     if ANY_DEVICE_ID_RE.fullmatch(device_id) is None:
         raise _err("device_id", "is not a valid device id", "E_PATH")
     kinds: dict[int, str] = {}
-    undone: set[int] = set()
-    ranges: list[tuple[str, int, int]] = []
+    ranges: dict[str, list[tuple[int, int]]] = {}
     expected = start_seq
     last_ts = prev_ts
     for ev in events:
@@ -1044,7 +1081,7 @@ def validate_device_stream(
             raise _err("ts", f"seq {ev.seq}: not greater than the previous ts", "E_TS")
         check_ts_bounds(ev.ts, received_ms, limits)
         if isinstance(ev, Undo):
-            _check_undo(ev, kinds, undone, ranges, start_seq)
+            _check_undo(ev, device_id, kinds, ranges, start_seq)
         kinds[ev.seq] = ev.k
         last_ts = ev.ts
         expected += 1
@@ -1052,26 +1089,32 @@ def validate_device_stream(
 
 def _check_undo(
     ev: Undo,
+    device_id: str,
     kinds: Mapping[int, str],
-    undone: set[int],
-    ranges: list[tuple[str, int, int]],
+    ranges: dict[str, list[tuple[int, int]]],
     start_seq: int,
 ) -> None:
-    if ev.td is not None:
-        lo, hi = ev.tgt, ev.to if ev.to is not None else ev.tgt
-        for dev, other_lo, other_hi in ranges:
-            if dev == ev.td and lo <= other_hi and other_lo <= hi:
-                raise _err("tgt", "target already has an undo", "E_SCHEMA")
-        ranges.append((ev.td, lo, hi))
-        return
-    if ev.tgt in undone:
+    """Check one ``undo`` against the earlier ones of the stream (V09, CI-11).
+
+    ``ranges`` holds, per target device, the disjoint ``(lo, hi)`` ranges already covered
+    by earlier undos of this stream, sorted by ``lo``. The range comes from the line (up
+    to 2^53), so it is compared as numbers and never walked.
+    """
+    lo, hi = ev.tgt, ev.to if ev.to is not None else ev.tgt
+    if hi < lo:
+        raise _err("to", "must not be smaller than tgt", "E_SCHEMA")
+    if ev.td is None:
+        kind = kinds.get(ev.tgt)
+        if kind is None and ev.tgt >= start_seq:
+            raise _err("tgt", "target does not exist", "E_SCHEMA")
+        if kind is not None and kind not in ("rev", "ovr"):
+            raise _err("tgt", "only rev and ovr lines can be undone", "E_SCHEMA")
+    taken = ranges.setdefault(device_id if ev.td is None else ev.td, [])
+    at = bisect_left(taken, (lo, hi))
+    # The ranges are disjoint and sorted, so only the two neighbours can overlap.
+    if (at > 0 and taken[at - 1][1] >= lo) or (at < len(taken) and taken[at][0] <= hi):
         raise _err("tgt", "target already has an undo", "E_SCHEMA")
-    kind = kinds.get(ev.tgt)
-    if kind is None and ev.tgt >= start_seq:
-        raise _err("tgt", "target does not exist", "E_SCHEMA")
-    if kind is not None and kind not in ("rev", "ovr"):
-        raise _err("tgt", "only rev and ovr lines can be undone", "E_SCHEMA")
-    undone.add(ev.tgt)
+    taken.insert(at, (lo, hi))
 
 
 # ---------------------------------------------------------------------------

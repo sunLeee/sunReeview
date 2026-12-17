@@ -168,15 +168,23 @@ def test_undo_does_not_reach_another_devices_line() -> None:
     st = fold_pairs(items)
     assert fo.is_cancelled(st, DEV_B, 1) and not fo.is_cancelled(st, DEV_A, 1)
     assert st.sched[CARD] == SA and fo.reps(st, CARD) == 1
-    # A normal device may not use td; the parser rejects it, and the fold ignores it.
-    other = (DEV_B, ev.Undo(seq=3, ts=40, tgt=1, td=DEV_A))
-    assert fold_pairs([*items, other]).invalid_undos == [f"{DEV_B}:3"]
-    assert fo.reps(fold_pairs([*items, other]), CARD) == 1
-    with pytest.raises(ev.EventError):
-        ev.parse_line(
-            b'{"v":1,"seq":3,"ts":1797471860000,"k":"undo","tgt":1,"td":"%s"}\n' % DEV_A.encode(),
-            device_id=DEV_B,
-        )
+
+
+def test_CI18_td_of_a_normal_device_cancels_that_devices_line() -> None:
+    items = [
+        (DEV_A, rev(1, 10, after=SA)),
+        (DEV_B, rev(1, 20, after=SB)),
+        (DEV_B, ev.Undo(seq=2, ts=30, tgt=1, td=DEV_A)),  # DEV_B undoes the line DEV_A:1
+    ]
+    # The parser accepts the line (it is the form a device fork writes, 9.6 step 4).
+    ev.parse_line(
+        b'{"v":1,"seq":2,"ts":1797471860000,"k":"undo","tgt":1,"td":"%s"}\n' % DEV_A.encode(),
+        device_id=DEV_B,
+    )
+    st = fold_pairs(items)
+    assert st.invalid_undos == []
+    assert fo.is_cancelled(st, DEV_A, 1) and not fo.is_cancelled(st, DEV_B, 1)
+    assert st.sched[CARD] == SB and fo.reps(st, CARD) == 1
 
 
 def test_undo_of_undo_does_not_exist() -> None:

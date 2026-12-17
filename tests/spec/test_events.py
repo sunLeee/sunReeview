@@ -989,8 +989,12 @@ def test_undo_forms() -> None:
         undo_obj(6, 0),
         undo_obj(6, -1),
         undo_obj(6, "5"),
-        undo_obj(6, 5, td=DEV),
         undo_obj(6, 5, td="i-short"),
+        undo_obj(6, 5, td="d-short"),
+        undo_obj(6, 5, td="x-aaaaaaaaaaaa"),
+        undo_obj(6, 5, td=DEV.upper()),
+        undo_obj(6, 5, td=None),
+        undo_obj(1, 5, td=OTHER_DEV, to=4),
         undo_obj(6, 5, to=9),
         undo_obj(1, 5, td=IMPORT_DEV, to=4),
         undo_obj(1, 5, td=IMPORT_DEV, to="9"),
@@ -1000,6 +1004,33 @@ def test_undo_forms() -> None:
 )
 def test_undo_violations(o: dict[str, Any]) -> None:
     assert code_of(dump(o)) == "E_SCHEMA"
+
+
+def test_CI18_td_may_name_any_device_of_the_learner() -> None:
+    """6.6 with CI-18 choice C: ``td`` is no longer limited to import devices."""
+    for td in (OTHER_DEV, DEV, IMPORT_DEV):
+        line = undo_obj(1, 5, td=td)
+        parsed = ev.parse_line(dump(line), device_id=DEV)
+        assert isinstance(parsed, ev.Undo) and parsed.td == td and parsed.to is None
+        ranged = ev.parse_line(dump(undo_obj(1, 5, td=td, to=9)), device_id=DEV)
+        assert isinstance(ranged, ev.Undo) and (ranged.td, ranged.tgt, ranged.to) == (td, 5, 9)
+        assert ev.parse_line(ev.serialize_line(ranged, device_id=DEV), device_id=DEV) == ranged
+    # The same line is read by the lenient parser and from an import device's own folder.
+    for strict in (True, False):
+        parsed = ev.parse_line(
+            dump(undo_obj(1, 5, td=OTHER_DEV)), device_id=IMPORT_DEV, strict=strict
+        )
+        assert isinstance(parsed, ev.Undo) and parsed.td == OTHER_DEV
+
+
+def test_CI18_the_json_schema_accepts_td_of_a_normal_device() -> None:
+    event_schema = schema_lite.load("event.schema.json")
+    for td in (OTHER_DEV, IMPORT_DEV):
+        assert schema_lite.valid(undo_obj(1, 5, td=td, to=9), event_schema)
+        assert schema_lite.valid(undo_obj(1, 5, td=td), event_schema)
+    for td in ("x-aaaaaaaaaaaa", "d-short", DEV.upper()):
+        assert not schema_lite.valid(undo_obj(1, 5, td=td), event_schema)
+    assert not schema_lite.valid(undo_obj(1, 5, to=9), event_schema)  # to needs td
 
 
 def test_undo_without_tgt_is_rejected() -> None:
@@ -1049,6 +1080,94 @@ def test_T10_import_range_undos_may_not_overlap_in_one_stream() -> None:
     ev.validate_device_stream(stream(first, undo_obj(2, 3, td="i-aaaaaaaaaaaa", to=9)), DEV)
     with pytest.raises(ev.EventError):
         ev.validate_device_stream(stream(first, undo_obj(2, 9, td=IMPORT_DEV)), DEV)
+
+
+def _rejected(*lines: dict[str, Any], device: str = DEV, **kwargs: Any) -> ev.EventError:
+    with pytest.raises(ev.EventError) as info:
+        ev.validate_device_stream(stream(*lines), device, **kwargs)
+    return info.value
+
+
+def test_CI11_a_plain_undo_and_a_td_range_of_the_same_device_may_not_overlap() -> None:
+    """V09: one undo per target in one device stream, whatever form the two undos have."""
+    imported = [tag_line(), tag_line(), tag_line()]
+    plain = undo_obj(4, 1)
+    for first, second in (
+        (plain, undo_obj(5, 1, td=DEV, to=2)),  # td range of this device covers the target
+        (undo_obj(4, 1, td=DEV, to=2), undo_obj(5, 1)),  # the same, the other way round
+        (plain, undo_obj(5, 1, td=DEV)),  # a single td of this device
+        (undo_obj(4, 2, td=DEV, to=3), undo_obj(5, 3, td=DEV, to=3)),
+    ):
+        error = _rejected(*imported, first, second)
+        assert error.code == "E_SCHEMA" and error.field == "tgt"
+    # No overlap: both are fine.
+    ev.validate_device_stream(stream(*imported, plain, undo_obj(5, 2, td=DEV, to=3)), DEV)
+    ev.validate_device_stream(stream(*imported, undo_obj(4, 1, td=DEV), undo_obj(5, 2)), DEV)
+
+
+def test_CI11_an_import_stream_rejects_a_plain_undo_inside_its_own_td_range() -> None:
+    """The case CI-11 measured: tgt 1 and a td range 1..2 of the import device itself."""
+    lines = [tag_line(), tag_line(), tag_line()]
+    ev.validate_device_stream(stream(*lines, undo_obj(4, 1)), IMPORT_DEV)
+    assert _rejected(*lines, undo_obj(4, 1), undo_obj(5, 1, td=IMPORT_DEV, to=2), device=IMPORT_DEV)
+    assert _rejected(*lines, undo_obj(4, 1, td=IMPORT_DEV, to=2), undo_obj(5, 2), device=IMPORT_DEV)
+
+
+def test_CI11_ranges_on_different_target_devices_never_clash() -> None:
+    lines = [tag_line(), tag_line()]
+    # The same numbers, three target devices (this one, a normal one, an import one).
+    ev.validate_device_stream(
+        stream(
+            *lines,
+            undo_obj(3, 1),
+            undo_obj(4, 1, td=OTHER_DEV, to=2),
+            undo_obj(5, 1, td=IMPORT_DEV, to=2),
+            undo_obj(6, 2),
+        ),
+        DEV,
+    )
+    # Two devices of one learner each undo the same other-device range: each stream passes
+    # on its own (the server does not compare across devices, 6.6 rule 4 and 6).
+    for device in (DEV, OTHER_DEV):
+        ev.validate_device_stream(stream(undo_obj(1, 3, td=IMPORT_DEV, to=9)), device)
+        ev.validate_device_stream(stream(undo_obj(1, 3, td="d-bbbbbbbbbbbb", to=9)), device)
+    # Inside one stream a repeat on the other-device range is still rejected.
+    assert _rejected(undo_obj(1, 3, td=OTHER_DEV, to=9), undo_obj(2, 9, td=OTHER_DEV))
+    ev.validate_device_stream(
+        stream(undo_obj(1, 3, td=OTHER_DEV, to=9), undo_obj(2, 10, td=OTHER_DEV)), DEV
+    )
+
+
+def test_CI11_the_line_stream_runs_across_parts_and_chunks() -> None:
+    lines = [tag_line(), tag_line(), tag_line(), undo_obj(4, 1)]
+    whole = stream(*lines, undo_obj(5, 1, td=DEV))
+    with pytest.raises(ev.EventError):
+        ev.validate_device_stream(whole, DEV)  # parts joined: one stream
+    # A chunk that starts later cannot see the earlier undo (recover_state checks chunks).
+    ev.validate_device_stream(whole[4:], DEV, start_seq=5)
+
+
+def test_CI11_a_range_that_ends_before_it_starts_is_rejected() -> None:
+    bad = ev.Undo(seq=2, ts=1_797_000_000_002, tgt=5, td=OTHER_DEV, to=4)
+    first = stream(tag_line())
+    with pytest.raises(ev.EventError) as info:
+        ev.validate_device_stream([*first, bad], DEV)
+    assert info.value.code == "E_SCHEMA"
+
+
+def test_CI11_many_undos_are_checked_without_a_quadratic_scan() -> None:
+    count = 20_000
+    base = 1_797_000_000_000
+    lines: list[Any] = [
+        ev.Ovr(seq=i, ts=base + i, op="susp", tgt=CARD, val=True) for i in range(1, count + 1)
+    ]
+    lines += [
+        ev.Undo(seq=count + i, ts=base + count + i, tgt=count + 1 - i) for i in range(1, count + 1)
+    ]
+    ev.validate_device_stream(lines, DEV)
+    lines.append(ev.Undo(seq=2 * count + 1, ts=base + 2 * count + 1, tgt=777, td=DEV, to=778))
+    with pytest.raises(ev.EventError):
+        ev.validate_device_stream(lines, DEV)
 
 
 # ---------------------------------------------------------------------------
@@ -1454,7 +1573,7 @@ def undos(draw: Any) -> ev.Undo:
         return ev.Undo(seq=seq, ts=draw(tss), tgt=draw(st.integers(1, seq - 1)))
     tgt = draw(st.integers(1, 10**6))
     to = draw(st.one_of(st.none(), st.integers(tgt, 10**6)))
-    td = "i-" + draw(st.text(B32, min_size=12, max_size=12))
+    td = draw(st.sampled_from("di")) + "-" + draw(st.text(B32, min_size=12, max_size=12))
     return ev.Undo(seq=draw(st.integers(1, 10**6)), ts=draw(tss), tgt=tgt, td=td, to=to)
 
 

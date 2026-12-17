@@ -7,6 +7,7 @@ contract example contains a 9, outside the id alphabet, so ``d-k3q7x2m6a4tb`` is
 
 from __future__ import annotations
 
+import json
 import random
 from typing import Any
 
@@ -40,12 +41,14 @@ from _fold_helpers import (
     tag,
     undo,
 )
+from _ref_fold import ref_fold
 from hypothesis import given, settings
 from hypothesis import strategies as hst
 
 from sunreeview import events as ev
 from sunreeview.ids import Aliases
 from sunreeview.store import fold as fo
+from sunreeview.store.lines import parse_stored_line
 
 HYP = settings(derandomize=True, database=None, max_examples=200, deadline=None)
 
@@ -277,6 +280,97 @@ def test_unknown_events_are_skipped_and_counted() -> None:
     assert st.dangling_undos == [] and st.invalid_undos == []
 
 
+def unknown_line(seq: int, ts: int, op: str = "future", val: Any = 1, k: str = "ovr") -> bytes:
+    """The text of an unknown ``ovr`` op or ``cfg`` key line, as a newer writer would write it."""
+    if k == "cfg":
+        body = f'"k":"cfg","key":"{op}","scope":"all","val":{val}'
+    else:
+        body = f'"k":"ovr","op":"{op}","tgt":"{CARD}","val":{val}'
+    return f'{{"v":1,"seq":{seq},"ts":{ts},{body}}}'.encode()
+
+
+def parsed_unknown(raw: bytes, dev: str = DEV_A) -> ev.UnknownEvent:
+    e = parse_stored_line(raw, dev)
+    assert isinstance(e, ev.UnknownEvent)
+    return e
+
+
+def test_CI38_unknown_lines_with_the_same_key_and_other_val_are_an_integrity_error() -> None:
+    # Same seq, ts and op name: only val differs, so the old repr-based compare missed it.
+    for k in ("ovr", "cfg"):
+        one = parsed_unknown(unknown_line(2, 11, val=1, k=k))
+        other = parsed_unknown(unknown_line(2, 11, val=2, k=k))
+        assert (one.v, one.seq, one.ts, one.k, one.what) == (
+            other.v,
+            other.seq,
+            other.ts,
+            other.k,
+            other.what,
+        )
+        assert fo.canon(one) != fo.canon(other)
+        for items in (
+            [(DEV_A, rev(1, 10)), (DEV_A, one), (DEV_A, other)],
+            [(DEV_A, other), (DEV_A, rev(1, 10)), (DEV_A, one)],
+        ):
+            st = fold_pairs(items)
+            assert st.integrity_errors == [f"{DEV_A}:2"], k
+            assert st.unknown_skipped == 0 and st.effective == 1
+        # Equal lines are one line, not an error.
+        same = parsed_unknown(unknown_line(2, 11, val=1, k=k))
+        st = fold_pairs([(DEV_A, one), (DEV_A, same)])
+        assert st.integrity_errors == [] and st.unknown_skipped == 1
+
+
+def test_CI38_unknown_line_compare_ignores_key_order_and_float_noise() -> None:
+    a = parsed_unknown(
+        b'{"v":1,"seq":2,"ts":11,"k":"ovr","op":"future","tgt":"x","val":{"a":1,"b":[0.5]}}'
+    )
+    b = parsed_unknown(
+        b'{"val":{"b":[0.5],"a":1},"tgt":"x","op":"future","k":"ovr","ts":11,"seq":2,"v":1}'
+    )
+    assert fo.canon(a) == fo.canon(b) and a.line == b.line
+    st = fold_pairs([(DEV_A, a), (DEV_A, b)])
+    assert st.integrity_errors == [] and st.unknown_skipped == 1
+
+
+def test_CI38_unknown_kind_lines_carry_the_whole_line_too() -> None:
+    one = parsed_unknown(b'{"v":1,"seq":2,"ts":11,"k":"future","x":1}')
+    other = parsed_unknown(b'{"v":1,"seq":2,"ts":11,"k":"future","x":2}')
+    assert one.line != b"" and fo.canon(one) != fo.canon(other)
+    assert fold_pairs([(DEV_A, one), (DEV_A, other)]).integrity_errors == [f"{DEV_A}:2"]
+
+
+def test_CI38_parse_line_lenient_fills_the_line_bytes() -> None:
+    for k in ("ovr", "cfg"):
+        raw = unknown_line(5, 99, val='{"z":[1,2],"a":null}', k=k)
+        e = ev.parse_line(raw, device_id=DEV_A, strict=False)
+        assert isinstance(e, ev.UnknownEvent)
+        assert e.line == ev.canonical_object_key(json.loads(raw))
+        assert e.line.startswith(b'{"k":"')  # keys are sorted
+        assert parse_stored_line(raw, DEV_A) == e
+
+
+def test_CI38_hand_built_unknown_event_without_line_falls_back_to_repr() -> None:
+    a = ev.UnknownEvent(v=1, seq=2, ts=11, k="ovr", what="op:future")
+    b = ev.UnknownEvent(v=1, seq=2, ts=11, k="ovr", what="op:other")
+    assert a.line == b"" and fo.canon(a) != fo.canon(b)
+    assert fold_pairs([(DEV_A, a), (DEV_A, b)]).integrity_errors == [f"{DEV_A}:2"]
+
+
+def test_CI38_undo_of_an_unknown_ovr_is_not_dangling_but_of_cfg_or_kind_is_invalid() -> None:
+    cases = {"ovr": [], "cfg": [f"{DEV_A}:3"]}
+    for k, invalid in cases.items():
+        unknown = parsed_unknown(unknown_line(2, 11, k=k))
+        st = fold_pairs([(DEV_A, rev(1, 10)), (DEV_A, unknown), (DEV_A, undo(3, 12, 2))])
+        assert st.dangling_undos == [] and st.invalid_undos == invalid, k
+    kind = parsed_unknown(b'{"v":1,"seq":2,"ts":11,"k":"future"}')
+    st = fold_pairs([(DEV_A, rev(1, 10)), (DEV_A, kind), (DEV_A, undo(3, 12, 2))])
+    assert st.invalid_undos == [f"{DEV_A}:3"] and st.dangling_undos == []
+    # An unknown line never changes the digest.
+    base = fold_pairs([(DEV_A, rev(1, 10))])
+    assert fo.digest(st) == fo.digest(base)
+
+
 def test_invalid_device_id_is_rejected() -> None:
     with pytest.raises(ValueError):
         fold_pairs([("d-9", rev(1, 10))])
@@ -397,6 +491,129 @@ def test_registers_last_writer_wins_and_cfg_null_deletes() -> None:
     assert st.cfg == {("new_limit", f"d:{DECK}"): 20}
     assert st.app == {DEV_A: "0.1.0", DEV_B: "0.2.0"}  # app is kept per device
     assert fo.limit_extension(st, DECK, DAY1) == ev.ExtendVal(new=7, rev=2)
+
+
+def ref_state(items: list[tuple[str, Any]]) -> fo.State:
+    """The 7.3 reference fold of ``tests/spec/_ref_fold.py`` (it shares no fold code)."""
+    state, _poisoned = ref_fold(items, Aliases.empty())
+    return state
+
+
+def assert_same_as_reference(items: list[tuple[str, Any]]) -> fo.State:
+    st = fold_pairs(items)
+    ref = ref_state(items)
+    assert dump(ref) == dump(st)
+    assert fo.digest(ref) == fo.digest(st)
+    return st
+
+
+def test_CI33_cfg_app_null_deletes_only_the_entry_of_the_writing_device() -> None:
+    base = [
+        (DEV_A, cfg(1, 10, "app", "all", "0.1.0")),
+        (DEV_B, cfg(1, 11, "app", "all", "0.2.0")),
+    ]
+    items = [*base, (DEV_A, cfg(2, 20, "app", "all", None))]
+    st = assert_same_as_reference(items)
+    assert st.app == {DEV_B: "0.2.0"}
+    assert ref_state(items).app == {DEV_B: "0.2.0"}  # not {DEV_A: None, ...}
+    # A null before the first value deletes nothing and is overwritten afterwards.
+    items = [
+        (DEV_A, cfg(1, 5, "app", "all", None)),
+        (DEV_A, cfg(2, 10, "app", "all", "0.1.0")),
+        base[1],
+    ]
+    assert assert_same_as_reference(items).app == {DEV_A: "0.1.0", DEV_B: "0.2.0"}
+    # A value after the null brings the entry back.
+    items = [*base, (DEV_A, cfg(2, 20, "app", "all", None)), (DEV_A, cfg(3, 30, "app", "all", "9"))]
+    assert assert_same_as_reference(items).app == {DEV_A: "9", DEV_B: "0.2.0"}
+
+
+def test_CI33_cfg_app_null_is_reflected_in_the_digest_of_8_4() -> None:
+    value = [(DEV_A, cfg(1, 10, "app", "all", "0.1.0")), (DEV_B, cfg(1, 11, "app", "all", "0.2.0"))]
+    deleted = [*value, (DEV_A, cfg(2, 20, "app", "all", None))]
+    only_b = [value[1]]
+    # The deleted entry leaves the app lines and the digest, as if it was never written.
+    assert [x for x in dump(fold_pairs(deleted)) if x.startswith('["app"')] == [
+        '["app","d-bbbbbbbbbbbb","0.2.0"]'
+    ]
+    assert fo.digest(fold_pairs(deleted)) == fo.digest(fold_pairs(only_b))
+    assert fo.digest(fold_pairs(deleted)) != fo.digest(fold_pairs(value))
+    # The reference ends in the same digest (it used to store None, so the digests differed).
+    assert fo.digest(ref_state(deleted)) == fo.digest(fold_pairs(deleted))
+    assert "null" not in "".join(x for x in dump(ref_state(deleted)) if x.startswith('["app"'))
+
+
+def test_CI33_other_cfg_keys_with_null_are_deleted_in_the_reference_too() -> None:
+    items = [
+        (DEV_A, cfg(1, 10, "rollover", "all", 4)),
+        (DEV_B, cfg(1, 20, "rollover", "all", None)),
+    ]
+    assert assert_same_as_reference(items).cfg == {}
+
+
+def test_CI29_undo_of_a_cfg_line_by_td_on_an_import_device_is_invalid() -> None:
+    items = [
+        (DEV_I, cfg(1, 10, "rollover", "all", 4)),
+        (DEV_I, rev(2, 11, after=SA)),
+        (DEV_A, undo(1, 20, 1, td=DEV_I)),  # a single undo of an import cfg line
+        (DEV_A, undo(2, 21, 2, td=DEV_I)),  # a single undo of an import rev: valid
+    ]
+    st = assert_same_as_reference(items)
+    assert st.invalid_undos == [f"{DEV_A}:1"] and st.cancelled == {DEV_I: ((2, 2),)}
+    assert st.cfg == {("rollover", "all"): 4} and fo.reps(st, CARD) == 0
+
+
+def test_CI29_undo_with_to_below_tgt_is_invalid_and_does_not_cancel() -> None:
+    items = [
+        (DEV_I, rev(1, 10, after=SA)),
+        (DEV_I, rev(2, 11, after=SB)),
+        (DEV_I, rev(3, 12, after=SA)),
+        (DEV_A, undo(1, 20, 3, td=DEV_I, to=1)),  # hand built: the parser would refuse it
+    ]
+    st = assert_same_as_reference(items)
+    assert st.invalid_undos == [f"{DEV_A}:1"] and st.cancelled == {}
+    assert fo.reps(st, CARD) == 3
+
+
+def test_CI29_the_reference_ignores_invalid_undos_like_the_fold() -> None:
+    # Same device: seq 1 points at seq 2, which is an ovr. The undo is invalid (6.6 rule 3).
+    items = [(DEV_A, undo(1, 10, 2)), (DEV_A, susp(2, 20, CARD, True))]
+    st = assert_same_as_reference(items)
+    assert st.invalid_undos == [f"{DEV_A}:1"] and st.susp == {CARD: True}
+    # An undo that points at a cfg line or at an undo line.
+    items = [
+        (DEV_A, cfg(1, 10, "rollover", "all", 4)),
+        (DEV_A, undo(2, 20, 1)),
+        (DEV_A, undo(3, 30, 2)),
+        (DEV_A, rev(4, 40)),
+    ]
+    st = assert_same_as_reference(items)
+    assert st.invalid_undos == [f"{DEV_A}:2", f"{DEV_A}:3"] and st.cancelled == {}
+    # A range with a missing target is dangling, and a range with some lines is not.
+    items = [(DEV_I, rev(5, 10)), (DEV_A, undo(1, 20, 1, td=DEV_I, to=4))]
+    assert assert_same_as_reference(items).dangling_undos == [f"{DEV_A}:1"]
+    items = [(DEV_I, rev(5, 10)), (DEV_A, undo(1, 20, 4, td=DEV_I, to=6))]
+    st = assert_same_as_reference(items)
+    assert st.dangling_undos == [] and fo.reps(st, CARD) == 0
+    # A td may name a normal device of the same learner (CI-18 choice C).
+    items = [(DEV_B, rev(1, 10)), (DEV_A, undo(1, 20, 1, td=DEV_B))]
+    st = assert_same_as_reference(items)
+    assert st.invalid_undos == [] and fo.reps(st, CARD) == 0
+    # A td that is not a device id is invalid.
+    items = [(DEV_B, rev(1, 10)), (DEV_A, undo(1, 20, 1, td="x-aaaaaaaaaaaa"))]
+    st = assert_same_as_reference(items)
+    assert st.invalid_undos == [f"{DEV_A}:1"] and fo.reps(st, CARD) == 1
+
+
+@HYP
+@given(event_sets())
+def test_CI29_CI33_property_the_reference_and_the_fold_agree_on_the_digest(
+    items: list[tuple[str, Any]],
+) -> None:
+    st = fold_pairs(items)
+    ref = ref_state(items)
+    assert dump(ref) == dump(st)
+    assert fo.digest(ref) == fo.digest(st)
 
 
 def test_cfg_is_not_cancelled_by_undo() -> None:

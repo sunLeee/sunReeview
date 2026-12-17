@@ -780,3 +780,19 @@ def test_L1_an_undo_range_with_a_target_inside_it_is_accepted(tmp_path: Path) ->
         }
         records = make(tmp_path / f"c{index}", files)
         assert run(records, "L1").ok is found, (tgt, to)
+
+
+def test_L1_a_td_undo_of_a_normal_device_line_is_checked_like_an_import_one(
+    tmp_path: Path,
+) -> None:
+    """CI-18: ``td`` may name any device of the learner, and its target must exist (V09)."""
+    line = rev(1, T0 + 1)
+    for index, (tgt, found) in enumerate([(1, True), (2, False)]):
+        files = {
+            (DEV_A, "2026-12.jsonl"): [line],
+            (DEV_B, "2026-12.jsonl"): [undo(1, T0 + 100, tgt, td=DEV_A)],
+        }
+        report = run(make(tmp_path / f"c{index}", files), "L1")
+        assert report.ok is found, tgt
+        if not found:
+            assert report.codes() == {"E_SCHEMA"} and "does not exist" in report.errors[0].detail

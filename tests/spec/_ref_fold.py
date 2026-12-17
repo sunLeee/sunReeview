@@ -5,12 +5,16 @@ range code): it walks the pseudocode line by line with plain dicts and lists. On
 classes (``fo.State`` as a container, ``fo.Bury``, ``fo.Fork``) and the digest writer
 ``fo.dump_lines`` are borrowed, so that the reference and the cache end in the same text form.
 
-It handles valid inputs only: an ``undo`` with a bad target, an unknown line kind and similar
-cases that the real fold reports as diagnostics are outside of what the pseudocode says.
+Step 2 follows the amended 7.3 (CI-29): an ``undo`` that breaks 6.6 rules 2, 3, 5 or 8, or has
+``to < tgt``, or has no target line is left out of the cancel set. The lists ``invalid`` and
+``dangling`` are diagnostics and not hash input, so the reference does not keep them. An
+unknown line kind is outside of what the pseudocode says (the reference sees known events only).
+Step 4 follows CI-33: a ``cfg`` ``app`` with a null value deletes the entry of the writing device.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -45,11 +49,34 @@ def ref_fold(
             continue
         E[key] = (dev, e)
 
-    # Step 2: the cancel set, as a plain list of ranges.
+    # Step 2: the cancel set, as a plain list of ranges. Only valid undos enter it (CI-29).
+    # Invalid and dangling undos are diagnostics, not hash input.
+    def kind_at(d: str, s: int) -> str | None:
+        found = E.get((d, s))
+        return None if found is None else found[1].k
+
+    def has_rev_or_ovr(d: str, lo: int, hi: int) -> bool:
+        return any(
+            kd == d and lo <= sq <= hi and x.k in ("rev", "ovr") for (kd, sq), (_, x) in E.items()
+        )
+
     ranges: list[tuple[str, int, int]] = []
-    for (dev, _seq), (_d, e) in E.items():
-        if e.k == "undo":
-            ranges.append((e.td or dev, e.tgt, e.to or e.tgt))
+    for (dev, seq), (_d, e) in E.items():
+        if e.k != "undo":
+            continue
+        tdev, lo, hi = e.td or dev, e.tgt, e.to if e.to is not None else e.tgt
+        if e.td is None and (e.tgt >= seq or e.to is not None):
+            continue  # invalid: 6.6 rule 3
+        elif e.td is not None and re.fullmatch(r"[di]-[a-z2-7]{12}", e.td) is None:
+            continue  # invalid: 6.6 rule 3 (td must be a device id, CI-18)
+        elif hi < lo:
+            continue  # invalid
+        elif e.to is None and kind_at(tdev, lo) in ("undo", "cfg"):
+            continue  # invalid: 6.6 rules 2, 5, 8
+        elif not has_rev_or_ovr(tdev, lo, hi):
+            continue  # dangling: 6.6 rule 7
+        else:
+            ranges.append((tdev, lo, hi))
 
     def cancelled(dev: str, seq: int) -> bool:
         return any(d == dev and lo <= seq <= hi for d, lo, hi in ranges)
@@ -89,7 +116,10 @@ def ref_fold(
             _apply_ovr(S, dev, e, aliases, cancelled)
         else:  # cfg
             if e.key == "app":
-                S.app[dev] = e.val
+                if e.val is None:
+                    S.app.pop(dev, None)  # only the entry of the writing device goes
+                else:
+                    S.app[dev] = e.val
             elif e.val is None:
                 S.cfg.pop((e.key, e.scope), None)
             else:

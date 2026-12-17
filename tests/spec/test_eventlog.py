@@ -6,6 +6,7 @@ rollover), T13 (device fork). The remaining tests check the writer rules without
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import random
@@ -973,7 +974,7 @@ def test_T13_the_unsent_lines_move_to_a_new_device_and_the_old_files_return_to_t
     lay = layout_of(tmp_path)
     result = el.resolve_device_fork(lay, DEV, server, new_device_id_=NEW_DEV)
     assert result.forked and result.new_device_id == NEW_DEV
-    assert (result.moved_lines, result.copied_lines, result.dropped_lines) == (4, 0, 0)
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (4, 0, 0)
     assert result.seq_map == {3: 1, 4: 2, 5: 3, 6: 4}
     # The new device holds the unsent lines: seq from 1, ts kept, files chosen by ts.
     new_dir = lay.events_dir(NEW_DEV)
@@ -997,9 +998,10 @@ def test_T13_the_unsent_lines_move_to_a_new_device_and_the_old_files_return_to_t
     assert el.read_device_log(new_dir, NEW_DEV).last_seq == 5
 
 
-def test_T13_undo_and_pe_follow_the_new_seq_and_an_undo_of_a_sent_line_takes_a_copy(
+def test_T13_undo_and_pe_follow_the_new_seq_and_an_undo_of_a_sent_line_points_back_with_td(
     tmp_path: Path,
 ) -> None:
+    """CI-18 choice C: no copy of a sent line; the undo names the old device line by ``td``."""
     local_events: list[ev.Event] = [
         _rev(1, T0),
         _rev(2, T0 + 1),  # sent
@@ -1012,17 +1014,98 @@ def test_T13_undo_and_pe_follow_the_new_seq_and_an_undo_of_a_sent_line_takes_a_c
     old_dir = _write_local(tmp_path, local_events)
     server = {"2026-12.jsonl": _lines([*local_events[:2], _rev(3, T0 + 2, ms=7777)])}
     result = el.resolve_device_fork(layout_of(tmp_path), DEV, server, new_device_id_=NEW_DEV)
-    assert (result.moved_lines, result.copied_lines) == (5, 1)
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (5, 1, 0)
+    assert result.seq_map == {3: 1, 4: 2, 5: 3, 6: 4, 7: 5}
     moved = [e for _, e in _device_pairs(layout_of(tmp_path).events_dir(NEW_DEV), NEW_DEV)]
-    assert [e.seq for e in moved] == [1, 2, 3, 4, 5, 6]
-    # seq 1 is the copy of the sent line 2; the others keep their order.
-    assert isinstance(moved[0], ev.Rev) and moved[0].ts == T0 + 1
-    undo_of_moved, undo_of_copy = moved[2], moved[3]
-    assert isinstance(undo_of_moved, ev.Undo) and undo_of_moved.tgt == 2  # old 3 is new 2
-    assert isinstance(undo_of_copy, ev.Undo) and undo_of_copy.tgt == 1  # the copy
-    assert isinstance(moved[4], ev.Rev) and moved[4].pe == f"{NEW_DEV}:2"  # remapped
-    assert isinstance(moved[5], ev.Rev) and moved[5].pe == f"{DEV}:1"  # sent: unchanged
+    assert [e.seq for e in moved] == [1, 2, 3, 4, 5]
+    assert [e.ts for e in moved] == [T0 + 2, T0 + 3, T0 + 4, T0 + 5, T0 + 6]  # ts kept, no copy
+    undo_of_moved, undo_of_sent = moved[1], moved[2]
+    assert isinstance(undo_of_moved, ev.Undo) and (undo_of_moved.tgt, undo_of_moved.td) == (1, None)
+    # The sent line stays where it is, and the undo names it: seq 2 of the old device.
+    assert isinstance(undo_of_sent, ev.Undo)
+    assert (undo_of_sent.td, undo_of_sent.tgt, undo_of_sent.to) == (DEV, 2, None)
+    assert isinstance(moved[3], ev.Rev) and moved[3].pe == f"{NEW_DEV}:1"  # remapped
+    assert isinstance(moved[4], ev.Rev) and moved[4].pe == f"{DEV}:1"  # sent: unchanged
     assert snapshot(old_dir) == server
+    # The new device is a valid stream, and the stored bytes parse back to the same lines.
+    assert el.read_device_log(layout_of(tmp_path).events_dir(NEW_DEV), NEW_DEV).last_seq == 5
+
+
+def test_T13_an_unsent_undo_is_dropped_when_the_server_already_undoes_that_line(
+    tmp_path: Path,
+) -> None:
+    """CI-18: a second undo of one target would break 6.6 rule 4; the fork drops it."""
+    local_events: list[ev.Event] = [
+        _rev(1, T0),
+        _rev(2, T0 + 1),
+        ev.Undo(seq=3, ts=T0 + 3, tgt=2),  # unsent undo of the sent line 2
+        _rev(4, T0 + 4),
+    ]
+    _write_local(tmp_path, local_events)
+    lay = layout_of(tmp_path)
+    # The other install already wrote its own undo of line 2 (its line 3), then a rev.
+    other = [*local_events[:2], ev.Undo(seq=3, ts=T0 + 2, tgt=2), _rev(4, T0 + 5, ms=7777)]
+    server = {"2026-12.jsonl": _lines(other)}
+    result = el.resolve_device_fork(lay, DEV, server, new_device_id_=NEW_DEV)
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (1, 0, 1)
+    moved = [e for _, e in _device_pairs(lay.events_dir(NEW_DEV), NEW_DEV)]
+    assert len(moved) == 1 and isinstance(moved[0], ev.Rev)
+
+
+def test_T13_an_undo_range_of_another_device_on_the_server_also_drops_the_undo(
+    tmp_path: Path,
+) -> None:
+    local_events: list[ev.Event] = [
+        _rev(1, T0),
+        _rev(2, T0 + 1),
+        ev.Undo(seq=3, ts=T0 + 2, tgt=1),  # unsent undo of sent line 1
+        ev.Undo(seq=4, ts=T0 + 3, tgt=2),  # unsent undo of sent line 2
+    ]
+    _write_local(tmp_path, local_events)
+    server = {"2026-12.jsonl": _lines([*local_events[:2], _rev(3, T0 + 2, ms=7777)])}
+    result = el.resolve_device_fork(
+        layout_of(tmp_path),
+        DEV,
+        server,
+        new_device_id_=NEW_DEV,
+        other_undo_ranges=[(2, 2), (40, 50)],  # another device undid DEV:2 by td
+    )
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (1, 1, 1)
+    moved = [e for _, e in _device_pairs(layout_of(tmp_path).events_dir(NEW_DEV), NEW_DEV)]
+    assert [(e.td, e.tgt) for e in moved if isinstance(e, ev.Undo)] == [(DEV, 1)]
+
+
+def test_T13_a_td_undo_of_an_import_device_is_kept_unchanged(tmp_path: Path) -> None:
+    imported = ev.Undo(seq=3, ts=T0 + 2, tgt=4, td="i-ab2cd3ef4gh5", to=9)
+    local_events: list[ev.Event] = [_rev(1, T0), _rev(2, T0 + 1), imported]
+    _write_local(tmp_path, local_events)
+    server = {"2026-12.jsonl": _lines([local_events[0], _rev(2, T0 + 1, ms=7777)])}
+    result = el.resolve_device_fork(layout_of(tmp_path), DEV, server, new_device_id_=NEW_DEV)
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (2, 0, 0)
+    moved = [e for _, e in _device_pairs(layout_of(tmp_path).events_dir(NEW_DEV), NEW_DEV)]
+    assert moved[1] == dataclasses.replace(imported, seq=2)
+
+
+def test_T13_a_td_range_of_the_old_device_follows_its_sent_or_moved_targets(
+    tmp_path: Path,
+) -> None:
+    """A td of the old device itself (no writer makes it; the parser allows it, CI-18)."""
+    local_events: list[ev.Event] = [
+        _rev(1, T0),
+        _rev(2, T0 + 1),
+        _rev(3, T0 + 2),
+        ev.Undo(seq=4, ts=T0 + 3, tgt=3, td=DEV),  # single, a moved target: the plain form
+        _rev(5, T0 + 4),
+        ev.Undo(seq=6, ts=T0 + 5, tgt=1, td=DEV, to=2),  # a range of sent lines: kept
+        ev.Undo(seq=7, ts=T0 + 6, tgt=4, td=DEV, to=5),  # a range that reaches moved lines
+    ]
+    _write_local(tmp_path, local_events)
+    server = {"2026-12.jsonl": _lines([*local_events[:2], _rev(3, T0 + 2, ms=7777)])}
+    result = el.resolve_device_fork(layout_of(tmp_path), DEV, server, new_device_id_=NEW_DEV)
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (4, 0, 1)
+    moved = [e for _, e in _device_pairs(layout_of(tmp_path).events_dir(NEW_DEV), NEW_DEV)]
+    undos = [e for e in moved if isinstance(e, ev.Undo)]
+    assert [(u.td, u.tgt, u.to) for u in undos] == [(None, 1, None), (DEV, 1, 2)]
 
 
 def test_T13_an_unsent_undo_of_a_line_that_cannot_be_undone_is_dropped(tmp_path: Path) -> None:
@@ -1035,7 +1118,85 @@ def test_T13_an_unsent_undo_of_a_line_that_cannot_be_undone_is_dropped(tmp_path:
     _write_local(tmp_path, local_events)
     server = {"2026-12.jsonl": _lines([*local_events[:2], _rev(3, T0 + 2, ms=7777)])}
     result = el.resolve_device_fork(layout_of(tmp_path), DEV, server, new_device_id_=NEW_DEV)
-    assert (result.moved_lines, result.copied_lines, result.dropped_lines) == (1, 1, 1)
+    assert (result.moved_lines, result.retargeted_undos, result.dropped_lines) == (1, 1, 1)
+
+
+def test_T13_an_unsent_undo_of_a_moved_line_that_cannot_be_undone_is_dropped(
+    tmp_path: Path,
+) -> None:
+    local_events: list[ev.Event] = [
+        _rev(1, T0),
+        cfg(2, T0 + 1),  # unsent cfg
+        ev.Undo(seq=3, ts=T0 + 2, tgt=2),  # unsent undo of an unsent cfg: no effect
+    ]
+    _write_local(tmp_path, local_events)
+    server = {"2026-12.jsonl": _lines([_rev(1, T0, ms=7777)])}
+    result = el.resolve_device_fork(layout_of(tmp_path), DEV, server, new_device_id_=NEW_DEV)
+    assert (result.moved_lines, result.dropped_lines) == (2, 1)
+
+
+def test_CI17_a_server_file_without_a_final_lf_is_a_fork_for_the_resolver_too(
+    tmp_path: Path,
+) -> None:
+    """Detection (``compare_with_server``) and handling (``resolve_device_fork``) agree."""
+    local_events: list[ev.Event] = [_rev(1, T0), _rev(2, T0 + 1), _rev(3, T0 + 2)]
+    local_bytes = _lines(local_events)
+    complete = _lines(local_events[:2])
+    cases = (complete + b'{"v":1,"seq":3', complete[:-5], b"{")
+    for i, server_bytes in enumerate(cases):
+        assert el.compare_with_server(local_bytes, server_bytes).status is el.ForkStatus.DIVERGED, i
+        work = tmp_path / f"case{i}"
+        old_dir = _write_local(work, local_events)
+        lay = layout_of(work)
+        result = el.resolve_device_fork(
+            lay, DEV, {"2026-12.jsonl": server_bytes}, new_device_id_=NEW_DEV
+        )
+        assert result.forked and result.new_device_id == NEW_DEV, i
+        # The old file now holds the server's complete lines (a cut fragment is not kept).
+        kept = el.truncate_to_last_lf(server_bytes)
+        assert snapshot(old_dir) == {"2026-12.jsonl": kept}, i
+        # Every local line the server's complete lines do not hold moved to the new device.
+        unsent = el.unsent_lines(local_bytes, kept)
+        assert result.moved_lines == len(unsent) and len(unsent) >= 1, i
+        log = el.read_device_log(lay.events_dir(NEW_DEV), NEW_DEV)
+        assert [e.ts for e in log.events] == [T0 + 3 - len(unsent) + k for k in range(len(unsent))]
+
+
+def test_CI17_a_fragment_after_the_sent_lines_still_forks_and_moves_the_rest(
+    tmp_path: Path,
+) -> None:
+    local_events: list[ev.Event] = [_rev(1, T0), _rev(2, T0 + 1), _rev(3, T0 + 2)]
+    old_dir = _write_local(tmp_path, local_events)
+    server = {"2026-12.jsonl": _lines(local_events[:2]) + b'{"v":1,"seq":3,"ts"'}
+    lay = layout_of(tmp_path)
+    result = el.resolve_device_fork(lay, DEV, server, new_device_id_=NEW_DEV)
+    assert result.forked and result.moved_lines == 1 and result.seq_map == {3: 1}
+    assert snapshot(old_dir) == {"2026-12.jsonl": _lines(local_events[:2])}
+    assert el.read_device_log(lay.events_dir(NEW_DEV), NEW_DEV).last_seq == 1
+
+
+def test_CI17_a_server_that_is_ahead_is_a_fork_and_nothing_moves(tmp_path: Path) -> None:
+    """A restored backup: the server has line 3 that this device lacks (its seq would clash)."""
+    local_events: list[ev.Event] = [_rev(1, T0), _rev(2, T0 + 1)]
+    old_dir = _write_local(tmp_path, local_events)
+    server = {"2026-12.jsonl": _lines([*local_events, _rev(3, T0 + 2, ms=7777)])}
+    lay = layout_of(tmp_path)
+    result = el.resolve_device_fork(lay, DEV, server, new_device_id_=NEW_DEV)
+    assert result.forked and result.new_device_id == NEW_DEV
+    assert result.moved_lines == 0 and result.restored_files == ("2026-12.jsonl",)
+    assert snapshot(old_dir) == server
+
+
+def test_CI17_a_clean_server_file_is_still_no_fork(tmp_path: Path) -> None:
+    local_events: list[ev.Event] = [_rev(1, T0), _rev(2, T0 + 1)]
+    old_dir = _write_local(tmp_path, local_events)
+    before = snapshot(old_dir)
+    for server_bytes in (_lines(local_events), _lines(local_events[:1]), b""):
+        result = el.resolve_device_fork(
+            layout_of(tmp_path), DEV, {"2026-12.jsonl": server_bytes}, new_device_id_=NEW_DEV
+        )
+        assert not result.forked
+    assert snapshot(old_dir) == before
 
 
 def _undoable(events: list[ev.Event]) -> list[int]:
@@ -1049,8 +1210,10 @@ def test_T13_a_resolved_fork_folds_like_the_server_plus_the_original_unsent_line
 ) -> None:
     """The check of 9.6: no effect is lost or doubled by moving lines to a new device.
 
-    The reference puts the original unsent lines, unchanged, under the new device id (their
-    old ``seq`` stay, so ``undo.tgt`` needs no change) next to the server's copy.
+    The reference puts the original unsent lines under the new device id (their old ``seq``
+    stay, so ``undo.tgt`` of a moved line needs no change) next to the server's copy. An unsent
+    undo of a sent line points at the old device by ``td`` (CI-18 choice C); in the reference
+    it is the same line with ``td`` set, so no undo can silently lose its target.
     """
     from sunreeview.store import fold as fo
 
@@ -1120,7 +1283,12 @@ def test_T13_a_resolved_fork_folds_like_the_server_plus_the_original_unsent_line
             for data in server.values()
             for r in data.split(b"\n")[:-1]
         ]
-        want = fo.digest(fo.fold([*server_pairs, *((NEW_DEV, e) for e in unsent)]))  # type: ignore[misc]
+        sent_undos = [e for e in unsent if isinstance(e, ev.Undo) and e.tgt <= sent]
+        reference = [
+            dataclasses.replace(e, td=DEV) if e in sent_undos else e  # type: ignore[type-var]
+            for e in unsent
+        ]
+        want = fo.digest(fo.fold([*server_pairs, *((NEW_DEV, e) for e in reference)]))  # type: ignore[misc]
         lay = layout_of(work)
         result = el.resolve_device_fork(
             lay, DEV, server, new_device_id_=NEW_DEV, limits=ev.Limits(part_bytes=1500)
@@ -1131,6 +1299,12 @@ def test_T13_a_resolved_fork_folds_like_the_server_plus_the_original_unsent_line
         log = el.read_device_log(lay.events_dir(NEW_DEV), NEW_DEV) if result.moved_lines else None
         if log is not None:
             assert [e.seq for e in log.events] == list(range(1, len(log.events) + 1))
+            # The undo of every sent line is still there, now naming the old device line.
+            kept = [(e.td, e.tgt) for e in log.events if isinstance(e, ev.Undo) and e.td]
+            assert kept == [(DEV, e.tgt) for e in sent_undos], trial
+            assert result.retargeted_undos == len(sent_undos), trial
+        else:
+            assert not sent_undos, trial
 
 
 def test_T13_a_retry_with_the_same_new_id_does_not_duplicate_lines(tmp_path: Path) -> None:

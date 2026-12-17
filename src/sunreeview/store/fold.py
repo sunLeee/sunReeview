@@ -39,7 +39,6 @@ from sunreeview.events import (
 )
 from sunreeview.ids import (
     ANY_DEVICE_ID_RE,
-    IMPORT_DEVICE_ID_RE,
     Aliases,
     IdError,
     card_key_from_bs,
@@ -142,8 +141,14 @@ def is_cram(h: Rev) -> bool:
 
 
 def canon(ev: Event | UnknownEvent) -> bytes:
+    """Return the key-sorted canonical form of a whole line, used to compare duplicates.
+
+    An ``UnknownEvent`` carries the form of its whole line (``line``), so two unknown lines
+    that differ only in ``val`` differ here too (6.1 rule 4, CI-38). An event built by hand
+    without ``line`` falls back to ``repr``.
+    """
     if isinstance(ev, UnknownEvent):
-        return repr(ev).encode("utf-8")
+        return ev.line or repr(ev).encode("utf-8")
     return canonical_key(ev)
 
 
@@ -211,7 +216,7 @@ def plan_undos(
                 continue
         else:
             tdev = e.td
-            if IMPORT_DEVICE_ID_RE.fullmatch(tdev) is None:
+            if ANY_DEVICE_ID_RE.fullmatch(tdev) is None:
                 invalid.append((dev, seq))
                 continue
         lo = e.tgt

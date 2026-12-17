@@ -11,7 +11,7 @@
     "k",
     "tgt"
   ],
-  "x-note": "Rule 3 (without td, tgt < seq) and the per-target uniqueness (V09) need the whole stream and are checked by the parser and validator.",
+  "x-note": "td names the target device: any device of the learner (CI-18). Rule 3 (without td, tgt < seq) and the per-target uniqueness inside one device stream (V09, CI-11) need the whole stream and are checked by the parser and validator.",
   "properties": {
     "v": {
       "$ref": "common.schema.json#/$defs/v"
@@ -29,7 +29,7 @@
       "$ref": "common.schema.json#/$defs/seq"
     },
     "td": {
-      "$ref": "common.schema.json#/$defs/import_device_id"
+      "$ref": "common.schema.json#/$defs/device_id"
     },
     "to": {
       "$ref": "common.schema.json#/$defs/seq"
