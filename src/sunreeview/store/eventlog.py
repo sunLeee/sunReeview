@@ -713,7 +713,9 @@ def _complete_size(fd: int, size: int) -> int:
     end = size
     while end > 0:
         start = max(0, end - _TAIL_CHUNK)
-        chunk = os.pread(fd, end - start, start)
+        # lseek and read, not os.pread: Windows has no pread. This fd is private to the caller.
+        os.lseek(fd, start, os.SEEK_SET)
+        chunk = os.read(fd, end - start)
         cut = chunk.rfind(b"\n")
         if cut >= 0:
             return start + cut + 1

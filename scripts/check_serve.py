@@ -19,6 +19,7 @@ import http.client
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -173,13 +174,19 @@ def spawn(args: list[str], work: Path, env: dict[str, str], out: Path, err: Path
             stdin=subprocess.DEVNULL,
             stdout=out_file,
             stderr=err_file,
+            # Windows: CTRL_BREAK_EVENT reaches only a child in its own process group.
+            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
         )
 
 
 def stop(proc: subprocess.Popen | None) -> None:
     if proc is None or proc.poll() is not None:
         return
-    proc.terminate()
+    if sys.platform == "win32":
+        # terminate() is a hard kill on Windows: no cleanup. Ctrl-Break is the clean stop.
+        proc.send_signal(signal.CTRL_BREAK_EVENT)  # type: ignore[attr-defined]
+    else:
+        proc.terminate()
     try:
         proc.wait(timeout=15)
     except subprocess.TimeoutExpired:

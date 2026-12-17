@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import json
 import signal
+import threading
 from pathlib import Path
 
-from _app_helpers import start_app
+import _app_helpers
+from _app_helpers import ask_to_stop, start_app
 
+from sunreeview.web import server
 from sunreeview.web.instance import INFO_NAME, LOCK_NAME
 
 
@@ -79,12 +82,13 @@ def test_second_instance_points_to_the_first_and_exits(tmp_path: Path) -> None:
 
         env = dict(os.environ, NO_WINDOW="1", SUNREEVIEW_DATA_DIR=str(data))
         second = subprocess.run(
-            [sys.executable, "-I", "-m", "sunreeview"],
+            [sys.executable, "-I", "-X", "utf8", "-m", "sunreeview"],
             cwd=tmp_path,
             env=env,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=30,
         )
         assert second.returncode == 3
@@ -92,5 +96,30 @@ def test_second_instance_points_to_the_first_and_exits(tmp_path: Path) -> None:
         status, _, _ = first.request("GET", "/health")
         assert status == 200  # the first one is not disturbed
     finally:
-        first.proc.send_signal(signal.SIGINT)
+        ask_to_stop(first.proc, interrupt=True)
         assert first.proc.wait(timeout=20) == 0
+
+
+def test_clean_stop_on_windows_is_ctrl_break_and_the_server_listens_for_it(monkeypatch) -> None:
+    """The Windows branch (no SIGTERM there) sends Ctrl-Break and the server handles SIGBREAK."""
+    sent: list[int] = []
+
+    class FakeProc:
+        def send_signal(self, number: int) -> None:
+            sent.append(number)
+
+    monkeypatch.setattr(_app_helpers, "IS_WINDOWS", True)
+    monkeypatch.setattr(signal, "CTRL_BREAK_EVENT", 1234, raising=False)
+    ask_to_stop(FakeProc())  # type: ignore[arg-type]
+    monkeypatch.setattr(_app_helpers, "IS_WINDOWS", False)
+    ask_to_stop(FakeProc(), interrupt=True)  # type: ignore[arg-type]
+    assert sent == [1234, signal.SIGINT]
+
+    handlers: dict[int, object] = {}
+    monkeypatch.setattr(signal, "SIGBREAK", 21, raising=False)
+    monkeypatch.setattr(signal, "signal", lambda number, fn: handlers.update({number: fn}))
+    stop = threading.Event()
+    server._install_signal_handlers(stop)
+    assert {signal.SIGINT, signal.SIGTERM, 21} <= set(handlers)
+    handlers[21](21, None)  # type: ignore[operator]
+    assert stop.is_set()

@@ -14,6 +14,19 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+# Windows cannot deliver SIGTERM or SIGINT to a child: terminate() is a hard kill. A graceful
+# stop is CTRL_BREAK_EVENT, which only reaches a child that has its own process group.
+IS_WINDOWS = sys.platform == "win32"  # tests replace this to run the Windows branch on POSIX
+NEW_GROUP = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+
+
+def ask_to_stop(proc: subprocess.Popen[str], *, interrupt: bool = False) -> None:
+    """Ask the app to shut down cleanly: Ctrl-Break on Windows, else SIGINT or SIGTERM."""
+    if IS_WINDOWS:
+        proc.send_signal(signal.CTRL_BREAK_EVENT)  # type: ignore[attr-defined]  # win32 only
+    else:
+        proc.send_signal(signal.SIGINT if interrupt else signal.SIGTERM)
+
 
 @dataclass
 class RunningApp:
@@ -57,9 +70,9 @@ class RunningApp:
         self.cookie = headers["set-cookie"].split(";")[0]
 
     def stop(self) -> int:
-        """Send SIGTERM and return the exit code (kills after 20 seconds)."""
+        """Ask for a clean stop and return the exit code (kills after 20 seconds)."""
         if self.proc.poll() is None:
-            self.proc.send_signal(signal.SIGTERM)
+            ask_to_stop(self.proc)
         try:
             return self.proc.wait(timeout=20)
         except subprocess.TimeoutExpired:  # pragma: no cover
@@ -71,13 +84,17 @@ def start_app(data_dir: Path, args: list[str], cwd: Path) -> RunningApp:
     """Start ``python -m sunreeview <args>`` with no window and wait for ``PORT=<n>``."""
     env = dict(os.environ, NO_WINDOW="1", SUNREEVIEW_DATA_DIR=str(data_dir))
     proc = subprocess.Popen(
-        [sys.executable, "-I", "-m", "sunreeview", *args],
+        # -X utf8: with -I the PYTHON* variables are ignored, and a Windows pipe would use the
+        # ANSI code page for the app's messages.
+        [sys.executable, "-I", "-X", "utf8", "-m", "sunreeview", *args],
         cwd=cwd,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
+        **NEW_GROUP,
     )
     assert proc.stdout is not None
     deadline = time.monotonic() + 20
