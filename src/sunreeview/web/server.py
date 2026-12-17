@@ -143,10 +143,13 @@ def serve(
 
     ``demo`` serves the in-memory sample decks; ``backend`` serves a given backend instead.
     """
+    sync_backend = None
     if demo and backend is None:
         from sunreeview.web.demo_backend import DemoBackend
+        from sunreeview.web.demo_sync import DemoSyncBackend
 
         backend = DemoBackend()
+        sync_backend = DemoSyncBackend()
     lock = InstanceLock(data_dir)
     if not lock.acquire():
         _announce_running_instance(lock)
@@ -165,7 +168,9 @@ def serve(
             print(message, file=sys.stderr)
             return EXIT_ERROR
         real_port = sock.getsockname()[1]
-        app = create_app(port=real_port, media_dir=media_dir, backend=backend)
+        app = create_app(
+            port=real_port, media_dir=media_dir, backend=backend, sync_backend=sync_backend
+        )
         policy = app.state.policy
         config = uvicorn.Config(
             app,
