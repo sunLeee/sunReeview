@@ -13,7 +13,7 @@
 
   var STR = {
     ko: {
-      "skip": "본문으로 건너뛰기", "nav.decks": "덱", "lang.other": "EN",
+      "skip": "본문으로 건너뛰기", "nav.decks": "덱",
       "title": "통계", "deck": "덱", "deck.all": "전체 덱",
       "loading": "불러오는 중...", "retry": "다시 시도",
       "err.generic": "통계를 불러오지 못했습니다.",
@@ -52,7 +52,7 @@
       "month": "{m}월", "date": "{m}월 {d}일 ({w})"
     },
     en: {
-      "skip": "Skip to content", "nav.decks": "Decks", "lang.other": "한국어",
+      "skip": "Skip to content", "nav.decks": "Decks",
       "title": "Statistics", "deck": "Deck", "deck.all": "All decks",
       "loading": "Loading...", "retry": "Try again",
       "err.generic": "The statistics could not be loaded.",
@@ -94,9 +94,6 @@
 
   function storageGet(key) {
     try { return window.localStorage.getItem(key); } catch (e) { return null; }
-  }
-  function storageSet(key, value) {
-    try { window.localStorage.setItem(key, value); } catch (e) { /* private mode: ignore */ }
   }
 
   /* Korean is the default. "auto" is English only when the browser asks for English. */
@@ -627,12 +624,11 @@
     document.documentElement.lang = lang;
     document.title = t("title") + " - sunReeview";
     $("skip-link").textContent = t("skip");
-    $("lang-toggle").textContent = t("lang.other");
   }
 
-  $("lang-toggle").addEventListener("click", function () {
-    lang = lang === "ko" ? "en" : "ko";
-    storageSet("sunreeview.lang", lang);
+  // The language choice lives in the shared top bar (chrome.js), which fires this event.
+  window.addEventListener("sunreeview:prefs", function () {
+    lang = detectLang();
     applyChrome();
     if (state.data) { render(); }
   });

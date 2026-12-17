@@ -297,10 +297,15 @@ main:focus, dialog h2:focus { outline: none; box-shadow: none; }
   transition: opacity var(--dur-2) var(--ease-out); }
 .brand-mark { width: 26px; height: 26px; display: block; }
 .topbar-actions { display: flex; align-items: center; gap: var(--s1); }
-.topbar-in { gap: var(--s3); }
+.topbar-in { gap: var(--s3); flex-wrap: wrap; }
 .topbar-in .brand { flex: none; }
+.topbar-actions { flex-wrap: wrap; }
 .topbar-actions a.btn { text-decoration: none; }
 .topbar-actions .btn[aria-current="page"] { background: var(--accent-soft); color: var(--text); }
+/* Language and theme choices of the shared bar (chrome.js): a short label before each select. */
+.chrome-field { display: inline-flex; align-items: center; gap: 4px;
+  color: var(--muted); font-size: var(--fs-sm); }
+.input.compact { width: auto; min-width: 0; min-height: 36px; padding: 4px 8px; }
 
 /* The streak chip counts days studied on this device. */
 .streak { display: inline-flex; align-items: center; gap: 6px; margin: 0 var(--s2) 0 var(--s3);
@@ -312,8 +317,8 @@ main:focus, dialog h2:focus { outline: none; box-shadow: none; }
 
 main { max-width: 880px; margin: 0 auto; padding: var(--s2) var(--s4) var(--s6); }
 
-/* While studying: a narrower column and a quieter logo until the bar is used. */
-body[data-view="study"] main, body[data-view="study"] .topbar-in { max-width: 720px; }
+/* While studying: a narrower column (the top bar keeps its width) and a quieter logo until the bar is used. */
+body[data-view="study"] main { max-width: 720px; }
 body[data-view="study"] main { padding-bottom: 72px; }
 body[data-view="study"] .topbar:not(:hover):not(:focus-within) .brand { opacity: 0.55; }
 
@@ -758,7 +763,9 @@ body[data-view="study"] #toasts { bottom: 112px; }
     position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
     clip: rect(0 0 0 0); white-space: nowrap;
   }
-  .topbar-actions .btn { width: 40px; padding: 0; }
+  .topbar-actions .btn:not(.nav-link) { width: 40px; padding: 0; }
+  .chrome-field-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; }
   .streak { margin-right: var(--s1); padding: 4px 10px 4px 8px; }
   .streak-short { display: inline; }
   .streak-full { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;

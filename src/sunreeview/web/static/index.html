@@ -16,31 +16,22 @@
 <body>
   <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
 
-  <header class="topbar" id="topbar">
-    <div class="topbar-in">
-      <a class="brand" href="#/" aria-label="sunReeview">
-        <img class="brand-mark" src="/static/favicon.svg" alt="" width="26" height="26">
-        <span class="brand-name">sunReeview</span>
-      </a>
-      <nav class="topbar-actions">
-        <span class="streak" id="streak" hidden>
-          <span data-icon="sun"></span>
-          <span class="streak-full" id="streak-full"></span>
-          <span class="streak-short" id="streak-short" aria-hidden="true"></span>
-        </span>
-        <a class="btn ghost" href="/static/notes.html" id="open-notes">노트 · Notes</a>
-        <a class="btn ghost" href="/stats" id="open-stats">통계 · Stats</a>
-        <button type="button" class="btn ghost" id="open-import">
-          <span data-icon="upload"></span><span class="collapse-sm" data-i18n="nav.import">Import</span>
-        </button>
-        <button type="button" class="btn ghost" id="open-shortcuts" aria-haspopup="dialog">
-          <span data-icon="keyboard"></span><span class="collapse-sm" data-i18n="nav.shortcuts">Shortcuts</span>
-        </button>
-        <button type="button" class="btn ghost" id="open-settings">
-          <span data-icon="cog"></span><span class="collapse-sm" data-i18n="nav.settings">Settings</span>
-        </button>
-      </nav>
-    </div>
+  <header class="topbar" id="topbar" data-chrome="decks">
+    <span class="streak" id="streak" hidden>
+      <span data-icon="sun"></span>
+      <span class="streak-full" id="streak-full"></span>
+      <span class="streak-short" id="streak-short" aria-hidden="true"></span>
+    </span>
+    <button type="button" class="btn ghost icon-only" id="open-import" data-i18n-label="nav.import">
+      <span data-icon="upload"></span>
+    </button>
+    <button type="button" class="btn ghost icon-only" id="open-shortcuts" aria-haspopup="dialog"
+            data-i18n-label="nav.shortcuts">
+      <span data-icon="keyboard"></span>
+    </button>
+    <button type="button" class="btn ghost" id="open-settings" data-chrome-item="settings">
+      <span data-icon="cog"></span><span class="collapse-sm" data-i18n="nav.settings">Settings</span>
+    </button>
   </header>
 
   <main id="main" tabindex="-1"></main>
@@ -213,6 +204,7 @@
     </form>
   </dialog>
 
+  <script src="/static/chrome.js"></script>
   <script src="/static/i18n.js"></script>
   <script src="/static/shortcuts.js"></script>
   <script src="/static/app.js"></script>

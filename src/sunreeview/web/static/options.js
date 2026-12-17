@@ -472,6 +472,14 @@
     });
   }
 
+  // Language and theme are chosen in the shared top bar (chrome.js), which fires this event.
+  window.addEventListener("sunreeview:prefs", function () {
+    lang = detectLang();
+    applyTheme();
+    applyStaticText();
+    if (state.view && !document.querySelector(".opt-row.dirty")) { render(); }
+  });
+
   function start() {
     lang = detectLang();
     applyTheme();

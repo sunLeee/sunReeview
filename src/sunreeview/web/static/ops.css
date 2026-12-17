@@ -1,22 +1,11 @@
 /* sunReeview operator dashboard. Builds on style.css (colour variables, buttons). No inline style. */
 
 body.ops { padding-bottom: 48px; }
-.ops-top {
-  display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
-  max-width: 1120px; margin: 0 auto; padding: 14px 20px;
-}
+body.ops .topbar-in { max-width: 1120px; }
 .ops-tag {
   font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
   background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
 }
-.ops-nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
-.ops-nav a {
-  color: var(--muted); text-decoration: none; font-weight: 600;
-  padding: 8px 14px; border-radius: 10px; white-space: nowrap;
-}
-.ops-nav a:hover { background: var(--surface-2); color: var(--text); }
-.ops-nav a[aria-current="page"] { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
-.ops-actions { display: flex; gap: 4px; }
 .ops-banner {
   max-width: 1120px; margin: 0 auto 8px; padding: 0 20px; color: var(--muted); font-size: 0.875rem;
 }
