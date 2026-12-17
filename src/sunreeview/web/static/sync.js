@@ -155,7 +155,7 @@
       "err.E_STALE": "서버 상태가 바뀌었습니다. 잠시 뒤 다시 시도해 주세요.",
       "err.E_BUSY": "서버가 바쁩니다. 잠시 뒤 다시 시도해 주세요.",
       "err.E_FORMAT": "앱이 서버와 기록 형식이 맞지 않습니다. 앱을 업데이트해 주세요.",
-      "err.reject": "서버가 기록을 받지 않았습니다. 코드 {code}.",
+      "err.reject": "서버가 기록을 받지 않았습니다.",
       "err.rejectAt": "{path}의 {line}번째 줄: {detail}",
       "err.sync_unavailable": "이 앱에는 동기화가 아직 연결되지 않았습니다.",
       "err.network": "앱에 연결할 수 없습니다. 앱이 실행 중인지 확인해 주세요.",
@@ -323,7 +323,7 @@
       "err.E_STALE": "The server state changed. Try again in a moment.",
       "err.E_BUSY": "The server is busy. Try again in a moment.",
       "err.E_FORMAT": "The record format of this app does not match the server. Please update the app.",
-      "err.reject": "The server did not accept the records. Code {code}.",
+      "err.reject": "The server did not accept the records.",
       "err.rejectAt": "{path}, line {line}: {detail}",
       "err.sync_unavailable": "Sync is not connected in this app yet.",
       "err.network": "Cannot reach the app. Is it still running?",
@@ -989,13 +989,18 @@
     });
   }
 
+  var refreshSeq = 0;
+
   function refresh() {
+    var seq = ++refreshSeq;
     return request("GET", "/api/sync/status").then(function (status) {
+      if (seq !== refreshSeq) { return; }  // a newer answer is on its way: drop this stale one
       S.status = status;
       S.loadError = null;
       if (stateOf(status) !== "needs_consent" && stateOf(status) !== "consent_outdated") { S.consent = null; }
       render();
     }, function (error) {
+      if (seq !== refreshSeq) { return; }
       S.loadError = error;
       if (error.code === "sync_unavailable" || !S.status) { S.status = null; }
       S.actionError = S.status ? error : null;

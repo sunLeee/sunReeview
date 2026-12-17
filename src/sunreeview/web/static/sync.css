@@ -91,7 +91,7 @@ progress::-moz-progress-bar { background: var(--accent, #4f46e5); }
   margin: 8px 0; padding: 12px 14px; overflow: auto; max-height: 260px;
   background: var(--surface-2, #f0f2f8); border: 1px solid var(--border, #e2e6ef); border-radius: 12px;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.82rem; line-height: 1.5;
-  white-space: pre-wrap; overflow-wrap: anywhere;
+  white-space: pre; overflow-wrap: normal;
 }
 .consent-count { margin: 16px 0 8px; font-weight: 600; }
 .actions { margin-top: 8px; }
