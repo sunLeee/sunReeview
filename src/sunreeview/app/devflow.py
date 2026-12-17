@@ -1,10 +1,12 @@
-"""GitHub device flow, token storage and refresh for the learner app (plan 1.15, contract 11.1).
+"""GitHub device flow and token storage for the learner app (plan 1.15, contract 11.1).
 
 Profile P (contract 11.5, decision of 2026-12-17): the app is an OAuth App. The device flow
 needs only the ``client_id`` (no client secret) and asks for the scope ``public_repo``. The
 token is used for the REST calls of ``gh_transport.py`` (fork, commit to the own fork, pull
-request) and is sent nowhere else. An OAuth App token does not expire, so the refresh code
-below is used only when GitHub does send a refresh token (a GitHub App, the old relay design).
+request) and is sent nowhere else. The app is registered with token expiry off, so a token
+does not expire. There is no refresh code: a refresh needs the client secret, which a desktop
+app cannot keep (checked against the real GitHub, 2026-12-17). A 401, or a token that has an
+``expires_at`` in the past, ends the login and the learner logs in again.
 
 Everything GitHub does here is an assumption until the spike (docs/spike/github-contract.md)
 has run. Each assumption carries an ``ASSUMPTION(S<number>)`` comment and lives in this module:
@@ -13,8 +15,8 @@ has run. Each assumption carries an ``ASSUMPTION(S<number>)`` comment and lives 
   ``expires_in``, ``interval``, and the token endpoint answers HTTP 200 with an ``error`` key
   while the learner has not approved yet. ``scope=public_repo`` is accepted on the device
   code request of an OAuth App.
-* S9: a refresh token (when there is one) is single use (rotation). The new pair is stored
-  first. A file lock keeps two processes from refreshing together. A refresh needs no secret.
+* A token file written by an older version may hold ``refresh_token`` keys. They are ignored
+  on read and removed on the next write.
 
 Token storage: a file in the app data folder with mode 0600, written to a temporary file,
 flushed and renamed. The OS keychain is not used. Reason: the keyring package is a new
@@ -34,30 +36,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from sunreeview.store.fsutil import O_BINARY, replace_file
-
-# Typed ``Any``: each module exists on one platform family only (as in the writer lock).
-try:  # POSIX.
-    import fcntl as _fcntl_module
-
-    fcntl: Any = _fcntl_module
-except ImportError:  # pragma: no cover - exercised only on Windows
-    fcntl = None
-
-try:  # Windows.
-    import msvcrt as _msvcrt_module
-
-    msvcrt: Any = _msvcrt_module
-except ImportError:
-    msvcrt = None
-
-_LOCK_WAIT_S = 30.0
-"""How long a second process waits for the token lock on Windows before it gives up."""
 
 __all__ = [
     "GITHUB_BASE",
@@ -77,8 +61,6 @@ __all__ = [
 GITHUB_BASE = "https://github.com"
 OAUTH_SCOPE = "public_repo"
 SLOW_DOWN_STEP = 5
-REFRESH_MARGIN_S = 600
-"""Refresh ten minutes before the access token expires (plan 1.15)."""
 HTTP_TIMEOUT_S = 30.0
 
 
@@ -140,67 +122,24 @@ class ReloginRequired(Exception):
 
 @dataclass(frozen=True, slots=True)
 class TokenSet:
-    """A user token pair. ``expires_at`` is ``None`` for a token that never expires."""
+    """A user token. ``expires_at`` is ``None`` for a token that never expires."""
 
     access_token: str
-    refresh_token: str | None
     expires_at: float | None
-    refresh_expires_at: float | None
 
     def __repr__(self) -> str:  # never print a secret
         return "TokenSet(<hidden>)"
 
-    def expiring(self, now: float, margin: float = REFRESH_MARGIN_S) -> bool:
-        return self.expires_at is not None and now >= self.expires_at - margin
-
-
-def _lock_windows(fd: int) -> None:
-    """Wait for the exclusive lock on byte 0 of ``fd``. Raise ``OSError`` after ``_LOCK_WAIT_S``."""
-    deadline = time.monotonic() + _LOCK_WAIT_S
-    while True:
-        os.lseek(fd, 0, os.SEEK_SET)  # ``msvcrt.locking`` locks from the current position
-        try:
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            return
-        except OSError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(0.05)
-
 
 class TokenStore:
-    """The token file (mode 0600) with an advisory lock file next to it (S9).
+    """The token file (mode 0600).
 
-    The file holds one JSON object: the tokens plus ``github_id``, ``login`` and the flag
+    The file holds one JSON object: the token plus ``github_id``, ``login`` and the flag
     ``relogin_required``. Every write goes to a temporary file, is flushed and renamed.
     """
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
-        self._lock_path = self.path.with_name(self.path.name + ".lock")
-
-    @contextlib.contextmanager
-    def locked(self) -> Iterator[None]:
-        """Hold the cross-process lock. A second process waits for the first (S9)."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self._lock_path, os.O_RDWR | os.O_CREAT | O_BINARY, 0o600)
-        try:
-            try:
-                if msvcrt is not None:
-                    _lock_windows(fd)
-                elif fcntl is not None:
-                    fcntl.flock(fd, fcntl.LOCK_EX)
-                yield
-            finally:
-                # Closing the descriptor drops the lock; the explicit unlock only keeps it short.
-                with contextlib.suppress(OSError):
-                    if msvcrt is not None:
-                        os.lseek(fd, 0, os.SEEK_SET)
-                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-                    elif fcntl is not None:
-                        fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
 
     def read_raw(self) -> dict[str, Any]:
         try:
@@ -214,13 +153,21 @@ class TokenStore:
         access = data.get("access_token")
         if not isinstance(access, str) or not access:
             return None
-        refresh = data.get("refresh_token")
-        return TokenSet(
-            access,
-            refresh if isinstance(refresh, str) and refresh else None,
-            _opt_float(data.get("expires_at")),
-            _opt_float(data.get("refresh_expires_at")),
-        )
+        return TokenSet(access, _opt_float(data.get("expires_at")))
+
+    def usable_access_token(self, now: float) -> str:
+        """Return the stored access token. Raise ``ReloginRequired`` when it cannot be used.
+
+        A token without a token file entry, or one whose ``expires_at`` has passed, ends the
+        login: the tokens are dropped and the learner logs in again. No refresh is tried.
+        """
+        tokens = self.load()
+        if tokens is None:
+            raise ReloginRequired
+        if tokens.expires_at is not None and now >= tokens.expires_at:
+            self.drop_tokens()
+            raise ReloginRequired
+        return tokens.access_token
 
     def update(self, **fields: Any) -> None:
         """Merge ``fields`` into the file and write it atomically. ``None`` removes a key."""
@@ -235,9 +182,9 @@ class TokenStore:
     def save_tokens(self, tokens: TokenSet) -> None:
         self.update(
             access_token=tokens.access_token,
-            refresh_token=tokens.refresh_token,
             expires_at=tokens.expires_at,
-            refresh_expires_at=tokens.refresh_expires_at,
+            refresh_token=None,  # a leftover of an older version
+            refresh_expires_at=None,
             relogin_required=None,
         )
 
@@ -250,8 +197,8 @@ class TokenStore:
         """Forget the tokens but remember who the learner is, and that a new login is needed."""
         self.update(
             access_token=None,
-            refresh_token=None,
             expires_at=None,
+            refresh_token=None,
             refresh_expires_at=None,
             relogin_required=True,
         )
@@ -395,71 +342,14 @@ class DeviceFlow:
             raise NetworkError("bad token answer")
         return PollResult("ok", tokens=tokens, interval=current)
 
-    def refresh(self, tokens: TokenSet) -> TokenSet:
-        """Rotate the pair (ASSUMPTION(S9): no client secret, the old refresh token dies).
-
-        Raises ``ReloginRequired`` when GitHub refuses the refresh token, ``NetworkError``
-        when there is no usable answer.
-        """
-        if tokens.refresh_token is None:
-            raise ReloginRequired
-        data = self._post_form(
-            "/login/oauth/access_token",
-            {
-                "client_id": self._client_id,
-                "grant_type": "refresh_token",
-                "refresh_token": tokens.refresh_token,
-            },
-        )
-        fresh = self._tokens_from(data)
-        if fresh is None:
-            if isinstance(data.get("error"), str):
-                raise ReloginRequired
-            raise NetworkError("bad refresh answer")
-        return fresh
-
     def _tokens_from(self, data: Mapping[str, Any]) -> TokenSet | None:
         access = data.get("access_token")
         if not isinstance(access, str) or not access:
             return None
-        now = self._now()
-        refresh = data.get("refresh_token")
         expires_in = data.get("expires_in")
-        refresh_in = data.get("refresh_token_expires_in")
+        # An app with token expiry on still answers ``expires_in``; the token is then used
+        # until that time and the learner logs in again (no refresh).
         return TokenSet(
             access,
-            refresh if isinstance(refresh, str) and refresh else None,
-            now + float(expires_in) if isinstance(expires_in, int | float) else None,
-            now + float(refresh_in) if isinstance(refresh_in, int | float) else None,
+            self._now() + float(expires_in) if isinstance(expires_in, int | float) else None,
         )
-
-    # -- the refresh rule of plan 1.15 ------------------------------------------------
-
-    def fresh_access_token(
-        self,
-        store: TokenStore,
-        *,
-        rejected: str | None = None,
-    ) -> str:
-        """Return an access token that is not about to expire, refreshing under the file lock.
-
-        ``rejected`` is a token the relay answered 401 to: it is refreshed even if its time
-        is not up, unless another process already replaced it. The new pair is saved before
-        it is used (S9). Raises ``ReloginRequired`` and marks the store when the refresh token
-        is refused; a missing network leaves the stored pair as it is and raises
-        ``NetworkError``.
-        """
-        with store.locked():
-            tokens = store.load()
-            if tokens is None:
-                raise ReloginRequired
-            stale = tokens.access_token == rejected or tokens.expiring(self._now())
-            if not stale:
-                return tokens.access_token
-            try:
-                fresh = self.refresh(tokens)
-            except ReloginRequired:
-                store.drop_tokens()
-                raise
-            store.save_tokens(fresh)
-            return fresh.access_token

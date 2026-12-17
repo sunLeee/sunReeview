@@ -152,11 +152,9 @@ def _handler(world: World) -> type[BaseHTTPRequestHandler]:
                 )
             elif path == "/login/oauth/access_token":
                 if form.get("grant_type") == "refresh_token":
+                    # GitHub refuses a refresh that has no client secret; the app never sends one.
                     world.refreshes += 1
-                    if world.revoked or form.get("refresh_token") != world.refresh_token:
-                        self.reply(200, {"error": "bad_refresh_token"})
-                    else:
-                        self.reply(200, world.issue_tokens())
+                    self.reply(200, {"error": "incorrect_client_credentials"})
                     return
                 world.token_polls += 1
                 if world.slow_down_once:

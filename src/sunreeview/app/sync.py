@@ -228,7 +228,7 @@ class RelayTransport:
         self,
         relay_url: str,
         http: Http,
-        token_provider: Callable[..., str],
+        token_provider: Callable[[], str],
         on_relogin: Callable[[], None],
         sleep: Callable[[float], None],
         rng: random.Random,
@@ -258,15 +258,11 @@ class RelayTransport:
         return self._http(method, self._relay + path, headers, data)
 
     def _call(self, method: str, path: str, body: Any = None) -> HttpResponse:
-        """One authenticated call. A 401 refreshes the token once; a second 401 ends the login."""
-        token = self._token()
-        response = self._send(method, path, token, body)
+        """One authenticated call. A 401 ends the login (revoked or expired token): no refresh."""
+        response = self._send(method, path, self._token(), body)
         if response.status == 401:
-            token = self._token(rejected=token)
-            response = self._send(method, path, token, body)
-            if response.status == 401:
-                self._on_relogin()
-                raise ReloginRequired
+            self._on_relogin()
+            raise ReloginRequired
         return response
 
     def _delay(self, attempt: int, response: HttpResponse | None) -> float:
@@ -600,9 +596,9 @@ class SyncManager:
         else:
             raise ValueError("give operator_repo (profile P), relay_url or a transport")
 
-    def _access_token(self, rejected: str | None = None) -> str:
-        """A token that is not about to expire (OAuth App tokens never expire: no refresh)."""
-        return self._flow.fresh_access_token(self._store, rejected=rejected)
+    def _access_token(self) -> str:
+        """The stored token; ``ReloginRequired`` when it is missing or past its ``expires_at``."""
+        return self._store.usable_access_token(self._now())
 
     # ------------------------------------------------------------------ paths and files
 

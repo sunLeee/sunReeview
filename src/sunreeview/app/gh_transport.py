@@ -119,8 +119,8 @@ class RemoteState:
     """The branch holds bytes that ``main`` does not have."""
 
 
-TokenProvider = Callable[..., str]
-"""``provider(rejected=None) -> access token``. ``rejected`` is a token GitHub answered 401 to."""
+TokenProvider = Callable[[], str]
+"""``provider() -> access token``. It raises ``ReloginRequired`` when there is none to use."""
 
 
 class ForkPrTransport:
@@ -162,16 +162,12 @@ class ForkPrTransport:
     def _request(
         self, method: str, path: str, body: Any = None, *, accept: str | None = None
     ) -> HttpResponse:
-        """One call with the 401 rule: refresh the token once, a second 401 ends the login."""
-        token = self._token()
-        response = self._send(method, path, token, body, accept)
+        """One call with the 401 rule: a 401 ends the login (no refresh, the learner logs in)."""
+        response = self._send(method, path, self._token(), body, accept)
         if response.status == 401:
-            token = self._token(rejected=token)
-            response = self._send(method, path, token, body, accept)
-            if response.status == 401:
-                if self._on_relogin is not None:
-                    self._on_relogin()
-                raise ReloginRequired
+            if self._on_relogin is not None:
+                self._on_relogin()
+            raise ReloginRequired
         return response
 
     def _send(
