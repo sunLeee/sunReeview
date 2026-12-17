@@ -1,0 +1,7 @@
+# Registered learners. Only the operator edits this file.
+# Add a learner as follows (the GitHub numeric id, not the login):
+#   - github_id: 1234567
+#     enrolled: 2026-12-17
+#     status: active
+format_version: 1
+learners: []
