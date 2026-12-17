@@ -139,7 +139,9 @@ def create_app(
         ),
         *study.routes(),
         *SettingsApi(backend, call=study._call, logger=policy.logger).routes(),
-        *NotesApi(backend, call=study._call, logger=policy.logger).routes(),
+        *NotesApi(
+            backend, call=study._call, logger=policy.logger, frame_url=study._store_frame
+        ).routes(),
         *extra_routes,
         *StatsApi(backend, logger=policy.logger).routes(),
         *SyncApi(sync_backend, logger=policy.logger).routes(),

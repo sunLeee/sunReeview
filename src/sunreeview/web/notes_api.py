@@ -142,9 +142,13 @@ class NotesApi:
         *,
         call: Callable[..., Awaitable[Any]],
         logger: logging.Logger,
+        frame_url: Callable[[str, str], str] | None = None,
     ) -> None:
         self._notes = resolve_notes_backend(backend)
         self._call = call
+        # Stores a card frame (html, css) and returns its URL. The frame is served with the
+        # card CSP, so the preview gets the card CSS and the theme like the study screen.
+        self._frame_url = frame_url
         self._logger = logger
 
     def routes(self) -> list[Route]:
@@ -239,6 +243,13 @@ class NotesApi:
         _reject_query(request, {"card"})
         ord_ = _int_param(request, "card", 0)
         body = await self._call(backend.preview, request.path_params["note_id"], ord_)
+        if self._frame_url is not None and "question_html" in body and "answer_html" in body:
+            css = str(body.get("css", ""))
+            body = {
+                **body,
+                "question_url": self._frame_url(str(body["question_html"]), css),
+                "answer_url": self._frame_url(str(body["answer_html"]), css),
+            }
         return JSONResponse(body, headers=NO_STORE)
 
 

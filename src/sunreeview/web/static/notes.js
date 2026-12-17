@@ -951,10 +951,14 @@
   /* A card document in the same shape as the study frames: it is shown only inside a sandboxed
    * iframe. If the server gives question_url/answer_url (frames served with the card CSP) they
    * are used; otherwise the document is assembled here as srcdoc. */
-  function buildDoc(html, css) {
-    var dark = document.documentElement.getAttribute("data-theme") === "dark" ||
+  function isDarkTheme() {
+    return document.documentElement.getAttribute("data-theme") === "dark" ||
       (!document.documentElement.getAttribute("data-theme") && window.matchMedia &&
         window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+
+  function buildDoc(html, css) {
+    var dark = isDarkTheme();
     var base = "html,body{margin:0}body{font-family:system-ui,sans-serif;font-size:20px;text-align:center;" +
       "padding:16px;color:" + (dark ? "#e5e7eb" : "#1f2937") + ";background:" + (dark ? "#181b24" : "#fff") + "}";
     return '<!doctype html><html><head><meta charset="utf-8"><style>' + base + String(css || "").replace(/<\/style/gi, "") +
@@ -972,7 +976,7 @@
         class: "nb-frame", title: t("preview.frame"), sandbox: "allow-scripts", referrerpolicy: "no-referrer"
       });
       var url = preview.side === "q" ? body.question_url : body.answer_url;
-      if (url) { frame.setAttribute("src", url); }
+      if (url) { frame.setAttribute("src", url + (isDarkTheme() ? "?dark=1" : "")); }
       else { frame.setAttribute("srcdoc", buildDoc(preview.side === "q" ? body.question_html : body.answer_html, body.css)); }
       box.replaceChildren(frame);
     }, function () {

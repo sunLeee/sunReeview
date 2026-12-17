@@ -566,10 +566,16 @@ class NotesMixin:
         )
 
     def notetypes(self) -> list[dict[str, Any]]:
-        known = self._known_notetypes()
-        return [
-            notetype_json(nt) for nt in sorted(known.values(), key=lambda n: (n.name, n.id_key))
+        # A built-in that is not stored yet is hidden when a stored notetype has its name
+        # (an imported "Basic"), so the add dialog does not list two of the same name.
+        # The built-in id still works for adding.
+        stored_names = {nt.name for nt in self.store.notetypes.values()}
+        shown = [
+            nt
+            for nt in self._known_notetypes().values()
+            if nt.id_key in self.store.notetypes or nt.name not in stored_names
         ]
+        return [notetype_json(nt) for nt in sorted(shown, key=lambda n: (n.name, n.id_key))]
 
     def list_notes(
         self,

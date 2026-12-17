@@ -59,3 +59,13 @@ def test_demo_search(tmp_path: Path) -> None:
     assert client.get("/api/notes", params={"q": "tag:korean"}).json()["total"] > 0
     assert client.get("/api/notes", params={"q": "is:review"}).json()["total"] == 0
     assert client.get("/api/notes", params={"q": "(a"}).status_code == 422
+
+
+def test_preview_has_card_frame_urls(tmp_path: Path) -> None:
+    client = signed_in_client(open_backend(tmp_path))
+    note = add_note(client, notetype_id(client, "Basic"), {"Front": "apple", "Back": "fruit"})
+    body = client.get(f"/api/notes/{note['note_id']}/preview", params={"card": 0}).json()
+    assert body["question_url"].startswith("/card/frame/")
+    assert body["answer_url"].startswith("/card/frame/")
+    frame = client.get(body["answer_url"])
+    assert frame.status_code == 200 and "fruit" in frame.text
