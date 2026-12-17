@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,12 @@ def test_v18_fixture_matches_the_golden_snapshot() -> None:
         assert any(w.code == "W_UNSUPPORTED" for w in package.warnings)
 
 
-def test_v11_package_notes_decks_media_and_notices(tmp_path: Path) -> None:
+def test_v11_package_notes_decks_media_and_notices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scratch_root = tmp_path / "scratch"
+    scratch_root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch_root))
     pic = b"\x89PNG fake picture"
     notes = [
         (1, "g1", 10, " a b ", 'front <img src="pic.png">\x1fback [sound:gone.mp3]'),
@@ -87,6 +93,10 @@ def test_v11_package_notes_decks_media_and_notices(tmp_path: Path) -> None:
         ]
         workdir = package.workdir
     assert workdir is not None and not workdir.exists()
+    assert list(scratch_root.iterdir()) == []  # cleanup() leaves no scratch folder behind
+    with ApkgReader().read(write_v11_package(tmp_path / "q.apkg", [])) as bare:
+        assert bare.workdir is None
+    assert list(scratch_root.iterdir()) == []
 
 
 @needs_zstd

@@ -115,10 +115,10 @@ class ApkgReader:
         limits.check("bytes", size, source_ref=ref)
         if not self.sniff(path):
             raise UnsupportedFormatError(f"{ref} is not a zip file", source_ref=ref)
+        # The scratch folder is the work folder: ``cleanup()`` removes all of it.
         scratch = Path(tempfile.mkdtemp(prefix="sunreeview-apkg-"))
-        workdir = scratch / "media"
         try:
-            return self._read(path, limits, scratch, workdir)
+            return self._read(path, limits, scratch)
         except PackageImportError:
             shutil.rmtree(scratch, ignore_errors=True)
             raise
@@ -133,9 +133,7 @@ class ApkgReader:
 
     # -- internals ---------------------------------------------------------------------------
 
-    def _read(
-        self, path: Path, limits: ImportLimits, scratch: Path, workdir: Path
-    ) -> ImportedPackage:
+    def _read(self, path: Path, limits: ImportLimits, scratch: Path) -> ImportedPackage:
         budget = _Budget(limits)
         with zipfile.ZipFile(path) as archive:
             members = _check_members(archive, limits)
@@ -154,9 +152,11 @@ class ApkgReader:
             db_path.unlink()
             warnings = list(data.warnings)
             media = _extract_media(
-                archive, members, entries, compressed, workdir, limits, budget, warnings
+                archive, members, entries, compressed, scratch, limits, budget, warnings
             )
         _note_missing_refs(data.media_refs, media, warnings)
+        if not media:
+            shutil.rmtree(scratch, ignore_errors=True)
         return ImportedPackage(
             source_format="apkg-v18" if version == _LATEST else "apkg-v11",
             notetypes=tuple(data.notetypes),
@@ -164,7 +164,7 @@ class ApkgReader:
             media=tuple(media),
             decks=tuple(data.decks),
             warnings=tuple(warnings),
-            workdir=workdir if media else None,
+            workdir=scratch if media else None,
         )
 
 
@@ -319,7 +319,6 @@ def _extract_media(
             )
             continue
         seen.add(entry.name)
-        workdir.mkdir(exist_ok=True)
         target = workdir / f"m{len(media)}"
         digest = hashlib.sha1(usedforsecurity=False)
         with target.open("wb") as out:
