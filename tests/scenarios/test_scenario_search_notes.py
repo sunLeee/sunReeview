@@ -40,9 +40,9 @@ def test_card_state_changes_show_in_the_next_search(tmp_path: Path) -> None:
     assert state.card is not None
     card_id = state.card.card_id
     backend.answer(card_id, 3, ms=1500, card_token=state.card.card_token)
-    backend.suspend(card_id)
-    backend.flag(card_id, 2)
-    backend.mark(card_id)
+    backend.suspend(card_id, scope="card")
+    backend.set_flag(card_id, 2)
+    backend.toggle_mark(card_id)
     title = title_of(backend, backend._cards[card_id].note_id)
 
     assert names(backend, engine, "is:suspended") == [title]

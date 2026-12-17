@@ -22,7 +22,7 @@ from _local_helpers import (
 
 from sunreeview.app.local_backend import LocalBackend
 from sunreeview.store import rebuild
-from sunreeview.web.backend import NotFoundError, StaleCardError
+from sunreeview.web.backend import NothingToUndoError, StaleCardError
 
 SOURCES = [
     pytest.param("v11", id="apkg-v11"),
@@ -102,11 +102,12 @@ def test_three_answers_then_undo_return_to_the_earlier_state(tmp_path: Path) -> 
     assert _picture(backend)["digest"] != after_two["digest"]
 
     # Undo takes back the third answer: same digest, same next card, the card is new again.
-    state = backend.undo()
+    backend.undo()
+    state = backend.next_card()
     assert state.card is not None and state.card.card_id == third.card_id
     assert state.card.card_token == stale_token
     assert _picture(backend) == after_two
-    assert backend.card_info(third.card_id)["state"]["reps"] == 0
+    assert backend.card_details(third.card_id)["state"]["reps"] == 0
     # An answer sent for a card that changed in the meantime is refused.
     answer_all(backend, [3])
     with pytest.raises(StaleCardError):
@@ -115,9 +116,9 @@ def test_three_answers_then_undo_return_to_the_earlier_state(tmp_path: Path) -> 
     # Undo reaches back through the older answers and then runs out.
     for _ in range(3):
         backend.undo()
-    with pytest.raises(NotFoundError):
+    with pytest.raises(NothingToUndoError):
         backend.undo()
-    assert backend.card_info(third.card_id)["history"] == []
+    assert backend.card_details(third.card_id)["history"] == []
     # Nothing was erased: four answers, four undo lines.
     lines = [
         json.loads(ln)
@@ -139,17 +140,18 @@ def test_days_pass_cards_graduate_and_actions_change_the_queue(tmp_path: Path) -
     # Suspend, flag and mark change what the queue shows; undo brings the card back.
     card = backend.next_card(deck.deck_id).card
     assert card is not None
-    state = backend.suspend(card.card_id)
+    backend.suspend(card.card_id, scope="card")
+    state = backend.next_card(deck.deck_id)
     assert state.counts.new == 2 and state.card.card_id != card.card_id
-    assert backend.card_info(card.card_id)["suspended"] is True
+    assert backend.card_details(card.card_id)["suspended"] is True
     backend.undo()
     assert backend.next_card(deck.deck_id).counts.new == 3
-    backend.flag(card.card_id, 3)
-    backend.mark(card.card_id)
-    info = backend.card_info(card.card_id)
+    backend.set_flag(card.card_id, 3)
+    backend.toggle_mark(card.card_id)
+    info = backend.card_details(card.card_id)
     assert info["flag"] == 3 and info["marked"] is True
-    state = backend.bury(card.card_id)
-    assert state.counts.new == 2
+    backend.bury(card.card_id, scope="card")
+    assert backend.next_card(deck.deck_id).counts.new == 2
 
     # A buried card comes back on the next day. Good, Good graduates a new card to review.
     clock.advance(3600 * 24)
@@ -163,7 +165,7 @@ def test_days_pass_cards_graduate_and_actions_change_the_queue(tmp_path: Path) -
         )
         clock.advance(11 * 60)
         backend.next_card(deck.deck_id)
-    info = backend.card_info(graduated.card_id)
+    info = backend.card_details(graduated.card_id)
     assert info["state"]["ty"] == 2 and info["state"]["ivl"] >= 1
     assert info["state"]["reps"] == 2
 
@@ -172,11 +174,11 @@ def test_days_pass_cards_graduate_and_actions_change_the_queue(tmp_path: Path) -
     state = backend.next_card(deck.deck_id)
     assert state.counts.review == 1  # the queue mixes it in among the new cards
     # set_due moves it out, forget makes it new and resets the counts.
-    backend.set_due(graduated.card_id, 30)
+    backend.set_due(graduated.card_id, "30")
     assert backend.next_card(deck.deck_id).counts.review == 0
-    assert backend.card_info(graduated.card_id)["state"]["due"] > "2027"
+    assert backend.card_details(graduated.card_id)["state"]["due"] > "2027"
     backend.forget(graduated.card_id)
-    info = backend.card_info(graduated.card_id)
+    info = backend.card_details(graduated.card_id)
     assert info["state"]["ty"] == 0 and info["state"]["reps"] == 0
 
     # FSRS-6 is a setting: the next answer is written by the other scheduler.

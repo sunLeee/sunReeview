@@ -42,6 +42,7 @@ from sunreeview.app.deckstore import (
     DeckStoreError,
     deck_path_of,
 )
+from sunreeview.app.local_actions import ActionsMixin
 from sunreeview.app.notes import NotesMixin
 from sunreeview.app.syncstate import DeviceInfo
 from sunreeview.ids import new_device_id
@@ -112,7 +113,7 @@ class _Snapshot:
     tokens: dict[str, str]
 
 
-class LocalBackend(NotesMixin):
+class LocalBackend(ActionsMixin, NotesMixin):
     """``StudyBackend`` on real files, plus the actions of the study screen."""
 
     def __init__(
@@ -140,6 +141,7 @@ class LocalBackend(NotesMixin):
         self._conn = _connect(self.layout.cache_path)
         self._broken: set[str] = set()
         self._study_root: str | None = None
+        self._undo_groups: dict[int, list[int]] = {}
         self._refresh_universe()
         self._sync_cache()
 
@@ -651,38 +653,11 @@ class LocalBackend(NotesMixin):
             warnings=tuple(warnings[:_WARNING_LIMIT]),
         )
 
-    # ----- actions (the optional ``StudyActions``) ------------------------------------
-    # Each action writes one event line and returns the study state of the deck being
-    # studied, so the screen can show the next card in one request.
+    # ----- shared by the action methods (``app.local_actions``) and the note editor ----------
 
-    def _after_action(self) -> StudyState:
-        return self.next_card(self._study_root)
-
-    def _own_effective_seqs(self) -> list[int]:
-        """Seqs of own ``rev`` and ``ovr`` lines that no undo has cancelled, newest first."""
-        cancelled = [
-            (lo, hi)
-            for lo, hi in self._conn.execute(
-                "SELECT lo, hi FROM cancel WHERE device = ?", (self.device_id,)
-            )
-        ]
-        rows = self._conn.execute(
-            "SELECT seq FROM events WHERE device = ? AND k IN ('rev', 'ovr') ORDER BY seq DESC",
-            (self.device_id,),
-        )
-        return [s for (s,) in rows if not any(lo <= s <= hi for lo, hi in cancelled)]
-
-    def undo(self) -> StudyState:
-        """Take back the newest answer or change of this device (contract 6.6)."""
-        seqs = self._own_effective_seqs()
-        if not seqs:
-            raise NotFoundError("There is nothing to undo.")
-        target = seqs[0]
-        self._write(lambda seq, ts: ev.Undo(seq=seq, ts=ts, tgt=target))
-        return self._after_action()
-
-    def _override(self, op: str, tgt: str, val: Any, **extra: Any) -> None:
-        self._write(lambda seq, ts: ev.Ovr(seq=seq, ts=ts, op=op, tgt=tgt, val=val, **extra))
+    def _override(self, op: str, tgt: str, val: Any, **extra: Any) -> int:
+        """Append one ``ovr`` line and return its seq."""
+        return self._write(lambda seq, ts: ev.Ovr(seq=seq, ts=ts, op=op, tgt=tgt, val=val, **extra))
 
     def _day_off(self) -> tuple[str, int]:
         now_epoch = int(self._now())
@@ -690,119 +665,12 @@ class LocalBackend(NotesMixin):
         cfg = self._sched_cfg(self._cfg_values(), offset, None)
         return daycount.learner_today(now_epoch, cfg).isoformat(), offset
 
-    def bury(self, card_id: str) -> StudyState:
-        """Hide the card until the next day (contract 6.5 ``bury``)."""
-        self._require_card(card_id)
-        day, off = self._day_off()
-        self._override("bury", card_id, True, day=day, off=off)
-        return self._after_action()
-
-    def suspend(self, card_id: str, on: bool = True) -> StudyState:
-        self._require_card(card_id)
-        self._override("susp", card_id, bool(on))
-        return self._after_action()
-
-    def mark(self, card_id: str, on: bool = True) -> StudyState:
-        """Mark or unmark the note of the card (tag ``marked``)."""
-        info = self._require_card(card_id)
-        self._override("tag", info.note_id, ev.TagVal(n="marked", on=bool(on)))
-        return self._after_action()
-
-    def flag(self, card_id: str, flag: int) -> StudyState:
-        self._require_card(card_id)
-        if isinstance(flag, bool) or not isinstance(flag, int) or not 0 <= flag <= 7:
-            raise BadRequestError("flag must be 0 to 7.")
-        self._override("flag", card_id, flag)
-        return self._after_action()
-
     def _state_of(self, card_id: str) -> tuple[_Snapshot, CardState]:
         snap = self._snapshot()
         qcard = snap.cards.get(card_id)
         if qcard is None:
             raise NotFoundError("There is no such card.")
         return snap, qcard.state
-
-    def forget(self, card_id: str) -> StudyState:
-        """Make the card new again and count its answers from zero (``sched`` ``forget``)."""
-        info = self._require_card(card_id)
-        pos = self.store.notes[info.note_id].note.pos
-        after = ev.After(ty=0, qu=0, due=pos, ivl=0, fac=0, left=0, s=None, d=None, pos=pos)
-        self._override("sched", card_id, ev.SchedVal(why="forget", rc=True), after=after)
-        return self._after_action()
-
-    def set_due(self, card_id: str, days: int) -> StudyState:
-        """Make the card a review card that is due in ``days`` days (``sched`` ``setdue``)."""
-        info = self._require_card(card_id)
-        if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= 36500:
-            raise BadRequestError("days must be 0 to 36500.")
-        snap, state = self._state_of(card_id)
-        cfg = snap.decks[info.deck_id].cfg
-        review = state.ty in (CardType.REVIEW, CardType.RELEARNING)
-        ivl = max(state.ivl, 1) if review else max(days, 1)
-        after = ev.After(
-            ty=2,
-            qu=2,
-            due=daycount.due_date(snap.today, days),
-            ivl=ivl,
-            fac=state.fac or cfg.starting_ease,
-            left=0,
-            s=state.s if state.s is not None else (float(ivl) if cfg.fsrs_enabled else None),
-            d=state.d if state.d is not None else (5.0 if cfg.fsrs_enabled else None),
-            pos=state.pos,
-            lrt=state.lrt,
-        )
-        self._override("sched", card_id, ev.SchedVal(why="setdue", rc=False), after=after)
-        return self._after_action()
-
-    def card_info(self, card_id: str) -> dict[str, Any]:
-        """What the card browser shows: the schedule, the flags and the answers so far."""
-        info = self._require_card(card_id)
-        snap, state = self._state_of(card_id)
-        qcard = snap.cards[card_id]
-        deck = self.store.decks[info.deck_id]
-        note = self.store.notes[info.note_id].note
-        cancelled = list(self._conn.execute("SELECT device, lo, hi FROM cancel"))
-        history = []
-        for device, seq, ts, body in self._conn.execute(
-            "SELECT device, seq, ts, body FROM events WHERE k = 'rev' ORDER BY ts, device, seq"
-        ):
-            obj = json.loads(body)
-            if obj.get("card") != card_id:
-                continue
-            if any(d == device and lo <= seq <= hi for d, lo, hi in cancelled):
-                continue
-            history.append(
-                {"ts": ts, "day": obj.get("day"), "rating": obj["rating"], "ms": obj["ms"],
-                 "ivl": obj["ivl"], "sched": obj["sched"]}
-            )  # fmt: skip
-        marked = self._conn.execute(
-            'SELECT "on" FROM tags WHERE note = ? AND name = ?', (info.note_id, "marked")
-        ).fetchone()
-        return {
-            "card_id": card_id,
-            "note_id": info.note_id,
-            "deck_id": info.deck_id,
-            "deck_name": deck.name,
-            "notetype": self.store.notetypes[note.notetype].name,
-            "state": {
-                "ty": int(state.ty),
-                "qu": int(state.qu),
-                "due": state.due,
-                "ivl": state.ivl,
-                "fac": state.fac,
-                "left": state.left,
-                "s": state.s,
-                "d": state.d,
-                "reps": state.reps,
-                "lapses": state.lapses,
-            },
-            "suspended": qcard.suspended,
-            "buried": qcard.buried,
-            "flag": snap.flags[card_id],
-            "marked": bool(marked and marked[0]),
-            "tags": list(note.tags),
-            "history": history,
-        }
 
     # ----- deck management (the optional ``DeckManagementBackend``) --------------------
     # The event log is never rewritten. A deleted deck leaves the queue because its cards
