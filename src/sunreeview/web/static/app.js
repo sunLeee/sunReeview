@@ -10,8 +10,12 @@
   var t = window.srI18n.t;
   var MAX_UPLOAD_MIB = 200;
   var MS_MAX = 3600000;
+  var INTRO_ROWS = 8;
   var RATING_KEYS = ["study.again", "study.hard", "study.good", "study.easy"];
-  var RATING_CLASS = ["again", "hard", "good", "easy"];
+  var TIME_CAP_MS = 60000;      // one slow card adds at most a minute to the session time
+  var DAYS_KEY = "sunreeview.days";
+  var DAYS_KEEP = 400;
+  var TOAST_MAX = 3;
 
   /* ---------- small helpers ---------- */
 
@@ -42,6 +46,42 @@
     var lang = window.srI18n.language();
     if (!numberFormats[lang]) { numberFormats[lang] = new Intl.NumberFormat(lang); }
     return numberFormats[lang].format(value);
+  }
+
+  // "10m" -> "10분". A label that is not number plus unit (or any English label) is kept.
+  var SPAN_RE = /^([<>~]?)\s*(\d+(?:\.\d+)?)\s*(mo|s|m|h|d|y)$/;
+  function formatSpan(label) {
+    var text = String(label === null || label === undefined ? "" : label);
+    var match = SPAN_RE.exec(text);
+    return match ? match[1] + match[2] + t("unit." + match[3]) : text;
+  }
+
+  // Whole milliseconds as "1시간 5분", "3분 12초" or "40초".
+  function formatDuration(ms) {
+    var total = Math.max(0, Math.round(ms / 1000));
+    var hours = Math.floor(total / 3600);
+    var minutes = Math.floor((total % 3600) / 60);
+    var seconds = total % 60;
+    var parts = [];
+    if (hours > 0) { parts.push(hours + t("unit.h")); }
+    if (minutes > 0) { parts.push(minutes + t("unit.m")); }
+    if (seconds > 0 || parts.length === 0) { parts.push(seconds + t("unit.s")); }
+    return parts.slice(0, 2).join(" ");
+  }
+
+  function formatSize(bytes) {
+    var one = new Intl.NumberFormat(window.srI18n.language(), { maximumFractionDigits: 1 });
+    if (bytes < 1024) { return one.format(bytes) + " B"; }
+    if (bytes < 1048576) { return one.format(bytes / 1024) + " KiB"; }
+    return one.format(bytes / 1048576) + " MiB";
+  }
+
+  // Run fn after the new nodes have a computed style, so a CSS transition has a start value.
+  function afterLayout(fn) {
+    window.requestAnimationFrame(function () {
+      void document.body.offsetWidth;
+      fn();
+    });
   }
 
   /* ---------- icons ---------- */
@@ -106,6 +146,15 @@
     return svg;
   }
 
+  // A ring and a tick that draw themselves (the style sheet animates the strokes).
+  function checkMark() {
+    var svg = svgEl("svg", { viewBox: "0 0 52 52", "aria-hidden": "true", focusable: "false",
+      "class": "check-mark" });
+    svg.append(svgEl("circle", { cx: "26", cy: "26", r: "24", pathLength: "1", "class": "cm-ring" }));
+    svg.append(svgEl("path", { d: "M15.5 27.5l7 7 14-15", pathLength: "1", "class": "cm-tick" }));
+    return svg;
+  }
+
   // Text with one {name} value in <strong>. The value goes in with textContent.
   function richText(key, vars, strongName) {
     var marker = "\u0001";
@@ -121,6 +170,58 @@
   }
   function storageSet(key, value) {
     try { window.localStorage.setItem(key, value); } catch (e) { /* private mode: ignore */ }
+  }
+
+  /* ---------- study streak (kept on this device) ---------- */
+
+  function dayKey(date) {
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+  }
+
+  function studyDays() {
+    try {
+      var list = JSON.parse(storageGet(DAYS_KEY) || "[]");
+      return Array.isArray(list) ? list.filter(function (x) { return typeof x === "string"; }) : [];
+    } catch (e) { return []; }
+  }
+
+  // Remember today as a day with a rated card. Only the last DAYS_KEEP days are kept.
+  function recordStudyDay() {
+    var today = dayKey(new Date());
+    var days = studyDays();
+    if (days.indexOf(today) < 0) {
+      days.push(today);
+      days.sort();
+      storageSet(DAYS_KEY, JSON.stringify(days.slice(-DAYS_KEEP)));
+    }
+    renderStreak();
+  }
+
+  // Days in a row up to today. A streak that ran until yesterday still counts, so it is
+  // not shown as lost before the first card of the day. This is the one place to replace
+  // when the server starts to deliver the number.
+  function streakCount() {
+    var days = {};
+    studyDays().forEach(function (key) { days[key] = true; });
+    var date = new Date();
+    if (!days[dayKey(date)]) { date.setDate(date.getDate() - 1); }
+    var count = 0;
+    while (days[dayKey(date)]) {
+      count += 1;
+      date.setDate(date.getDate() - 1);
+    }
+    return count;
+  }
+
+  function renderStreak() {
+    var count = streakCount();
+    var chip = $("streak");
+    chip.hidden = count === 0;
+    if (count === 0) { return; }
+    chip.title = t("streak.title");
+    $("streak-full").textContent = t("streak.label", { n: fmtNum(count) });
+    $("streak-short").textContent = fmtNum(count);
   }
 
   /* ---------- API ---------- */
@@ -218,6 +319,7 @@
     window.srI18n.setLanguage(settings.lang);
     document.title = "sunReeview";
     applyStaticText();
+    renderStreak();
   }
 
   function sendThemeToCard() {
@@ -233,10 +335,87 @@
 
   /* ---------- toasts ---------- */
 
+  var TOAST_MS = 4000;
+  var TOAST_ERROR_MS = 8000;
+
+  function toastLive(host) {
+    return Array.prototype.filter.call(host.children, function (el) {
+      return !el.classList.contains("leaving");
+    });
+  }
+
+  // Remove with the exit animation. animationend ends it; a timer covers a missed event.
+  function dismissToast(el) {
+    if (el.classList.contains("leaving")) { return; }
+    window.clearTimeout(el.srTimer);
+    el.classList.add("leaving");
+    var gone = false;
+    function remove() {
+      if (gone) { return; }
+      gone = true;
+      el.remove();
+    }
+    el.addEventListener("animationend", remove);
+    window.setTimeout(remove, 300);
+  }
+
+  // The timer stops while the pointer or the keyboard focus is on the toast.
+  function armToast(el, ms) {
+    window.clearTimeout(el.srTimer);
+    el.srLeft = ms;
+    if (el.srHeld) { return; }
+    el.srStarted = Date.now();
+    el.srTimer = window.setTimeout(function () { dismissToast(el); }, ms);
+  }
+
+  function holdToast(el, held) {
+    el.srHeld = held;
+    if (held) {
+      window.clearTimeout(el.srTimer);
+      el.srLeft = Math.max(1000, el.srLeft - (Date.now() - el.srStarted));
+    } else if (!el.matches(":hover, :focus-within")) {
+      armToast(el, el.srLeft);
+    }
+  }
+
   function toast(text, isError) {
-    var el = h("div", { class: "toast" + (isError ? " error" : "") }, text);
-    $("toasts").append(el);
-    window.setTimeout(function () { el.remove(); }, 5000);
+    var host = $("toasts");
+    var kind = isError ? "error" : "info";
+    var ms = isError ? TOAST_ERROR_MS : TOAST_MS;
+    var same = toastLive(host).filter(function (el) {
+      return el.getAttribute("data-kind") === kind && el.getAttribute("data-text") === text;
+    })[0];
+    if (same) {
+      var count = Number(same.getAttribute("data-count")) + 1;
+      same.setAttribute("data-count", String(count));
+      var badge = same.querySelector(".toast-count");
+      badge.textContent = "×" + count;
+      badge.hidden = false;
+      same.classList.remove("bump");
+      void same.offsetWidth;
+      same.classList.add("bump");
+      armToast(same, ms);
+      return;
+    }
+    var close = h("button", {
+      type: "button", class: "toast-x", "aria-label": t("common.close"),
+      onclick: function () { dismissToast(el); }
+    }, icon("x"));
+    var el = h("div", {
+      class: "toast" + (isError ? " error" : ""), role: isError ? "alert" : null,
+      "data-kind": kind, "data-text": text, "data-count": "1"
+    }, icon(isError ? "alert" : "info", "toast-icon"),
+    h("span", { class: "toast-text" }, text),
+    h("span", { class: "toast-count", hidden: true }),
+    close);
+    el.addEventListener("mouseenter", function () { holdToast(el, true); });
+    el.addEventListener("mouseleave", function () { holdToast(el, false); });
+    el.addEventListener("focusin", function () { holdToast(el, true); });
+    el.addEventListener("focusout", function () { holdToast(el, false); });
+    host.append(el);
+    armToast(el, ms);
+    var live = toastLive(host);
+    while (live.length > TOAST_MAX) { dismissToast(live.shift()); }
   }
 
   /* ---------- router ---------- */
@@ -269,8 +448,24 @@
 
   function goDecks() { window.location.hash = "#/"; }
 
-  function renderLoading() {
-    main.replaceChildren(h("p", { class: "loading", role: "status" }, t("common.loading")));
+  // Grey shapes of the screen that is coming. The style sheet shows them only after 150 ms,
+  // so a fast load never flashes them. The status text is there at once for screen readers.
+  function renderLoading(kind) {
+    var shapes;
+    if (kind === "study") {
+      shapes = [h("div", { class: "skel skel-head" }), h("div", { class: "skel skel-card" })];
+    } else {
+      shapes = [h("div", { class: "skel skel-title" }),
+        h("div", { class: "skel-table" }, [0, 1, 2].map(function () {
+          return h("div", { class: "skel-row" },
+            h("div", { class: "skel-name" },
+              h("div", { class: "skel skel-line" }), h("div", { class: "skel skel-line short" })),
+            h("div", { class: "skel skel-pill" }));
+        }))];
+    }
+    main.replaceChildren(h("div", {
+      class: "skeleton skeleton-" + (kind === "study" ? "study" : "decks"), role: "status"
+    }, h("span", { class: "visually-hidden" }, t("common.loading")), shapes));
   }
 
   function renderError(error, retry) {
@@ -304,7 +499,7 @@
   }
 
   function showDecks() {
-    renderLoading();
+    renderLoading("decks");
     fetchDecks().then(function (decks) {
       if (isStudyHash(window.location.hash)) { return; }
       renderDecks(decks);
@@ -313,12 +508,15 @@
     });
   }
 
-  function countCell(kind, value) {
+  function countCell(kind, value, changed) {
     return h("span", {
-      class: "num count count-" + kind + (value === 0 ? " zero" : ""),
+      class: "num count count-" + kind + (value === 0 ? " zero" : "") + (changed ? " tick" : ""),
       "aria-label": t("decks." + kind) + ": " + fmtNum(value)
     }, fmtNum(value));
   }
+
+  // What the last deck list showed, so the next one can mark rows and numbers that are new.
+  var deckMemory = null;
 
   function greetingKey() {
     var hour = new Date().getHours();
@@ -367,24 +565,30 @@
           icon("upload"), t("decks.empty.action"))));
   }
 
-  function deckRow(deck) {
+  function deckRow(deck, index, intro) {
     var counts = deck.counts;
+    var before = deckMemory && deckMemory[deck.deck_id];
+    function changed(kind) { return !!before && before[kind] !== counts[kind]; }
     var finished = counts.new + counts.learn + counts.review === 0;
     var depth = Math.max(0, (deck.path || []).length - 1);
     var label = (deck.path && deck.path.length ? deck.path[deck.path.length - 1] : deck.name);
     var nameCell = h("div", { class: "deck-name" }, label,
       h("div", { class: "deck-sub" },
         finished
-          ? (deck.next_due_label ? t("decks.nextDue", { when: deck.next_due_label })
+          ? (deck.next_due_label ? t("decks.nextDue", { when: formatSpan(deck.next_due_label) })
                                  : t("decks.doneToday"))
           : t("decks.cards", { n: fmtNum(deck.total_cards) })));
     nameCell.style.setProperty("--depth", String(depth));
     var numbers = finished
       ? [h("span", { class: "done-chip" }, icon("check"), t("decks.done"))]
-      : [countCell("new", counts.new), countCell("learn", counts.learn),
-         countCell("review", counts.review)];
-    return h("li", { class: "deck-row " + (finished ? "is-done" : "has-due") },
-      nameCell, numbers,
+      : [countCell("new", counts.new, changed("new")),
+         countCell("learn", counts.learn, changed("learn")),
+         countCell("review", counts.review, changed("review"))];
+    var isNew = !!deckMemory && !before;
+    var row = h("li", {
+      class: "deck-row " + (finished ? "is-done" : "has-due") + (isNew ? " flash" : "") +
+        (intro && index < INTRO_ROWS ? " rise" : "")
+    }, nameCell, numbers,
       h("div", { class: "deck-action" },
         h("button", {
           type: "button", class: "btn" + (finished ? "" : " primary"),
@@ -394,14 +598,23 @@
           }
         }, h("span", { class: "collapse-sm" }, t(finished ? "decks.studyMore" : "decks.study")),
         icon("play"))));
+    if (intro && index < INTRO_ROWS) { row.style.setProperty("--i", String(index)); }
+    return row;
   }
 
   function renderDecks(decks) {
+    var intro = deckMemory === null;   // only the first list of a page visit slides in
     if (decks.length === 0) {
+      deckMemory = {};
       renderWelcome();
       return;
     }
-    var list = h("ul", { class: "deck-list" }, decks.map(deckRow));
+    var list = h("ul", { class: "deck-list" }, decks.map(function (deck, index) {
+      return deckRow(deck, index, intro);
+    }));
+    var memory = {};
+    decks.forEach(function (deck) { memory[deck.deck_id] = deck.counts; });
+    deckMemory = memory;
     main.replaceChildren(
       h("div", { class: "view-head" },
         h("h1", null, t("decks.title")),
@@ -423,9 +636,14 @@
   function showStudy(deckId) {
     study = {
       deckId: deckId, card: null, counts: null, nextLabel: null, revealed: false,
-      shownAt: 0, busy: false, answered: 0, deckName: "", chosen: 0
+      shownAt: 0, busy: false, answered: 0, deckName: "", chosen: 0,
+      shown: 0,            // cards drawn so far, so only later cards slide in
+      progress: 0,         // the bar never moves back
+      prevCounts: null, prevCurrent: null,
+      ratings: [0, 0, 0, 0], timeMs: 0,
+      frameReady: true
     };
-    renderLoading();
+    renderLoading("study");
     loadNext(study);
   }
 
@@ -465,15 +683,46 @@
   }
 
   // Number on top, name below. The marker shape (circle, diamond, square) is drawn by the
-  // style sheet, so the three kinds differ without colour.
+  // style sheet, so the three kinds differ without colour. A number that changed ticks in,
+  // and the underline slides in under a queue that has just become the current one.
   function countsBar(s) {
     var current = queueKind(s.card);
-    return h("div", { class: "study-counts", role: "group", "aria-label": t("decks.title") },
+    var slide = [];
+    var bar = h("div", { class: "study-counts", role: "group", "aria-label": t("decks.title") },
       ["new", "learn", "review"].map(function (kind) {
-        return h("span", { class: "cnt cnt-" + kind + (kind === current ? " current" : "") },
-          h("b", null, fmtNum(s.counts[kind])),
+        var changed = !!s.prevCounts && s.prevCounts[kind] !== s.counts[kind];
+        var isCurrent = kind === current;
+        var moving = isCurrent && !!s.prevCurrent && s.prevCurrent !== current;
+        var cell = h("span", { class: "cnt cnt-" + kind + (isCurrent && !moving ? " current" : "") },
+          h("b", { class: changed ? "tick" : null }, fmtNum(s.counts[kind])),
           h("small", null, t("decks." + kind)));
+        if (moving) { slide.push(cell); }
+        return cell;
       }));
+    if (slide.length > 0) {
+      afterLayout(function () { slide.forEach(function (cell) { cell.classList.add("current"); }); });
+    }
+    s.prevCounts = Object.assign({}, s.counts);
+    s.prevCurrent = current;
+    return bar;
+  }
+
+  // Thin bar under the head. Done = answered cards; the rest = what the three queues still hold.
+  // The bar is rebuilt with every card, so it starts at the old width and moves to the new one.
+  function progressBar(s) {
+    var left = s.counts.new + s.counts.learn + s.counts.review;
+    var total = s.answered + left;
+    var ratio = total > 0 ? s.answered / total : 0;
+    var from = s.progress;
+    s.progress = Math.max(s.progress, ratio);
+    var fill = h("span", { class: "progress-fill" });
+    fill.style.setProperty("--p", String(from));
+    afterLayout(function () { fill.style.setProperty("--p", String(s.progress)); });
+    return h("div", {
+      class: "study-progress", role: "progressbar", "aria-label": t("study.progress"),
+      "aria-valuemin": "0", "aria-valuemax": "100",
+      "aria-valuenow": String(Math.round(s.progress * 100))
+    }, fill);
   }
 
   function backButton() {
@@ -492,19 +741,34 @@
       h("span", null, h("kbd", null, "Esc"), t("study.hint.back")));
   }
 
+  // The frame stays clear until its page has loaded, then fades in. A timer covers a frame
+  // that never reports a load.
+  function releaseFrame(s, frame) {
+    if (study !== s || s.frame !== frame) { return; }
+    s.frameReady = true;
+    frame.classList.remove("pending");
+    window.setTimeout(function () { frame.style.minHeight = ""; }, 80);
+    sendThemeToCard();
+  }
+
   function renderStudy(s) {
     var frame = h("iframe", {
-      class: "card-frame", title: t("study.frame"), sandbox: "allow-scripts",
+      class: "card-frame pending", title: t("study.frame"), sandbox: "allow-scripts",
       referrerpolicy: "no-referrer", src: frameUrl(s.card.question_url),
-      onload: sendThemeToCard
+      onload: function () { releaseFrame(s, frame); }
     });
+    window.setTimeout(function () { releaseFrame(s, frame); }, 2500);
     s.frame = frame;
+    s.frameReady = false;
     s.actions = h("div", { class: "actions" });
+    var enter = s.shown > 0 && !reduceMotion.matches;
+    s.shown += 1;
     main.replaceChildren(
       h("div", { class: "study-head" }, backButton(),
         h("div", { class: "study-title", title: s.card.deck_name }, s.card.deck_name),
         countsBar(s)),
-      h("div", { class: "card-wrap" }, frame),
+      progressBar(s),
+      h("div", { class: "card-wrap" + (enter ? " enter" : "") }, frame),
       s.actions,
       keyHint());
     s.shownAt = performance.now();
@@ -527,22 +791,44 @@
 
   function rateButton(s, rating) {
     var name = t(RATING_KEYS[rating - 1]);
-    var when = s.card.intervals[String(rating)] || "";
-    return h("button", {
+    var when = formatSpan(s.card.intervals[String(rating)] || "");
+    var button = h("button", {
       type: "button",
-      class: "rate-btn rate-" + rating + (s.busy && s.chosen === rating ? " selected" : ""),
+      class: "rate-btn rate-" + rating,
       "data-rating": rating,
       "aria-label": t("study.rate", { name: name, when: when }),
-      disabled: s.busy,
       onclick: function () { rate(rating); }
     }, h("span", { class: "rate-top" }, name, h("kbd", null, String(rating))),
     h("span", { class: "rate-int", "aria-hidden": "true" }, when));
+    button.style.setProperty("--i", String(rating - 1));
+    return button;
+  }
+
+  // The pressed rating is filled and the others dim. A click and a key press go the same way.
+  // Buttons are not disabled, so the focus ring stays where it was; rate() ignores a second press.
+  function markChosen(s, rating) {
+    var grid = s.actions && s.actions.querySelector(".rating-grid");
+    if (!grid) { return; }
+    if (rating) { grid.setAttribute("aria-busy", "true"); } else { grid.removeAttribute("aria-busy"); }
+    grid.querySelectorAll(".rate-btn").forEach(function (button) {
+      if (!rating) {
+        button.removeAttribute("data-state");
+        button.removeAttribute("aria-pressed");
+        return;
+      }
+      var chosen = Number(button.getAttribute("data-rating")) === rating;
+      button.setAttribute("data-state", chosen ? "chosen" : "dim");
+      button.setAttribute("aria-pressed", chosen ? "true" : "false");
+    });
   }
 
   function reveal() {
     var s = study;
     if (!s || !s.card || s.revealed) { return; }
     s.revealed = true;
+    // Keep the frame as tall as the question while the answer page loads, then let it follow.
+    s.frameReady = false;
+    s.frame.style.minHeight = s.frame.offsetHeight + "px";
     s.frame.src = frameUrl(s.card.answer_url);
     renderActions(s);
   }
@@ -552,7 +838,7 @@
     if (!s || !s.card || !s.revealed || s.busy) { return; }
     s.busy = true;
     s.chosen = rating;
-    renderActions(s);
+    markChosen(s, rating);
     var answered = s.card;
     var ms = Math.min(MS_MAX, Math.max(0, Math.round(performance.now() - s.shownAt)));
     request("POST", "/api/study/answer", {
@@ -560,6 +846,9 @@
     }).then(function (outcome) {
       if (study !== s) { return; }
       s.answered += 1;
+      s.ratings[rating - 1] += 1;
+      s.timeMs += Math.min(ms, TIME_CAP_MS);
+      recordStudyDay();
       // The answer reply carries no deck choice, so its next state may be scoped to the
       // answered card's own deck. Ask again unless the studied deck is exactly that deck.
       if (s.deckId === answered.deck_id) { applyState(s, outcome.next); }
@@ -567,14 +856,29 @@
     }, function (error) {
       if (study !== s) { return; }
       s.busy = false;
+      markChosen(s, 0);
       if (error instanceof ApiError && error.code === "stale_card") {
         toast(t("err.stale"), false);
         loadNext(s);
       } else {
         toast(errorText(error), true);
-        renderActions(s);
       }
     });
+  }
+
+  // Three tiles for the session: cards, share not rated Again, and time. No tiles for a
+  // session without answers.
+  function sessionStats(s) {
+    if (s.answered === 0) { return null; }
+    var kept = s.answered - s.ratings[0];
+    var tiles = [
+      [fmtNum(s.answered), t("done.stat.cards")],
+      [fmtNum(Math.round(kept * 100 / s.answered)) + "%", t("done.stat.retention")],
+      [formatDuration(s.timeMs), t("done.stat.time")]
+    ];
+    return h("ul", { class: "stats done-stats" }, tiles.map(function (tile) {
+      return h("li", { class: "stat" }, h("b", null, tile[0]), h("span", null, tile[1]));
+    }));
   }
 
   function renderDone(s) {
@@ -584,11 +888,9 @@
       name = known ? known.name : "";
     }
     var lines = [h("p", { class: "done-body" }, t("done.body"))];
-    if (s.answered > 0) {
-      lines.push(h("p", { class: "done-body" }, t("done.studied", { n: fmtNum(s.answered) })));
-    }
     if (s.nextLabel) {
-      lines.push(h("p", { class: "done-next" }, richText("done.next", { when: s.nextLabel }, "when")));
+      lines.push(h("p", { class: "done-next" },
+        richText("done.next", { when: formatSpan(s.nextLabel) }, "when")));
     }
     var toDecks = h("button", {
       type: "button", class: "btn primary", id: "done-back", onclick: goDecks
@@ -601,9 +903,10 @@
       h("div", { class: "study-head simple" }, backButton(),
         h("div", { class: "study-title", title: name }, name)),
       h("div", { class: "done" },
-        h("div", { class: "done-mark", "aria-hidden": "true" }, icon("check")),
+        h("div", { class: "done-mark", "aria-hidden": "true" }, checkMark()),
         h("h2", null, t("done.title")),
         lines,
+        sessionStats(s),
         h("div", { class: "row" }, toDecks, again)));
     toDecks.focus();
   }
@@ -618,6 +921,8 @@
     if (typeof data.height !== "number" || !isFinite(data.height)) { return; }
     var height = Math.max(120, Math.min(3000, Math.ceil(data.height)));
     frame.style.height = height + "px";
+    // The answer page has reported its own height: the lock from reveal() can go.
+    if (study && study.frameReady) { frame.style.minHeight = ""; }
   });
 
   /* ---------- keyboard ---------- */
@@ -701,10 +1006,20 @@
     openDialog(importDialog, "import-title");
   }
 
-  function setImportBusy(busy) {
+  // While the file goes up, the box keeps the height of the start area, so the dialog does
+  // not shrink. The file name and size come in as text.
+  function setImportBusy(busy, name, size) {
     importBusy = busy;
+    var working = $("import-working");
+    if (busy) {
+      working.style.minHeight = $("import-start").offsetHeight + "px";
+      $("import-file-name").textContent = size === null || size === undefined
+        ? name : name + " (" + formatSize(size) + ")";
+    } else {
+      working.style.minHeight = "";
+    }
     $("import-start").hidden = busy;
-    $("import-working").hidden = !busy;
+    working.hidden = !busy;
     $("import-error").hidden = true;
     $("import-result").hidden = true;
     $("import-close").disabled = busy;
@@ -714,6 +1029,7 @@
   function showImportError(error, message) {
     importBusy = false;
     $("import-working").hidden = true;
+    $("import-working").style.minHeight = "";
     $("import-start").hidden = false;
     $("import-close").disabled = false;
     $("import-x").disabled = false;
@@ -747,6 +1063,7 @@
   function showImportResult(result) {
     importBusy = false;
     $("import-working").hidden = true;
+    $("import-working").style.minHeight = "";
     $("import-close").disabled = false;
     $("import-x").disabled = false;
     $("import-start").hidden = true;
@@ -758,7 +1075,7 @@
     ];
     var parts = [
       h("div", { class: "result-head" },
-        h("span", { class: "done-mark", "aria-hidden": "true" }, icon("check")),
+        h("span", { class: "done-mark", "aria-hidden": "true" }, checkMark()),
         h("div", null,
           h("p", { class: "result-sentence" }, importSentence(result.notes_added)),
           h("p", { class: "result-format muted small" },
@@ -808,7 +1125,6 @@
   }
 
   function runImport(promise) {
-    setImportBusy(true);
     promise.then(showImportResult, showImportError);
   }
 
@@ -818,6 +1134,7 @@
       showImportError(null, t("import.tooBig", { max: MAX_UPLOAD_MIB }));
       return;
     }
+    setImportBusy(true, file.name, file.size);
     runImport(request("POST", "/api/import/upload?name=" + encodeURIComponent(file.name),
       { file: file }));
   }
@@ -830,6 +1147,7 @@
   pathGo.addEventListener("click", function () {
     var value = pathInput.value.trim();
     if (!value || importBusy) { return; }
+    setImportBusy(true, value, null);
     runImport(request("POST", "/api/import", { json: { path: value } }));
   });
   pathInput.addEventListener("keydown", function (event) {
@@ -854,6 +1172,8 @@
   ["dragleave", "drop"].forEach(function (name) {
     dropzone.addEventListener(name, function (event) {
       event.preventDefault();
+      // Moving over a child of the zone also fires dragleave; the zone stays lit then.
+      if (name === "dragleave" && dropzone.contains(event.relatedTarget)) { return; }
       dropzone.classList.remove("over");
     });
   });

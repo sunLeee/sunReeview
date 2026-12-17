@@ -19,7 +19,7 @@
       "decks.done": "Done",
       "decks.studyLabel": "Study {name}",
       "decks.cards": "{n} cards",
-      "decks.doneToday": "Done for today",
+      "decks.doneToday": "All caught up",
       "decks.nextDue": "Next card in {when}",
       "today.greet.morning": "Good morning",
       "today.greet.afternoon": "Good afternoon",
@@ -27,7 +27,7 @@
       "today.greet.night": "Rest well soon",
       "today.remaining": "{n} cards left today",
       "today.one": "{n} card left today",
-      "today.none": "You are done for today",
+      "today.none": "All caught up for today",
       "decks.empty.title": "No decks yet",
       "decks.empty.body": "Import an Anki package, a CSV file or a folder to begin.",
       "decks.empty.formats": "Formats you can import",
@@ -42,11 +42,22 @@
       "study.hint.rate": "Rate",
       "study.hint.back": "Back to decks",
       "study.frame": "Card",
+      "study.progress": "Progress",
       "study.rate": "{name}, next in {when}",
-      "done.title": "Well done!",
-      "done.body": "You have finished this deck for now.",
-      "done.studied": "You studied {n} cards this time.",
-      "done.next": "The next card comes in {when}.",
+      "unit.s": "s",
+      "unit.m": "m",
+      "unit.h": "h",
+      "unit.d": "d",
+      "unit.mo": "mo",
+      "unit.y": "y",
+      "streak.label": "{n}-day streak",
+      "streak.title": "Counted from the days you studied on this device",
+      "done.title": "All caught up",
+      "done.body": "No more cards are due in this deck for now.",
+      "done.stat.cards": "Cards studied",
+      "done.stat.retention": "Retention",
+      "done.stat.time": "Time",
+      "done.next": "Next card in {when}.",
       "done.back": "Back to decks",
       "done.again": "Check for more cards",
       "import.title": "Import",
@@ -84,7 +95,7 @@
       "settings.title": "Settings",
       "settings.language": "Language",
       "settings.theme": "Theme",
-      "settings.languageHint": "The language of the app.",
+      "settings.languageHint": "The language of the app. Automatic follows your browser.",
       "settings.themeHint": "Light, dark or the system setting.",
       "settings.auto": "Automatic",
       "settings.light": "Light",
@@ -113,15 +124,15 @@
       "decks.done": "완료",
       "decks.studyLabel": "{name} 학습 시작",
       "decks.cards": "카드 {n}장",
-      "decks.doneToday": "오늘은 모두 마쳤습니다",
-      "decks.nextDue": "다음 카드는 {when} 뒤",
+      "decks.doneToday": "오늘 몫을 마쳤습니다",
+      "decks.nextDue": "다음 카드는 {when} 뒤에 나옵니다",
       "today.greet.morning": "좋은 아침입니다",
       "today.greet.afternoon": "좋은 오후입니다",
       "today.greet.evening": "좋은 저녁입니다",
       "today.greet.night": "편안한 밤입니다",
       "today.remaining": "오늘 남은 카드 {n}장",
       "today.one": "오늘 남은 카드 {n}장",
-      "today.none": "오늘 할 카드를 모두 마쳤습니다",
+      "today.none": "오늘 몫을 모두 마쳤습니다",
       "decks.empty.title": "아직 덱이 없습니다",
       "decks.empty.body": "Anki 패키지, CSV 파일, 폴더를 가져와서 시작하세요.",
       "decks.empty.formats": "가져올 수 있는 형식",
@@ -136,10 +147,21 @@
       "study.hint.rate": "평가",
       "study.hint.back": "덱 목록",
       "study.frame": "카드",
+      "study.progress": "진행률",
       "study.rate": "{name}, 다음은 {when} 뒤",
-      "done.title": "수고했습니다!",
-      "done.body": "이 덱은 지금 할 공부를 모두 마쳤습니다.",
-      "done.studied": "이번에 카드 {n}장을 공부했습니다.",
+      "unit.s": "초",
+      "unit.m": "분",
+      "unit.h": "시간",
+      "unit.d": "일",
+      "unit.mo": "개월",
+      "unit.y": "년",
+      "streak.label": "연속 {n}일",
+      "streak.title": "이 기기에서 공부한 날을 기준으로 셉니다",
+      "done.title": "오늘 몫을 마쳤습니다",
+      "done.body": "이 덱에는 지금 더 볼 카드가 없습니다.",
+      "done.stat.cards": "공부한 카드",
+      "done.stat.retention": "기억률",
+      "done.stat.time": "걸린 시간",
       "done.next": "다음 카드는 {when} 뒤에 나옵니다.",
       "done.back": "덱 목록으로",
       "done.again": "남은 카드 확인",
@@ -178,7 +200,7 @@
       "settings.title": "설정",
       "settings.language": "언어",
       "settings.theme": "화면 테마",
-      "settings.languageHint": "앱에 쓰는 언어입니다.",
+      "settings.languageHint": "앱에 쓰는 언어입니다. 자동은 브라우저 언어를 따르고, 영어가 아니면 한국어로 시작합니다.",
       "settings.themeHint": "밝게, 어둡게, 또는 시스템 설정을 따릅니다.",
       "settings.auto": "자동",
       "settings.light": "밝게",
@@ -193,13 +215,14 @@
     }
   };
 
-  var current = "en";
+  var current = "ko";
 
   function detect(choice) {
     if (choice === "en" || choice === "ko") { return choice; }
     var languages = navigator.languages && navigator.languages.length
-      ? navigator.languages : [navigator.language || "en"];
-    return String(languages[0]).toLowerCase().indexOf("ko") === 0 ? "ko" : "en";
+      ? navigator.languages : [navigator.language || "ko"];
+    // Only an English browser gets English. Anything else starts in Korean.
+    return /^en($|[-_])/i.test(String(languages[0])) ? "en" : "ko";
   }
 
   function t(key, vars) {
