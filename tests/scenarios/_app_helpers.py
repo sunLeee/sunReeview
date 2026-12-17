@@ -90,4 +90,10 @@ def start_app(data_dir: Path, args: list[str], cwd: Path) -> RunningApp:
         err = proc.stderr.read() if proc.stderr else ""
         proc.kill()
         raise AssertionError(f"no PORT line: {line!r} stderr={err!r}")
+    if "--launch-file" in args:
+        # The server prints PORT first and writes the launch file right after.
+        target = Path(args[args.index("--launch-file") + 1])
+        wait_until = time.monotonic() + 10
+        while not target.exists() and time.monotonic() < wait_until:
+            time.sleep(0.05)
     return RunningApp(proc=proc, port=int(line.split("=", 1)[1]))
