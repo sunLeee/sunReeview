@@ -106,7 +106,7 @@ def test_a_hostile_package_is_refused_and_writes_nothing_outside_the_data_folder
         assert str(tmp_path) not in caught.value.message
     # Nothing was written below the data folder and nothing outside it.
     assert _tree(tmp_path / "data") == after_start
-    outside = {k: v for k, v in _tree(tmp_path).items() if not k.startswith("data/")}
+    outside = {k: v for k, v in _tree(tmp_path).items() if Path(k).parts[0] != "data"}
     assert outside == before_outside
     assert not list(tmp_path.glob("**/escape*.txt")) and not list(tmp_path.glob("**/media-escape*"))
     assert backend.list_decks() == [] and backend.next_card().card is None
