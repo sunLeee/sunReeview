@@ -25,6 +25,17 @@ def test_every_css_variable_in_use_is_defined() -> None:
     assert missing == {}
 
 
+def test_every_page_uses_the_shared_top_bar() -> None:
+    """Each static page marks its header for chrome.js and loads it, so the menus stay equal."""
+    pages = sorted(p for p in STATIC.glob("*.html"))
+    assert len(pages) >= 6
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        assert re.search(r'<header class="topbar" id="topbar" data-chrome="\w+"', text), page.name
+        assert "/static/chrome.js" in text, page.name
+        assert 'class="ops-top"' not in text, page.name
+
+
 def test_only_the_favicon_is_public(anon: TestClient) -> None:
     """The page icon is fetched without a cookie; every other static file still needs one."""
     icon = anon.get("/static/favicon.svg")

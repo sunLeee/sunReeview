@@ -551,7 +551,9 @@
 
   function todayStrip(decks) {
     var left = remainingToday(decks);
-    var line = left === 0 ? t("today.none")
+    // A deck list with no cards at all has nothing to finish, so it must not say "all done".
+    var hasCards = decks.some(function (deck) { return deck.total_cards > 0; });
+    var line = left === 0 ? t(hasCards ? "today.none" : "today.noCards")
       : richText(left === 1 ? "today.one" : "today.remaining", { n: fmtNum(left) }, "n");
     return h("div", { class: "today" }, icon("sun", "today-icon"),
       h("div", null,
@@ -653,7 +655,8 @@
       deckId: deckId, card: null, counts: null, nextLabel: null, revealed: false,
       shownAt: 0, busy: false, answered: 0, deckName: "", chosen: 0,
       shown: 0,            // cards drawn so far, so only later cards slide in
-      progress: 0,         // the bar never moves back
+      progress: 0,         // the bar never moves back, except after an undone answer
+      progressBack: false, // set by undo: the next bar may be shorter than the last one
       prevCounts: null, prevCurrent: null,
       ratings: [0, 0, 0, 0], timeMs: 0,
       frameReady: true,
@@ -732,7 +735,8 @@
     var total = s.answered + left;
     var ratio = total > 0 ? s.answered / total : 0;
     var from = s.progress;
-    s.progress = Math.max(s.progress, ratio);
+    s.progress = s.progressBack ? ratio : Math.max(s.progress, ratio);
+    s.progressBack = false;
     var fill = h("span", { class: "progress-fill" });
     fill.style.setProperty("--p", String(from));
     afterLayout(function () { fill.style.setProperty("--p", String(s.progress)); });
@@ -1064,6 +1068,7 @@
         s.answered = Math.max(0, s.answered - 1);
         s.ratings[entry.rating - 1] = Math.max(0, s.ratings[entry.rating - 1] - 1);
         s.timeMs = Math.max(0, s.timeMs - entry.ms);
+        s.progressBack = true;
       }
       toast(t("toast.undone"));
       applyState(s, result.next);
@@ -1719,17 +1724,31 @@
 
   $("open-settings").addEventListener("click", openSettingsDialog);
   $("settings-shortcuts").addEventListener("click", openShortcuts);
+  // The dialog and the language and theme choices of the top bar (chrome.js) set the same two
+  // values. Each one saves the choice and fires "sunreeview:prefs"; every listener reads it back.
+  var PREFS_EVENT = "sunreeview:prefs";
   $("set-lang").addEventListener("change", function (event) {
-    settings.lang = event.target.value;
-    storageSet("sunreeview.lang", settings.lang);
-    applyLanguage();
-    renderKeyFields();
-    route();
+    storageSet("sunreeview.lang", event.target.value);
+    window.dispatchEvent(new CustomEvent(PREFS_EVENT));
   });
   $("set-theme").addEventListener("change", function (event) {
-    settings.theme = event.target.value;
-    storageSet("sunreeview.theme", settings.theme);
+    storageSet("sunreeview.theme", event.target.value);
+    window.dispatchEvent(new CustomEvent(PREFS_EVENT));
+  });
+  window.addEventListener(PREFS_EVENT, function () {
+    var lang = storageGet("sunreeview.lang") || "auto";
+    var theme = storageGet("sunreeview.theme") || "auto";
+    var langChanged = lang !== settings.lang;
+    settings.lang = lang;
+    settings.theme = theme;
+    checkRadio("set-lang", lang);
+    checkRadio("set-theme", theme);
     applyTheme();
+    if (langChanged) {
+      applyLanguage();
+      renderKeyFields();
+      route();
+    }
   });
   $("settings-x").addEventListener("click", function () { settingsDialog.close(); });
   closeOnBackdrop(settingsDialog, function () { return false; });

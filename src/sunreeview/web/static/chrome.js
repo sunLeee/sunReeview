@@ -1,34 +1,56 @@
-/* Shared top bar of the pages other than the deck list (notes, stats, sync).
+/* Shared top bar of every page: deck list, notes, stats, sync, settings and operator screens.
  *
- * A page has <header class="topbar" id="topbar" data-chrome="notes|stats|sync">. This file
- * builds the same bar as the deck list: logo, links to decks, notes, stats, sync and settings.
- * Elements that the page already holds in the header (language and theme controls) move into
- * the bar after the links. The link text follows document.documentElement.lang, which every
- * page sets when its language changes.
+ * A page has <header class="topbar" id="topbar" data-chrome="decks|notes|stats|sync|options|ops">.
+ * This file builds the bar: logo, links to decks, notes, stats, sync and settings, then the
+ * page's own items, then the language and theme choices. It is the one place that holds these
+ * two choices. Children of the header stay in the bar:
+ *   - data-chrome-item="settings" replaces the settings link (the deck list opens a dialog);
+ *   - data-chrome-slot="brand" goes inside the logo link (the operator tag);
+ *   - any other child goes after the links.
+ * The link text follows document.documentElement.lang. A change of language or theme is saved
+ * in localStorage and announced with the "sunreeview:prefs" event; a page that changes the
+ * choices itself fires the same event so the bar can follow.
  */
 (function () {
   "use strict";
 
   var LABELS = {
-    ko: { decks: "덱", notes: "노트", stats: "통계", sync: "동기화", settings: "설정" },
-    en: { decks: "Decks", notes: "Notes", stats: "Stats", sync: "Sync", settings: "Settings" }
+    ko: {
+      decks: "덱", notes: "노트", stats: "통계", sync: "동기화", settings: "설정",
+      lang: "언어", theme: "테마", auto: "자동", light: "밝게", dark: "어둡게"
+    },
+    en: {
+      decks: "Decks", notes: "Notes", stats: "Stats", sync: "Sync", settings: "Settings",
+      lang: "Language", theme: "Theme", auto: "Auto", light: "Light", dark: "Dark"
+    }
   };
   var LINKS = [
-    ["decks", "/"],
+    ["decks", "/#/"],
     ["notes", "/static/notes.html"],
     ["stats", "/stats"],
     ["sync", "/sync"],
     ["settings", "/#/settings"]
   ];
+  var LANG_KEY = "sunreeview.lang";
+  var THEME_KEY = "sunreeview.theme";
+  var EVENT = "sunreeview:prefs";
 
   var header = document.getElementById("topbar");
   if (!header) { return; }
   var current = header.getAttribute("data-chrome") || "";
 
-  function storedLang() {
-    var saved = null;
-    try { saved = window.localStorage.getItem("sunreeview.lang"); } catch (e) { saved = null; }
-    if (saved === "ko" || saved === "en") { return saved; }
+  function storageGet(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function storageSet(key, value) {
+    try { window.localStorage.setItem(key, value); } catch (e) { /* private mode: ignore */ }
+  }
+  function choice(key, allowed) {
+    var saved = storageGet(key);
+    return allowed.indexOf(saved) >= 0 ? saved : "auto";
+  }
+  function resolveLang(pick) {
+    if (pick === "ko" || pick === "en") { return pick; }
     var first = String((navigator.languages && navigator.languages[0]) || navigator.language || "ko");
     return first.toLowerCase().indexOf("en") === 0 ? "en" : "ko";
   }
@@ -40,29 +62,104 @@
     return node;
   }
 
-  var extras = Array.prototype.slice.call(header.children);
+  var kids = Array.prototype.slice.call(header.children);
+  var own = {};
+  var slots = [];
+  var extras = [];
+  kids.forEach(function (node) {
+    var item = node.getAttribute("data-chrome-item");
+    if (item) { own[item] = node; }
+    else if (node.getAttribute("data-chrome-slot") === "brand") { slots.push(node); }
+    else if (!node.classList.contains("topbar-in")) { extras.push(node); }
+  });
+
   var links = {};
   var nav = el("nav", { "class": "topbar-actions", "aria-label": "sunReeview" });
   LINKS.forEach(function (item) {
-    var link = el("a", { "class": "btn ghost", href: item[1] });
+    if (own[item[0]]) {
+      nav.appendChild(own[item[0]]);
+      return;
+    }
+    var link = el("a", { "class": "btn ghost nav-link", href: item[1] });
     if (item[0] === current) { link.setAttribute("aria-current", "page"); }
     links[item[0]] = link;
     nav.appendChild(link);
   });
   extras.forEach(function (node) { nav.appendChild(node); });
 
-  var brand = el("a", { "class": "brand", href: "/", "aria-label": "sunReeview" }, [
+  function field(id, key, values) {
+    var select = el("select", { id: id, "class": "input compact" });
+    var name = el("span", { "class": "chrome-field-label" });
+    var box = el("label", { "class": "chrome-field", "for": id }, [name, select]);
+    values.forEach(function (value) {
+      var option = el("option", { value: value });
+      select.appendChild(option);
+    });
+    return { box: box, name: name, select: select, key: key, values: values };
+  }
+  var fields = [
+    field("chrome-lang", "lang", ["auto", "ko", "en"]),
+    field("chrome-theme", "theme", ["auto", "light", "dark"])
+  ];
+  fields.forEach(function (item) { nav.appendChild(item.box); });
+
+  var brand = el("a", { "class": "brand", href: "/#/", "aria-label": "sunReeview" }, [
     el("img", { "class": "brand-mark", src: "/static/favicon.svg", alt: "", width: "26", height: "26" }),
     el("span", { "class": "brand-name" })
   ]);
   brand.lastChild.textContent = "sunReeview";
+  slots.forEach(function (node) { brand.appendChild(node); });
   header.replaceChildren(el("div", { "class": "topbar-in" }, [brand, nav]));
 
-  function paint() {
-    var lang = document.documentElement.lang === "en" ? "en" : document.documentElement.lang === "ko" ? "ko" : storedLang();
-    Object.keys(links).forEach(function (key) { links[key].textContent = LABELS[lang][key]; });
+  function pageLang() {
+    var lang = document.documentElement.lang;
+    return lang === "en" || lang === "ko" ? lang : resolveLang(storedChoice("lang"));
   }
+  function storedChoice(key) {
+    return key === "lang" ? choice(LANG_KEY, ["ko", "en"]) : choice(THEME_KEY, ["light", "dark"]);
+  }
+
+  function paint() {
+    var text = LABELS[pageLang()];
+    Object.keys(links).forEach(function (key) { links[key].textContent = text[key]; });
+    fields.forEach(function (item) {
+      item.name.textContent = text[item.key];
+      item.select.setAttribute("aria-label", text[item.key]);
+      Array.prototype.forEach.call(item.select.options, function (option) {
+        var value = option.value;
+        option.textContent = value === "ko" ? "한국어" : value === "en" ? "English" : text[value];
+      });
+    });
+  }
+
+  function showChoices() {
+    fields.forEach(function (item) { item.select.value = storedChoice(item.key); });
+  }
+
+  function applyTheme() {
+    var pick = storedChoice("theme");
+    if (pick === "auto") { document.documentElement.removeAttribute("data-theme"); }
+    else { document.documentElement.setAttribute("data-theme", pick); }
+  }
+
+  fields.forEach(function (item) {
+    item.select.addEventListener("change", function () {
+      if (item.key === "lang") {
+        storageSet(LANG_KEY, item.select.value);
+        document.documentElement.lang = resolveLang(item.select.value);
+      } else {
+        storageSet(THEME_KEY, item.select.value);
+        applyTheme();
+      }
+      paint();
+      window.dispatchEvent(new CustomEvent(EVENT));
+    });
+  });
+  // A page that changes the choices itself (the settings dialog) fires the event after saving.
+  window.addEventListener(EVENT, function () { showChoices(); paint(); });
+
   paint();
+  showChoices();
   new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 
   function onScroll() { header.classList.toggle("scrolled", window.scrollY > 4); }

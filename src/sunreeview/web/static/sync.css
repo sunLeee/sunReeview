@@ -2,9 +2,6 @@
 
 .sync-page main { max-width: 880px; }
 .sync-page h1 { margin: 8px 0 6px; }
-.sync-page .topbar-in { flex-wrap: wrap; gap: 8px; }
-.sync-page .topbar-actions { flex-wrap: wrap; gap: 6px; }
-.sync-page .input.compact { width: auto; min-width: 0; min-height: 40px; padding: 6px 10px; }
 .sync-page a.btn { text-decoration: none; }
 
 .panel {
