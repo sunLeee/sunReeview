@@ -19,3 +19,31 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
+# Dev/test-only oracle (AGPL wheel). App code must never import anki.
+oracle = [
+    "anki==26.11",
+    "zstandard; python_version < '3.14'",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not oracle'"
+markers = [
+    "oracle: tests that compare against the real anki package (run with --group oracle, -m oracle)",
+]
+
+[tool.ruff]
+line-length = 100
+# Tool scripts under .claude/ and read-only shucle clones are not project code.
+extend-exclude = [".claude", "src/shucle-*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "TID251"]
+
+# App code (src/) must never import the AGPL oracle packages; tests/ may.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"anki".msg = "anki is a dev/test-only oracle (AGPL wheel); do not import it from src/."
+"aqt".msg = "aqt is a dev/test-only package; do not import it from src/."
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["TID251"]
