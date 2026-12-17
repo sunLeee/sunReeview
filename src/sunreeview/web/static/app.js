@@ -44,6 +44,78 @@
     return numberFormats[lang].format(value);
   }
 
+  /* ---------- icons ---------- */
+
+  // Line icons on a 24 grid, stroke 1.75. Each icon is a list of path strings.
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var ICONS = {
+    "arrow-left": ["M19 12H5", "M12 19l-7-7 7-7"],
+    check: ["M20 6L9 17l-5-5"],
+    upload: ["M12 16V4", "M7 9l5-5 5 5", "M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"],
+    cog: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+      "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"],
+    x: ["M18 6L6 18", "M6 6l12 12"],
+    alert: ["M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
+      "M12 9v4", "M12 17h.01"],
+    info: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 16v-4", "M12 8h.01"],
+    play: ["M7 4.5l12 7.5-12 7.5z"],
+    sun: ["M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M12 2v2", "M12 20v2", "M4.9 4.9l1.4 1.4",
+      "M17.7 17.7l1.4 1.4", "M2 12h2", "M20 12h2", "M4.9 19.1l1.4-1.4", "M17.7 6.3l1.4-1.4"]
+  };
+
+  function svgEl(tag, attrs) {
+    var el = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs).forEach(function (key) { el.setAttribute(key, attrs[key]); });
+    return el;
+  }
+
+  function icon(name, extraClass) {
+    var svg = svgEl("svg", {
+      viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.75",
+      "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
+      focusable: "false", "class": "icon" + (name === "play" ? " icon-solid" : "") +
+        (extraClass ? " " + extraClass : "")
+    });
+    (ICONS[name] || []).forEach(function (d) { svg.append(svgEl("path", { d: d })); });
+    return svg;
+  }
+
+  // Every [data-icon] placeholder in the static page gets its icon once.
+  function mountIcons() {
+    document.querySelectorAll("[data-icon]").forEach(function (slot) {
+      slot.append(icon(slot.getAttribute("data-icon")));
+      slot.removeAttribute("data-icon");
+    });
+  }
+
+  // The large sun of the empty state. Its colours come from the style sheet.
+  function sunArt() {
+    var svg = svgEl("svg", { viewBox: "0 0 96 96", "aria-hidden": "true", focusable: "false",
+      "class": "sun-art" });
+    svg.append(svgEl("circle", { cx: "48", cy: "48", r: "46", "class": "sun-halo" }));
+    for (var i = 0; i < 12; i++) {
+      var angle = i * Math.PI / 6;
+      var cos = Math.cos(angle);
+      var sin = Math.sin(angle);
+      svg.append(svgEl("line", {
+        x1: (48 + 27 * cos).toFixed(2), y1: (48 + 27 * sin).toFixed(2),
+        x2: (48 + 35 * cos).toFixed(2), y2: (48 + 35 * sin).toFixed(2), "class": "sun-ray"
+      }));
+    }
+    svg.append(svgEl("circle", { cx: "48", cy: "48", r: "17", "class": "sun-disc" }));
+    return svg;
+  }
+
+  // Text with one {name} value in <strong>. The value goes in with textContent.
+  function richText(key, vars, strongName) {
+    var marker = "\u0001";
+    var copy = Object.assign({}, vars);
+    copy[strongName] = marker;
+    var parts = t(key, copy).split(marker);
+    if (parts.length < 2) { return parts[0]; }
+    return [parts[0], h("strong", null, String(vars[strongName])), parts.slice(1).join(marker)];
+  }
+
   function storageGet(key) {
     try { return window.localStorage.getItem(key); } catch (e) { return null; }
   }
@@ -82,12 +154,12 @@
     });
   }
 
-  function errorText(error) {
+  function errorText(error, fallbackKey) {
     if (error instanceof ApiError) {
       if (error.code === "network") { return t("err.network"); }
       if (window.srI18n.has("err." + error.code)) { return t("err." + error.code); }
     }
-    return t("err.generic");
+    return t(fallbackKey || "err.generic");
   }
 
   /* ---------- theme and settings ---------- */
@@ -137,6 +209,9 @@
     document.querySelectorAll("[data-i18n]").forEach(function (el) {
       el.textContent = t(el.getAttribute("data-i18n"));
     });
+    document.querySelectorAll("[data-i18n-label]").forEach(function (el) {
+      el.setAttribute("aria-label", t(el.getAttribute("data-i18n-label")));
+    });
   }
 
   function applyLanguage() {
@@ -167,12 +242,19 @@
   /* ---------- router ---------- */
 
   var main = $("main");
+  var topbar = $("topbar");
   var study = null;   // state of the open study view, or null
+  var lastDecks = []; // the last deck list from the server
+
+  function isStudyHash(hash) {
+    return hash === "#/study" || hash.indexOf("#/study/") === 0;
+  }
 
   function route() {
     var hash = window.location.hash;
     leaveStudy();
-    if (hash === "#/study" || hash.indexOf("#/study/") === 0) {
+    document.body.setAttribute("data-view", isStudyHash(hash) ? "study" : "decks");
+    if (isStudyHash(hash)) {
       var id = hash.length > 8 ? decodeURIComponent(hash.slice(8)) : null;
       showStudy(id);
     } else {
@@ -185,26 +267,47 @@
     study = null;
   }
 
+  function goDecks() { window.location.hash = "#/"; }
+
   function renderLoading() {
     main.replaceChildren(h("p", { class: "loading", role: "status" }, t("common.loading")));
   }
 
   function renderError(error, retry) {
+    var again = h("button", {
+      type: "button", class: "btn primary",
+      onclick: function () {
+        again.disabled = true;
+        again.setAttribute("aria-busy", "true");
+        retry();
+      }
+    }, t("common.retry"));
+    var row = h("div", { class: "row" }, again,
+      isStudyHash(window.location.hash)
+        ? h("button", { type: "button", class: "btn ghost", onclick: goDecks }, t("done.back"))
+        : null);
     main.replaceChildren(
-      h("div", { class: "empty" },
-        h("h2", null, t("err.generic")),
-        h("p", null, errorText(error)),
-        h("button", { type: "button", class: "btn primary", onclick: retry }, t("common.retry")))
-    );
+      h("div", { class: "empty error", role: "alert" },
+        icon("alert", "icon-lg"),
+        h("h2", null, t("err.title")),
+        h("p", null, errorText(error, "err.screen.generic")),
+        row));
   }
 
   /* ---------- deck list ---------- */
 
+  function fetchDecks() {
+    return request("GET", "/api/decks").then(function (body) {
+      lastDecks = body.decks || [];
+      return lastDecks;
+    });
+  }
+
   function showDecks() {
     renderLoading();
-    request("GET", "/api/decks").then(function (body) {
-      if (window.location.hash.indexOf("#/study") === 0) { return; }
-      renderDecks(body.decks || []);
+    fetchDecks().then(function (decks) {
+      if (isStudyHash(window.location.hash)) { return; }
+      renderDecks(decks);
     }, function (error) {
       renderError(error, showDecks);
     });
@@ -217,53 +320,102 @@
     }, fmtNum(value));
   }
 
-  function renderDecks(decks) {
-    var head = h("div", { class: "view-head" },
-      h("h1", null, t("decks.title")),
-      h("button", { type: "button", class: "btn primary", onclick: openImport }, t("nav.import")));
-    if (decks.length === 0) {
-      main.replaceChildren(head, h("div", { class: "empty" },
+  function greetingKey() {
+    var hour = new Date().getHours();
+    if (hour >= 5 && hour < 12) { return "today.greet.morning"; }
+    if (hour >= 12 && hour < 18) { return "today.greet.afternoon"; }
+    if (hour >= 18 && hour < 22) { return "today.greet.evening"; }
+    return "today.greet.night";
+  }
+
+  // Cards left today. A deck inside another listed deck is not counted twice.
+  function remainingToday(decks) {
+    var names = {};
+    decks.forEach(function (deck) { names[deck.name] = true; });
+    var total = 0;
+    decks.forEach(function (deck) {
+      var path = deck.path && deck.path.length ? deck.path : [deck.name];
+      var parent = path.slice(0, -1).join("::");
+      if (parent && names[parent]) { return; }
+      total += deck.counts.new + deck.counts.learn + deck.counts.review;
+    });
+    return total;
+  }
+
+  function todayStrip(decks) {
+    var left = remainingToday(decks);
+    var line = left === 0 ? t("today.none")
+      : richText(left === 1 ? "today.one" : "today.remaining", { n: fmtNum(left) }, "n");
+    return h("div", { class: "today" }, icon("sun", "today-icon"),
+      h("div", null,
+        h("div", { class: "today-greet" }, t(greetingKey())),
+        h("div", { class: "today-main" }, line)));
+  }
+
+  function renderWelcome() {
+    main.replaceChildren(
+      h("div", { class: "view-head" }, h("h1", null, t("decks.title"))),
+      h("div", { class: "empty welcome" },
+        sunArt(),
         h("h2", null, t("decks.empty.title")),
         h("p", null, t("decks.empty.body")),
-        h("button", { type: "button", class: "btn primary", onclick: openImport },
-          t("decks.empty.action"))));
+        h("ul", { class: "chips", "aria-label": t("decks.empty.formats") },
+          [".apkg", ".csv", ".tsv", ".json"].map(function (name) {
+            return h("li", { class: "chip" }, name);
+          })),
+        h("button", { type: "button", class: "btn primary big", onclick: openImport },
+          icon("upload"), t("decks.empty.action"))));
+  }
+
+  function deckRow(deck) {
+    var counts = deck.counts;
+    var finished = counts.new + counts.learn + counts.review === 0;
+    var depth = Math.max(0, (deck.path || []).length - 1);
+    var label = (deck.path && deck.path.length ? deck.path[deck.path.length - 1] : deck.name);
+    var nameCell = h("div", { class: "deck-name" }, label,
+      h("div", { class: "deck-sub" },
+        finished
+          ? (deck.next_due_label ? t("decks.nextDue", { when: deck.next_due_label })
+                                 : t("decks.doneToday"))
+          : t("decks.cards", { n: fmtNum(deck.total_cards) })));
+    nameCell.style.setProperty("--depth", String(depth));
+    var numbers = finished
+      ? [h("span", { class: "done-chip" }, icon("check"), t("decks.done"))]
+      : [countCell("new", counts.new), countCell("learn", counts.learn),
+         countCell("review", counts.review)];
+    return h("li", { class: "deck-row " + (finished ? "is-done" : "has-due") },
+      nameCell, numbers,
+      h("div", { class: "deck-action" },
+        h("button", {
+          type: "button", class: "btn" + (finished ? "" : " primary"),
+          "aria-label": t("decks.studyLabel", { name: deck.name }),
+          onclick: function () {
+            window.location.hash = "#/study/" + encodeURIComponent(deck.deck_id);
+          }
+        }, h("span", { class: "collapse-sm" }, t(finished ? "decks.studyMore" : "decks.study")),
+        icon("play"))));
+  }
+
+  function renderDecks(decks) {
+    if (decks.length === 0) {
+      renderWelcome();
       return;
     }
-    var list = h("ul", { class: "deck-list" });
-    decks.forEach(function (deck) {
-      var counts = deck.counts;
-      var finished = counts.new + counts.learn + counts.review === 0;
-      var depth = Math.max(0, (deck.path || []).length - 1);
-      var label = (deck.path && deck.path.length ? deck.path[deck.path.length - 1] : deck.name);
-      var nameCell = h("div", { class: "deck-name" }, label,
-        h("div", { class: "deck-sub" },
-          finished
-            ? (deck.next_due_label ? t("decks.nextDue", { when: deck.next_due_label })
-                                   : t("decks.doneToday"))
-            : t("decks.cards", { n: fmtNum(deck.total_cards) })));
-      nameCell.style.setProperty("--depth", String(depth));
-      list.append(h("li", { class: "deck-row" },
-        nameCell,
-        countCell("new", counts.new),
-        countCell("learn", counts.learn),
-        countCell("review", counts.review),
-        h("div", { class: "deck-action" },
-          h("button", {
-            type: "button", class: "btn " + (finished ? "" : "primary"),
-            "aria-label": t("decks.studyLabel", { name: deck.name }),
-            onclick: function () {
-              window.location.hash = "#/study/" + encodeURIComponent(deck.deck_id);
-            }
-          }, t("decks.study")))));
-    });
-    main.replaceChildren(head, h("div", { class: "deck-table" },
-      h("div", { class: "deck-head", "aria-hidden": "true" },
-        h("span", null, t("decks.title")),
-        h("span", { class: "num" }, t("decks.new")),
-        h("span", { class: "num" }, t("decks.learn")),
-        h("span", { class: "num" }, t("decks.review")),
-        h("span", { class: "deck-action-head" })),
-      list));
+    var list = h("ul", { class: "deck-list" }, decks.map(deckRow));
+    main.replaceChildren(
+      h("div", { class: "view-head" },
+        h("h1", null, t("decks.title")),
+        h("button", { type: "button", class: "btn", onclick: openImport },
+          icon("upload"), t("nav.import"))),
+      todayStrip(decks),
+      h("div", { class: "deck-table" },
+        h("div", { class: "deck-head", "aria-hidden": "true" },
+          h("span", null, h("span", { class: "visually-hidden" }, t("decks.title"))),
+          h("span", { class: "num" }, t("decks.new")),
+          h("span", { class: "num" }, t("decks.learn")),
+          h("span", { class: "num" }, t("decks.review")),
+          h("span", { class: "deck-action-head" })),
+        list));
   }
 
   /* ---------- study view ---------- */
@@ -288,7 +440,7 @@
     }, function (error) {
       if (study !== s) { return; }
       if (error instanceof ApiError && error.code === "not_found") {
-        window.location.hash = "#/";
+        goDecks();
         return;
       }
       renderError(error, function () { showStudy(s.deckId); });
@@ -312,27 +464,32 @@
     return "learn";
   }
 
+  // Number on top, name below. The marker shape (circle, diamond, square) is drawn by the
+  // style sheet, so the three kinds differ without colour.
   function countsBar(s) {
-    var current = s.card ? queueKind(s.card) : "";
+    var current = queueKind(s.card);
     return h("div", { class: "study-counts", role: "group", "aria-label": t("decks.title") },
       ["new", "learn", "review"].map(function (kind) {
-        return h("span", {
-          class: "count-" + kind + (kind === current ? " current" : ""),
-          title: t("study.queue." + kind),
-          "aria-label": t("study.queue." + kind) + ": " + fmtNum(s.counts[kind])
-        }, fmtNum(s.counts[kind]));
+        return h("span", { class: "cnt cnt-" + kind + (kind === current ? " current" : "") },
+          h("b", null, fmtNum(s.counts[kind])),
+          h("small", null, t("decks." + kind)));
       }));
   }
 
   function backButton() {
-    return h("button", {
-      type: "button", class: "btn ghost",
-      onclick: function () { window.location.hash = "#/"; }
-    }, "← " + t("study.back"));
+    return h("button", { type: "button", class: "btn ghost", onclick: goDecks },
+      icon("arrow-left"), h("span", { class: "collapse-sm" }, t("study.back")));
   }
 
   function frameUrl(url) {
     return url + (isDark() ? "?dark=1" : "");
+  }
+
+  function keyHint() {
+    return h("p", { class: "key-hint" },
+      h("span", null, h("kbd", null, "Space"), t("study.hint.space")),
+      h("span", null, h("kbd", null, "1-4"), t("study.hint.rate")),
+      h("span", null, h("kbd", null, "Esc"), t("study.hint.back")));
   }
 
   function renderStudy(s) {
@@ -345,10 +502,11 @@
     s.actions = h("div", { class: "actions" });
     main.replaceChildren(
       h("div", { class: "study-head" }, backButton(),
-        h("div", { class: "study-title" }, s.card.deck_name), countsBar(s)),
+        h("div", { class: "study-title", title: s.card.deck_name }, s.card.deck_name),
+        countsBar(s)),
       h("div", { class: "card-wrap" }, frame),
       s.actions,
-      h("p", { class: "key-hint" }, t("study.hint")));
+      keyHint());
     s.shownAt = performance.now();
     renderActions(s);
   }
@@ -362,23 +520,23 @@
     }
     var grid = h("div", { class: "rating-grid", role: "group", "aria-label": t("study.show") });
     for (var rating = 1; rating <= 4; rating++) {
-      grid.append(rateColumn(s, rating));
+      grid.append(rateButton(s, rating));
     }
     s.actions.replaceChildren(grid);
   }
 
-  function rateColumn(s, rating) {
+  function rateButton(s, rating) {
     var name = t(RATING_KEYS[rating - 1]);
     var when = s.card.intervals[String(rating)] || "";
-    return h("div", { class: "rate rate-" + rating },
-      h("button", {
-        type: "button", class: "rate-btn" + (s.busy && s.chosen === rating ? " selected" : ""),
-        "data-rating": rating,
-        "aria-label": t("study.rate", { name: name, when: when }),
-        disabled: s.busy,
-        onclick: function () { rate(rating); }
-      }, name, h("kbd", null, String(rating))),
-      h("span", { class: "interval", "aria-hidden": "true" }, when));
+    return h("button", {
+      type: "button",
+      class: "rate-btn rate-" + rating + (s.busy && s.chosen === rating ? " selected" : ""),
+      "data-rating": rating,
+      "aria-label": t("study.rate", { name: name, when: when }),
+      disabled: s.busy,
+      onclick: function () { rate(rating); }
+    }, h("span", { class: "rate-top" }, name, h("kbd", null, String(rating))),
+    h("span", { class: "rate-int", "aria-hidden": "true" }, when));
   }
 
   function reveal() {
@@ -420,22 +578,30 @@
   }
 
   function renderDone(s) {
-    var lines = [h("p", { class: "muted" }, t("done.body"))];
-    if (s.answered > 0) { lines.push(h("p", null, t("done.studied", { n: fmtNum(s.answered) }))); }
-    if (s.nextLabel) { lines.push(h("p", null, t("done.next", { when: s.nextLabel }))); }
+    var name = s.deckName;
+    if (!name) {
+      var known = lastDecks.filter(function (deck) { return deck.deck_id === s.deckId; })[0];
+      name = known ? known.name : "";
+    }
+    var lines = [h("p", { class: "done-body" }, t("done.body"))];
+    if (s.answered > 0) {
+      lines.push(h("p", { class: "done-body" }, t("done.studied", { n: fmtNum(s.answered) })));
+    }
+    if (s.nextLabel) {
+      lines.push(h("p", { class: "done-next" }, richText("done.next", { when: s.nextLabel }, "when")));
+    }
     var toDecks = h("button", {
-      type: "button", class: "btn primary", id: "done-back",
-      onclick: function () { window.location.hash = "#/"; }
+      type: "button", class: "btn primary", id: "done-back", onclick: goDecks
     }, t("done.back"));
     var again = h("button", {
-      type: "button", class: "btn",
+      type: "button", class: "btn ghost",
       onclick: function () { showStudy(s.deckId); }
     }, t("done.again"));
     main.replaceChildren(
-      h("div", { class: "study-head" }, backButton(), h("div", { class: "study-title" },
-        s.deckName), countsBar(s)),
+      h("div", { class: "study-head simple" }, backButton(),
+        h("div", { class: "study-title", title: name }, name)),
       h("div", { class: "done" },
-        h("div", { class: "done-mark", "aria-hidden": "true" }, "✓"),
+        h("div", { class: "done-mark", "aria-hidden": "true" }, icon("check")),
         h("h2", null, t("done.title")),
         lines,
         h("div", { class: "row" }, toDecks, again)));
@@ -479,10 +645,44 @@
     }
   });
 
+  /* ---------- dialogs ---------- */
+
+  function openDialog(dialog, titleId) {
+    if (!dialog.open) { dialog.showModal(); }
+    // The title takes the first focus, so no control starts with a heavy ring.
+    $(titleId).focus({ preventScroll: true });
+  }
+
+  // A click on the backdrop closes the dialog. The press must also start on the backdrop, so
+  // that dragging a text selection out of the box does not close it.
+  function closeOnBackdrop(dialog, isBlocked) {
+    var pressedOutside = false;
+    function outside(event) {
+      var box = dialog.getBoundingClientRect();
+      return event.target === dialog && (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom);
+    }
+    dialog.addEventListener("pointerdown", function (event) { pressedOutside = outside(event); });
+    dialog.addEventListener("click", function (event) {
+      var close = pressedOutside && outside(event) && !isBlocked();
+      pressedOutside = false;
+      if (close) { dialog.close(); }
+    });
+  }
+
   /* ---------- import dialog ---------- */
 
   var importDialog = $("import-dialog");
   var importBusy = false;
+  var pathInput = $("import-path");
+  var pathGo = $("import-path-go");
+  var pathError = $("import-path-error");
+
+  function syncPathField() {
+    pathGo.disabled = pathInput.value.trim() === "";
+    pathError.hidden = true;
+    pathInput.removeAttribute("aria-invalid");
+  }
 
   function resetImport() {
     $("import-start").hidden = false;
@@ -492,11 +692,13 @@
     $("import-file").value = "";
     importBusy = false;
     $("import-close").disabled = false;
+    $("import-x").disabled = false;
+    syncPathField();
   }
 
   function openImport() {
     resetImport();
-    if (!importDialog.open) { importDialog.showModal(); }
+    openDialog(importDialog, "import-title");
   }
 
   function setImportBusy(busy) {
@@ -506,16 +708,20 @@
     $("import-error").hidden = true;
     $("import-result").hidden = true;
     $("import-close").disabled = busy;
+    $("import-x").disabled = busy;
   }
 
-  function showImportError(error) {
+  function showImportError(error, message) {
     importBusy = false;
     $("import-working").hidden = true;
     $("import-start").hidden = false;
     $("import-close").disabled = false;
+    $("import-x").disabled = false;
     var box = $("import-error");
     var parts = [h("p", null, t("import.failed"))];
-    if (error instanceof ApiError && error.code === "import_failed") {
+    if (message) {
+      parts.push(h("p", null, message));
+    } else if (error instanceof ApiError && error.code === "import_failed") {
       if (error.serverMessage) { parts.push(h("p", null, error.serverMessage)); }
       if (error.detail && error.detail.code) {
         parts.push(h("p", { class: "small" }, t("import.code", { code: error.detail.code })));
@@ -523,7 +729,7 @@
     } else {
       parts.push(h("p", null, errorText(error)));
     }
-    box.replaceChildren.apply(box, parts);
+    box.replaceChildren(icon("alert"), h("div", null, parts));
     box.hidden = false;
   }
 
@@ -532,30 +738,40 @@
     return window.srI18n.has(key) ? t(key) : code;
   }
 
+  function importSentence(added) {
+    if (added === 0) { return t("import.sum.none"); }
+    if (added === 1) { return t("import.sum.added1"); }
+    return t("import.sum.added", { n: fmtNum(added) });
+  }
+
   function showImportResult(result) {
     importBusy = false;
     $("import-working").hidden = true;
     $("import-close").disabled = false;
+    $("import-x").disabled = false;
     $("import-start").hidden = true;
     var box = $("import-result");
-    var rows = [
-      ["import.format", formatLabel(result.source_format)],
-      ["import.decks", (result.decks || []).join(", ") || "-"],
-      ["import.added", result.notes_added],
-      ["import.skipped", result.notes_skipped],
-      ["import.updated", result.notes_updated],
-      ["import.media", result.media_added]
+    var decks = result.decks || [];
+    var tiles = [
+      ["import.added", result.notes_added], ["import.skipped", result.notes_skipped],
+      ["import.updated", result.notes_updated], ["import.media", result.media_added]
     ];
-    var summary = h("dl", { class: "summary" });
-    rows.forEach(function (row) {
-      var value = typeof row[1] === "number" ? fmtNum(row[1]) : String(row[1]);
-      summary.append(h("dt", null, t(row[0])), h("dd", null, value));
-    });
     var parts = [
-      h("div", { class: "result-title" },
-        h("span", { class: "done-mark", "aria-hidden": "true" }, "✓"), t("import.done")),
-      summary
+      h("div", { class: "result-head" },
+        h("span", { class: "done-mark", "aria-hidden": "true" }, icon("check")),
+        h("div", null,
+          h("p", { class: "result-sentence" }, importSentence(result.notes_added)),
+          h("p", { class: "result-format muted small" },
+            t("import.format") + ": " + formatLabel(result.source_format)))),
+      h("ul", { class: "stats" }, tiles.map(function (tile) {
+        return h("li", { class: "stat" + (tile[1] === 0 ? " zero" : "") },
+          h("b", null, fmtNum(tile[1])), h("span", null, t(tile[0])));
+      }))
     ];
+    if (decks.length > 0) {
+      parts.push(h("ul", { class: "chips", "aria-label": t("import.decks") },
+        decks.map(function (name) { return h("li", { class: "chip" }, name); })));
+    }
     var warnings = result.warnings || [];
     if (warnings.length > 0) {
       var list = h("ul", { class: "warn-list" });
@@ -563,18 +779,32 @@
         list.append(h("li", null, h("code", null, w.code), " ", w.message,
           w.source_ref ? " (" + w.source_ref + ")" : ""));
       });
-      parts.push(h("div", { class: "notice warn" },
-        h("p", null, h("strong", null, t("import.warnings", { n: fmtNum(warnings.length) }))), list));
+      parts.push(h("details", { class: "notice warn warn-details" },
+        h("summary", null, t("import.warnings", { n: fmtNum(warnings.length) })), list));
     }
-    parts.push(h("div", { class: "row" },
-      h("button", { type: "button", class: "btn", onclick: resetImport }, t("import.another"))));
+    var buttons = h("div", { class: "row" },
+      h("button", { type: "button", class: "btn", onclick: resetImport }, t("import.another")));
+    parts.push(buttons);
     box.replaceChildren.apply(box, parts);
     box.hidden = false;
-    refreshDecksIfShown();
+    refreshDecks(decks.length === 1 ? decks[0] : null, buttons);
   }
 
-  function refreshDecksIfShown() {
-    if (!study) { showDecks(); }
+  // Reload the deck list behind the dialog. With one imported deck, add a study button.
+  function refreshDecks(importedName, buttons) {
+    fetchDecks().then(function (list) {
+      if (!study) { renderDecks(list); }
+      if (importedName === null || !buttons.isConnected) { return; }
+      var deck = list.filter(function (item) { return item.name === importedName; })[0];
+      if (!deck) { return; }
+      buttons.prepend(h("button", {
+        type: "button", class: "btn primary",
+        onclick: function () {
+          importDialog.close();
+          window.location.hash = "#/study/" + encodeURIComponent(deck.deck_id);
+        }
+      }, icon("play"), t("import.study")));
+    }, function () { /* the list is reloaded the next time it is opened */ });
   }
 
   function runImport(promise) {
@@ -585,9 +815,7 @@
   function importFile(file) {
     if (!file || importBusy) { return; }
     if (file.size > MAX_UPLOAD_MIB * 1024 * 1024) {
-      showImportError(new ApiError(0, { error: "too_big" }));
-      var box = $("import-error");
-      box.replaceChildren(h("p", null, t("import.tooBig", { max: MAX_UPLOAD_MIB })));
+      showImportError(null, t("import.tooBig", { max: MAX_UPLOAD_MIB }));
       return;
     }
     runImport(request("POST", "/api/import/upload?name=" + encodeURIComponent(file.name),
@@ -598,13 +826,22 @@
     importFile(event.target.files && event.target.files[0]);
   });
 
-  $("import-path-go").addEventListener("click", function () {
-    var value = $("import-path").value.trim();
+  pathInput.addEventListener("input", syncPathField);
+  pathGo.addEventListener("click", function () {
+    var value = pathInput.value.trim();
     if (!value || importBusy) { return; }
     runImport(request("POST", "/api/import", { json: { path: value } }));
   });
-  $("import-path").addEventListener("keydown", function (event) {
-    if (event.key === "Enter") { event.preventDefault(); $("import-path-go").click(); }
+  pathInput.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter") { return; }
+    event.preventDefault();
+    if (pathInput.value.trim() === "") {
+      pathError.textContent = t("import.pathEmpty");
+      pathError.hidden = false;
+      pathInput.setAttribute("aria-invalid", "true");
+    } else {
+      pathGo.click();
+    }
   });
 
   var dropzone = $("dropzone");
@@ -625,19 +862,38 @@
     importFile(files && files[0]);
   });
 
+  // A file dropped anywhere else must not make the browser open it and leave the app.
+  ["dragover", "drop"].forEach(function (name) {
+    document.addEventListener(name, function (event) {
+      event.preventDefault();
+      if (name === "dragover" && event.dataTransfer && event.target.closest &&
+          !event.target.closest("#dropzone")) {
+        event.dataTransfer.dropEffect = "none";
+      }
+    });
+  });
+
   $("import-close").addEventListener("click", function () { importDialog.close(); });
+  $("import-x").addEventListener("click", function () { importDialog.close(); });
   importDialog.addEventListener("cancel", function (event) {
     if (importBusy) { event.preventDefault(); }
   });
+  closeOnBackdrop(importDialog, function () { return importBusy; });
   $("open-import").addEventListener("click", openImport);
 
   /* ---------- settings dialog ---------- */
 
   var settingsDialog = $("settings-dialog");
+
+  function checkRadio(groupId, value) {
+    var inputs = document.querySelectorAll("#" + groupId + " input");
+    inputs.forEach(function (input) { input.checked = input.value === value; });
+  }
+
   $("open-settings").addEventListener("click", function () {
-    $("set-lang").value = settings.lang;
-    $("set-theme").value = settings.theme;
-    settingsDialog.showModal();
+    checkRadio("set-lang", settings.lang);
+    checkRadio("set-theme", settings.theme);
+    openDialog(settingsDialog, "settings-title");
   });
   $("set-lang").addEventListener("change", function (event) {
     settings.lang = event.target.value;
@@ -650,11 +906,20 @@
     storageSet("sunreeview.theme", settings.theme);
     applyTheme();
   });
+  $("settings-x").addEventListener("click", function () { settingsDialog.close(); });
+  closeOnBackdrop(settingsDialog, function () { return false; });
 
   /* ---------- start ---------- */
 
+  function syncTopbar() {
+    topbar.classList.toggle("scrolled", window.scrollY > 4);
+  }
+  window.addEventListener("scroll", syncTopbar, { passive: true });
+
+  mountIcons();
   applyLanguage();
   applyTheme();
+  syncTopbar();
   window.addEventListener("hashchange", route);
   route();
 })();

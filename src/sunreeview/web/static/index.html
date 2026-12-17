@@ -13,15 +13,21 @@
 <body>
   <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
 
-  <header class="topbar">
-    <a class="brand" href="#/" aria-label="sunReeview">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">sunReeview</span>
-    </a>
-    <nav class="topbar-actions">
-      <button type="button" class="btn ghost" id="open-import" data-i18n="nav.import">Import</button>
-      <button type="button" class="btn ghost" id="open-settings" data-i18n="nav.settings">Settings</button>
-    </nav>
+  <header class="topbar" id="topbar">
+    <div class="topbar-in">
+      <a class="brand" href="#/" aria-label="sunReeview">
+        <img class="brand-mark" src="/static/favicon.svg" alt="" width="26" height="26">
+        <span class="brand-name">sunReeview</span>
+      </a>
+      <nav class="topbar-actions">
+        <button type="button" class="btn ghost" id="open-import">
+          <span data-icon="upload"></span><span class="collapse-sm" data-i18n="nav.import">Import</span>
+        </button>
+        <button type="button" class="btn ghost" id="open-settings">
+          <span data-icon="cog"></span><span class="collapse-sm" data-i18n="nav.settings">Settings</span>
+        </button>
+      </nav>
+    </div>
   </header>
 
   <main id="main" tabindex="-1"></main>
@@ -30,15 +36,24 @@
 
   <dialog id="import-dialog" aria-labelledby="import-title">
     <form method="dialog" class="dialog-body" id="import-form">
-      <h2 id="import-title" data-i18n="import.title">Import</h2>
+      <div class="dialog-head">
+        <h2 id="import-title" tabindex="-1" data-i18n="import.title">Import</h2>
+        <button type="button" class="btn ghost icon-only" id="import-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
 
       <div id="import-start">
         <p class="muted" data-i18n="import.intro">Choose a file. The format is detected automatically.</p>
         <div class="dropzone" id="dropzone">
           <input type="file" id="import-file" class="visually-hidden"
                  accept=".apkg,.csv,.tsv,.txt,.json,.zip">
+          <span class="dz-icon" data-icon="upload" data-size="48"></span>
           <label for="import-file" class="btn primary" data-i18n="import.choose">Choose file</label>
-          <span class="muted" data-i18n="import.drop">or drop a file here</span>
+          <span class="muted dz-drop" data-i18n="import.drop">or drop a file here</span>
+          <ul class="chips" aria-hidden="true">
+            <li class="chip">.apkg</li><li class="chip">.csv</li><li class="chip">.tsv</li><li class="chip">.json</li>
+          </ul>
         </div>
         <p class="muted small" data-i18n="import.formats">Supported formats.</p>
         <details class="path-import">
@@ -46,9 +61,12 @@
           <label for="import-path" class="small" data-i18n="import.pathLabel">Path on this computer</label>
           <div class="row">
             <input type="text" id="import-path" class="input" autocomplete="off" spellcheck="false"
-                   maxlength="4096" placeholder="/home/me/decks/french">
-            <button type="button" class="btn" id="import-path-go" data-i18n="import.pathButton">Import</button>
+                   maxlength="4096" placeholder="/home/me/decks/french"
+                   aria-describedby="import-path-error">
+            <button type="button" class="btn" id="import-path-go" disabled
+                    data-i18n="import.pathButton">Import</button>
           </div>
+          <p class="field-error" id="import-path-error" role="alert" hidden></p>
         </details>
       </div>
 
@@ -68,25 +86,38 @@
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form method="dialog" class="dialog-body">
-      <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
-      <div class="field">
-        <label for="set-lang" data-i18n="settings.language">Language</label>
-        <select id="set-lang" class="input">
-          <option value="auto" data-i18n="settings.auto">Automatic</option>
-          <option value="en">English</option>
-          <option value="ko">한국어</option>
-        </select>
+      <div class="dialog-head">
+        <h2 id="settings-title" tabindex="-1" data-i18n="settings.title">Settings</h2>
+        <button type="button" class="btn ghost icon-only" id="settings-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
       </div>
-      <div class="field">
-        <label for="set-theme" data-i18n="settings.theme">Theme</label>
-        <select id="set-theme" class="input">
-          <option value="auto" data-i18n="settings.auto">Automatic</option>
-          <option value="light" data-i18n="settings.light">Light</option>
-          <option value="dark" data-i18n="settings.dark">Dark</option>
-        </select>
+      <div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label" id="set-lang-label" data-i18n="settings.language">Language</div>
+            <div class="setting-hint" data-i18n="settings.languageHint">The language of the app.</div>
+          </div>
+          <div class="seg" id="set-lang" role="radiogroup" aria-labelledby="set-lang-label">
+            <label><input type="radio" name="lang" value="auto"><span data-i18n="settings.auto">Automatic</span></label>
+            <label><input type="radio" name="lang" value="en"><span>English</span></label>
+            <label><input type="radio" name="lang" value="ko"><span>한국어</span></label>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label" id="set-theme-label" data-i18n="settings.theme">Theme</div>
+            <div class="setting-hint" data-i18n="settings.themeHint">Light, dark or the system setting.</div>
+          </div>
+          <div class="seg" id="set-theme" role="radiogroup" aria-labelledby="set-theme-label">
+            <label><input type="radio" name="theme" value="auto"><span data-i18n="settings.auto">Automatic</span></label>
+            <label><input type="radio" name="theme" value="light"><span data-i18n="settings.light">Light</span></label>
+            <label><input type="radio" name="theme" value="dark"><span data-i18n="settings.dark">Dark</span></label>
+          </div>
+        </div>
       </div>
       <div class="dialog-actions">
-        <button type="submit" class="btn primary" data-i18n="common.close">Close</button>
+        <button type="submit" class="btn" data-i18n="common.close">Close</button>
       </div>
     </form>
   </dialog>
