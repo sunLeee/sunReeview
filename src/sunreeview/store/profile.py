@@ -402,14 +402,15 @@ def check_write(
       has it enabled, the epoch must be greater than the stored one. Every other increase is
       accepted: the server cannot see a switch off and on that happened offline (CI-42,
       option B). The app itself raises the epoch by 1 when it switches sync on again.
-    * A first submission starts at epoch 1.
+    * A first submission has epoch 1 or more. A learner who consents offline and switches sync
+      off and on before the first upload has epoch 2 or more (CI-42, first-submission rule).
     """
     folder = str(folder_id)
     if GITHUB_ID_RE.fullmatch(folder) is None or new.github_id != int(folder):
         raise _err("github_id", "does not match the folder id")
     if stored is None:
-        if new.sync.epoch != 1:
-            raise _err("sync.epoch", "a first profile starts at epoch 1")
+        if new.sync.epoch < 1:
+            raise _err("sync.epoch", "a first profile has epoch 1 or more")
         return
     if stored.github_id != new.github_id:
         raise _err("github_id", "differs from the stored profile")

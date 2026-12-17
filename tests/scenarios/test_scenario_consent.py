@@ -151,6 +151,8 @@ def test_sync_on_again_raises_the_epoch_and_starts_a_new_device(tmp_path: Path) 
     # The proper switch on: the epoch grows by one, and a new device id starts.
     app.save_profile(pf.turn_sync_on(off, AT3, min_consent=MIN_CONSENT))
     assert app.profile.sync == pf.Sync(True, 2, AT3)
+    # The server has never seen this learner: a first submission at epoch 2 is accepted.
+    pf.check_write(None, app.profile, folder_id=GITHUB_ID)
     app.start_new_device(b"seconddv")
     app.study(CARD)
 
