@@ -211,6 +211,11 @@
     return el;
   }
 
+  function dayOf(stamp) {
+    var m = /^\d{4}-\d{2}-\d{2}/.exec(String(stamp || ""));
+    return m ? m[0] : String(stamp || "");
+  }
+
   /* Reduce an HTML string to its text. DOMParser builds an inert document: no script runs. */
   function plainText(html) {
     if (!html) { return ""; }
@@ -818,7 +823,7 @@
     tagBox.input.setAttribute("placeholder", t("edit.tagPh"));
     fillDeckSelect($("edit-deck"), false, note.deck_id);
     $("edit-deck").value = note.deck_id;
-    $("editor-meta").textContent = t("edit.meta", { type: note.notetype_name, created: note.created });
+    $("editor-meta").textContent = t("edit.meta", { type: note.notetype_name, created: dayOf(note.created) });
     showEditorError(null);
     updateDirtyUi();
     buildPreviewControls(note);
@@ -1155,7 +1160,7 @@
     applyStatic();
     renderList(true);
     if (S.edit && !S.edit.isNew) {
-      $("editor-meta").textContent = t("edit.meta", { type: S.edit.note.notetype_name, created: S.edit.note.created });
+      $("editor-meta").textContent = t("edit.meta", { type: S.edit.note.notetype_name, created: dayOf(S.edit.note.created) });
       if (tagBox) { tagBox.input.setAttribute("placeholder", t("edit.tagPh")); tagBox.render(); }
     }
   });
