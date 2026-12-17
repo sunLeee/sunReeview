@@ -660,7 +660,7 @@
     });
   }
 
-  /* ---------- formatting toolbar (plain textarea, no contenteditable) ---------- */
+  /* ---------- formatting toolbar (buttons over a plain textarea) ---------- */
 
   var lastArea = null;
 
