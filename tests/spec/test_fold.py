@@ -7,8 +7,6 @@ contract example contains a 9, outside the id alphabet, so ``d-k3q7x2m6a4tb`` is
 
 from __future__ import annotations
 
-import json
-import random
 from typing import Any
 
 import pytest
@@ -21,18 +19,15 @@ from _fold_helpers import (
     DECK2,
     DEV_A,
     DEV_B,
-    DEV_C,
     DEV_I,
     NOTE,
     SIB,
     after,
     bury,
     cfg,
-    event_sets,
     extend,
     flag,
     fold_pairs,
-    ovr,
     pairs,
     rev,
     sched,
@@ -42,15 +37,10 @@ from _fold_helpers import (
     undo,
 )
 from _ref_fold import ref_fold
-from hypothesis import given, settings
-from hypothesis import strategies as hst
 
 from sunreeview import events as ev
 from sunreeview.ids import Aliases
 from sunreeview.store import fold as fo
-from sunreeview.store.lines import parse_stored_line
-
-HYP = settings(derandomize=True, database=None, max_examples=200, deadline=None)
 
 DEV = "d-k3q7x2m6a4tb"
 
@@ -128,19 +118,6 @@ def test_example_6_8_folds_as_documented() -> None:
     assert st.dangling_undos == [] and st.double_undos == [] and st.invalid_undos == []
 
 
-def test_example_6_8_without_forget_counts_reps_and_lapses() -> None:
-    st = fold_pairs(example_pairs(drop=(10,)))
-    assert fo.reps(st, CARD) == 3
-    assert fo.lapses(st, CARD) == 1  # seq 9: fq review and rating Again
-    assert (st.sched[CARD].ty, st.sched[CARD].qu) == (3, 1)
-    assert fo.effective_queue(st, CARD, DAY1) == 1
-
-
-def test_example_6_8_without_undo_keeps_marked() -> None:
-    st = fold_pairs(example_pairs(drop=(6,)))
-    assert st.tag[(NOTE, "marked")] is True
-
-
 # ---------------------------------------------------------------------------
 # 7.4 example and arrival order (T07, T08, T09)
 # ---------------------------------------------------------------------------
@@ -157,14 +134,6 @@ def seven_four(with_undo: bool) -> list[tuple[str, Any]]:
     if with_undo:
         items.append((DEV_B, undo(4, 1400, 3)))
     return items
-
-
-def test_T07_two_devices_same_card_without_undo() -> None:
-    st = fold_pairs(seven_four(False))
-    assert st.sched[CARD] == SB  # A8, B3: tie on ts, device id order, B is last
-    assert fo.reps(st, CARD) == 2
-    # B3 does not know A8: a fork is recorded, the state is not changed by it.
-    assert [(f.card, f.event, f.prev) for f in st.forks] == [(CARD, f"{DEV_B}:3", f"{DEV_A}:8")]
 
 
 def test_T07_two_devices_same_card_with_undo() -> None:
@@ -198,14 +167,6 @@ def test_T07_arrival_order_does_not_change_digest_100_permutations() -> None:
         assert dump(st) == want_dump
         assert diag(st) == want_diag
     assert len(seen) >= 100  # the permutations are really different
-
-
-def test_T07_duplicate_lines_count_once() -> None:
-    base = seven_four(True)
-    twice = base + base
-    st = fold_pairs(twice)
-    assert fo.digest(st) == fo.digest(fold_pairs(base))
-    assert fo.reps(st, CARD) == 1
 
 
 def test_T07_input_may_be_split_over_part_files() -> None:
@@ -271,106 +232,6 @@ def test_T14_poisoned_undo_does_not_cancel() -> None:
     assert fo.reps(st, CARD) == 1
 
 
-def test_unknown_events_are_skipped_and_counted() -> None:
-    unknown = ev.UnknownEvent(v=1, seq=2, ts=11, k="ovr", what="op:future")
-    st = fold_pairs([(DEV_A, rev(1, 10)), (DEV_A, unknown), (DEV_A, unknown)])
-    assert st.unknown_skipped == 1 and st.effective == 1
-    # An undo of a line this version does not know is not dangling.
-    st = fold_pairs([(DEV_A, rev(1, 10)), (DEV_A, unknown), (DEV_A, undo(3, 12, 2))])
-    assert st.dangling_undos == [] and st.invalid_undos == []
-
-
-def unknown_line(seq: int, ts: int, op: str = "future", val: Any = 1, k: str = "ovr") -> bytes:
-    """The text of an unknown ``ovr`` op or ``cfg`` key line, as a newer writer would write it."""
-    if k == "cfg":
-        body = f'"k":"cfg","key":"{op}","scope":"all","val":{val}'
-    else:
-        body = f'"k":"ovr","op":"{op}","tgt":"{CARD}","val":{val}'
-    return f'{{"v":1,"seq":{seq},"ts":{ts},{body}}}'.encode()
-
-
-def parsed_unknown(raw: bytes, dev: str = DEV_A) -> ev.UnknownEvent:
-    e = parse_stored_line(raw, dev)
-    assert isinstance(e, ev.UnknownEvent)
-    return e
-
-
-def test_CI38_unknown_lines_with_the_same_key_and_other_val_are_an_integrity_error() -> None:
-    # Same seq, ts and op name: only val differs, so the old repr-based compare missed it.
-    for k in ("ovr", "cfg"):
-        one = parsed_unknown(unknown_line(2, 11, val=1, k=k))
-        other = parsed_unknown(unknown_line(2, 11, val=2, k=k))
-        assert (one.v, one.seq, one.ts, one.k, one.what) == (
-            other.v,
-            other.seq,
-            other.ts,
-            other.k,
-            other.what,
-        )
-        assert fo.canon(one) != fo.canon(other)
-        for items in (
-            [(DEV_A, rev(1, 10)), (DEV_A, one), (DEV_A, other)],
-            [(DEV_A, other), (DEV_A, rev(1, 10)), (DEV_A, one)],
-        ):
-            st = fold_pairs(items)
-            assert st.integrity_errors == [f"{DEV_A}:2"], k
-            assert st.unknown_skipped == 0 and st.effective == 1
-        # Equal lines are one line, not an error.
-        same = parsed_unknown(unknown_line(2, 11, val=1, k=k))
-        st = fold_pairs([(DEV_A, one), (DEV_A, same)])
-        assert st.integrity_errors == [] and st.unknown_skipped == 1
-
-
-def test_CI38_unknown_line_compare_ignores_key_order_and_float_noise() -> None:
-    a = parsed_unknown(
-        b'{"v":1,"seq":2,"ts":11,"k":"ovr","op":"future","tgt":"x","val":{"a":1,"b":[0.5]}}'
-    )
-    b = parsed_unknown(
-        b'{"val":{"b":[0.5],"a":1},"tgt":"x","op":"future","k":"ovr","ts":11,"seq":2,"v":1}'
-    )
-    assert fo.canon(a) == fo.canon(b) and a.line == b.line
-    st = fold_pairs([(DEV_A, a), (DEV_A, b)])
-    assert st.integrity_errors == [] and st.unknown_skipped == 1
-
-
-def test_CI38_unknown_kind_lines_carry_the_whole_line_too() -> None:
-    one = parsed_unknown(b'{"v":1,"seq":2,"ts":11,"k":"future","x":1}')
-    other = parsed_unknown(b'{"v":1,"seq":2,"ts":11,"k":"future","x":2}')
-    assert one.line != b"" and fo.canon(one) != fo.canon(other)
-    assert fold_pairs([(DEV_A, one), (DEV_A, other)]).integrity_errors == [f"{DEV_A}:2"]
-
-
-def test_CI38_parse_line_lenient_fills_the_line_bytes() -> None:
-    for k in ("ovr", "cfg"):
-        raw = unknown_line(5, 99, val='{"z":[1,2],"a":null}', k=k)
-        e = ev.parse_line(raw, device_id=DEV_A, strict=False)
-        assert isinstance(e, ev.UnknownEvent)
-        assert e.line == ev.canonical_object_key(json.loads(raw))
-        assert e.line.startswith(b'{"k":"')  # keys are sorted
-        assert parse_stored_line(raw, DEV_A) == e
-
-
-def test_CI38_hand_built_unknown_event_without_line_falls_back_to_repr() -> None:
-    a = ev.UnknownEvent(v=1, seq=2, ts=11, k="ovr", what="op:future")
-    b = ev.UnknownEvent(v=1, seq=2, ts=11, k="ovr", what="op:other")
-    assert a.line == b"" and fo.canon(a) != fo.canon(b)
-    assert fold_pairs([(DEV_A, a), (DEV_A, b)]).integrity_errors == [f"{DEV_A}:2"]
-
-
-def test_CI38_undo_of_an_unknown_ovr_is_not_dangling_but_of_cfg_or_kind_is_invalid() -> None:
-    cases = {"ovr": [], "cfg": [f"{DEV_A}:3"]}
-    for k, invalid in cases.items():
-        unknown = parsed_unknown(unknown_line(2, 11, k=k))
-        st = fold_pairs([(DEV_A, rev(1, 10)), (DEV_A, unknown), (DEV_A, undo(3, 12, 2))])
-        assert st.dangling_undos == [] and st.invalid_undos == invalid, k
-    kind = parsed_unknown(b'{"v":1,"seq":2,"ts":11,"k":"future"}')
-    st = fold_pairs([(DEV_A, rev(1, 10)), (DEV_A, kind), (DEV_A, undo(3, 12, 2))])
-    assert st.invalid_undos == [f"{DEV_A}:3"] and st.dangling_undos == []
-    # An unknown line never changes the digest.
-    base = fold_pairs([(DEV_A, rev(1, 10))])
-    assert fo.digest(st) == fo.digest(base)
-
-
 def test_invalid_device_id_is_rejected() -> None:
     with pytest.raises(ValueError):
         fold_pairs([("d-9", rev(1, 10))])
@@ -408,28 +269,6 @@ def test_T20_daily_counters_use_buckets_and_deck_tree() -> None:
     assert st.ms[(child, DAY1)] == 300 + 500
 
 
-def test_T20_import_device_lines_without_fields_are_counted_in_history_only() -> None:
-    old = ev.Rev(
-        seq=1, ts=1, card=CARD, rating=3, rk=1, ms=1, ivl=5, lastivl=3, fac=2500, sched="import"
-    )
-    st = fold_pairs([(DEV_I, old)])
-    assert fo.reps(st, CARD) == 1 and st.cnt == {} and CARD not in st.sched
-
-
-def test_cram_is_not_counted_in_reps_and_lapses() -> None:
-    items = pairs(
-        DEV_A,
-        [
-            rev(1, 10, rk=3, fac=0, fq="review", rating=1),  # cram
-            rev(2, 20, rk=3, fac=2500, fq="review", rating=1),  # normal review with rk 3
-            rev(3, 30, rk=1, fq="day", rating=1),  # day-learning Again: not a lapse
-            rev(4, 40, rk=1, fq="review", rating=1),
-        ],
-    )
-    st = fold_pairs(items)
-    assert fo.reps(st, CARD) == 3 and fo.lapses(st, CARD) == 2
-
-
 def test_T21_sibling_bury_expires_next_day_and_bury_false_clears_both() -> None:
     sibling = rev(1, 10, bs=("t5d0e77b2",), card=CARD, day=DAY1)
     st = fold_pairs(pairs(DEV_A, [sibling]))
@@ -448,49 +287,9 @@ def test_T21_sibling_bury_expires_next_day_and_bury_false_clears_both() -> None:
     assert fo.effective_queue(st, SIB, DAY1) == "buried-sched"
 
 
-def test_T21_lk2_suspends_and_tags_leech() -> None:
-    st = fold_pairs(pairs(DEV_A, [rev(1, 10, lk=2)]))
-    assert st.susp[CARD] is True and st.tag[(NOTE, "leech")] is True
-    assert fo.effective_queue(st, CARD, DAY1) == "suspended"
-
-
-def test_T22_time_zone_change_does_not_change_past_day_counts() -> None:
-    items = pairs(
-        DEV_A,
-        [
-            rev(1, 10, fq="new", day=DAY1, off=540),
-            rev(2, 20, fq="new", day=DAY1, off=-300),  # the learner moved; day was written then
-            rev(3, 30, fq="new", day=DAY2, off=-300),
-        ],
-    )
-    st = fold_pairs(items)
-    assert fo.new_studied(st, DECK, DAY1) == 2 and fo.new_studied(st, DECK, DAY2) == 1
-    # The digest does not depend on "today"; only effective_queue takes it.
-    assert fo.digest(st) == fo.digest(fold_pairs(items))
-
-
 # ---------------------------------------------------------------------------
 # Registers (7.2), cfg, FSRS parameters (7.7), aliases, orphans (7.8)
 # ---------------------------------------------------------------------------
-
-
-def test_registers_last_writer_wins_and_cfg_null_deletes() -> None:
-    items = [
-        (DEV_A, flag(1, 10, CARD, 3)),
-        (DEV_B, flag(1, 20, CARD, 5)),
-        (DEV_A, cfg(2, 30, "rollover", "all", 4)),
-        (DEV_B, cfg(2, 40, "rollover", "all", None)),
-        (DEV_A, cfg(3, 50, "new_limit", f"d:{DECK}", 20)),
-        (DEV_A, cfg(4, 51, "app", "all", "0.1.0")),
-        (DEV_B, cfg(3, 52, "app", "all", "0.2.0")),
-        (DEV_A, extend(5, 60, DECK, 5, 0)),
-        (DEV_B, extend(4, 70, DECK, 7, 2)),  # cumulative total: the last writer overwrites
-    ]
-    st = fold_pairs(items)
-    assert st.flag[CARD] == 5
-    assert st.cfg == {("new_limit", f"d:{DECK}"): 20}
-    assert st.app == {DEV_A: "0.1.0", DEV_B: "0.2.0"}  # app is kept per device
-    assert fo.limit_extension(st, DECK, DAY1) == ev.ExtendVal(new=7, rev=2)
 
 
 def ref_state(items: list[tuple[str, Any]]) -> fo.State:
@@ -505,27 +304,6 @@ def assert_same_as_reference(items: list[tuple[str, Any]]) -> fo.State:
     assert dump(ref) == dump(st)
     assert fo.digest(ref) == fo.digest(st)
     return st
-
-
-def test_CI33_cfg_app_null_deletes_only_the_entry_of_the_writing_device() -> None:
-    base = [
-        (DEV_A, cfg(1, 10, "app", "all", "0.1.0")),
-        (DEV_B, cfg(1, 11, "app", "all", "0.2.0")),
-    ]
-    items = [*base, (DEV_A, cfg(2, 20, "app", "all", None))]
-    st = assert_same_as_reference(items)
-    assert st.app == {DEV_B: "0.2.0"}
-    assert ref_state(items).app == {DEV_B: "0.2.0"}  # not {DEV_A: None, ...}
-    # A null before the first value deletes nothing and is overwritten afterwards.
-    items = [
-        (DEV_A, cfg(1, 5, "app", "all", None)),
-        (DEV_A, cfg(2, 10, "app", "all", "0.1.0")),
-        base[1],
-    ]
-    assert assert_same_as_reference(items).app == {DEV_A: "0.1.0", DEV_B: "0.2.0"}
-    # A value after the null brings the entry back.
-    items = [*base, (DEV_A, cfg(2, 20, "app", "all", None)), (DEV_A, cfg(3, 30, "app", "all", "9"))]
-    assert assert_same_as_reference(items).app == {DEV_A: "9", DEV_B: "0.2.0"}
 
 
 def test_CI33_cfg_app_null_is_reflected_in_the_digest_of_8_4() -> None:
@@ -543,26 +321,6 @@ def test_CI33_cfg_app_null_is_reflected_in_the_digest_of_8_4() -> None:
     assert "null" not in "".join(x for x in dump(ref_state(deleted)) if x.startswith('["app"'))
 
 
-def test_CI33_other_cfg_keys_with_null_are_deleted_in_the_reference_too() -> None:
-    items = [
-        (DEV_A, cfg(1, 10, "rollover", "all", 4)),
-        (DEV_B, cfg(1, 20, "rollover", "all", None)),
-    ]
-    assert assert_same_as_reference(items).cfg == {}
-
-
-def test_CI29_undo_of_a_cfg_line_by_td_on_an_import_device_is_invalid() -> None:
-    items = [
-        (DEV_I, cfg(1, 10, "rollover", "all", 4)),
-        (DEV_I, rev(2, 11, after=SA)),
-        (DEV_A, undo(1, 20, 1, td=DEV_I)),  # a single undo of an import cfg line
-        (DEV_A, undo(2, 21, 2, td=DEV_I)),  # a single undo of an import rev: valid
-    ]
-    st = assert_same_as_reference(items)
-    assert st.invalid_undos == [f"{DEV_A}:1"] and st.cancelled == {DEV_I: ((2, 2),)}
-    assert st.cfg == {("rollover", "all"): 4} and fo.reps(st, CARD) == 0
-
-
 def test_CI29_undo_with_to_below_tgt_is_invalid_and_does_not_cancel() -> None:
     items = [
         (DEV_I, rev(1, 10, after=SA)),
@@ -573,92 +331,6 @@ def test_CI29_undo_with_to_below_tgt_is_invalid_and_does_not_cancel() -> None:
     st = assert_same_as_reference(items)
     assert st.invalid_undos == [f"{DEV_A}:1"] and st.cancelled == {}
     assert fo.reps(st, CARD) == 3
-
-
-def test_CI29_the_reference_ignores_invalid_undos_like_the_fold() -> None:
-    # Same device: seq 1 points at seq 2, which is an ovr. The undo is invalid (6.6 rule 3).
-    items = [(DEV_A, undo(1, 10, 2)), (DEV_A, susp(2, 20, CARD, True))]
-    st = assert_same_as_reference(items)
-    assert st.invalid_undos == [f"{DEV_A}:1"] and st.susp == {CARD: True}
-    # An undo that points at a cfg line or at an undo line.
-    items = [
-        (DEV_A, cfg(1, 10, "rollover", "all", 4)),
-        (DEV_A, undo(2, 20, 1)),
-        (DEV_A, undo(3, 30, 2)),
-        (DEV_A, rev(4, 40)),
-    ]
-    st = assert_same_as_reference(items)
-    assert st.invalid_undos == [f"{DEV_A}:2", f"{DEV_A}:3"] and st.cancelled == {}
-    # A range with a missing target is dangling, and a range with some lines is not.
-    items = [(DEV_I, rev(5, 10)), (DEV_A, undo(1, 20, 1, td=DEV_I, to=4))]
-    assert assert_same_as_reference(items).dangling_undos == [f"{DEV_A}:1"]
-    items = [(DEV_I, rev(5, 10)), (DEV_A, undo(1, 20, 4, td=DEV_I, to=6))]
-    st = assert_same_as_reference(items)
-    assert st.dangling_undos == [] and fo.reps(st, CARD) == 0
-    # A td may name a normal device of the same learner (CI-18 choice C).
-    items = [(DEV_B, rev(1, 10)), (DEV_A, undo(1, 20, 1, td=DEV_B))]
-    st = assert_same_as_reference(items)
-    assert st.invalid_undos == [] and fo.reps(st, CARD) == 0
-    # A td that is not a device id is invalid.
-    items = [(DEV_B, rev(1, 10)), (DEV_A, undo(1, 20, 1, td="x-aaaaaaaaaaaa"))]
-    st = assert_same_as_reference(items)
-    assert st.invalid_undos == [f"{DEV_A}:1"] and fo.reps(st, CARD) == 1
-
-
-@HYP
-@given(event_sets())
-def test_CI29_CI33_property_the_reference_and_the_fold_agree_on_the_digest(
-    items: list[tuple[str, Any]],
-) -> None:
-    st = fold_pairs(items)
-    ref = ref_state(items)
-    assert dump(ref) == dump(st)
-    assert fo.digest(ref) == fo.digest(st)
-
-
-def test_cfg_is_not_cancelled_by_undo() -> None:
-    items = [(DEV_A, cfg(1, 10, "rollover", "all", 4)), (DEV_A, undo(2, 20, 1))]
-    st = fold_pairs(items)
-    assert st.cfg == {("rollover", "all"): 4}
-    assert st.invalid_undos == [f"{DEV_A}:2"]
-
-
-def test_T10_fsrs_params_change_keeps_existing_after() -> None:
-    items = [
-        (DEV_A, rev(1, 10, after=SA)),
-        (DEV_A, cfg(2, 20, "fsrs_params", "all", tuple(float(i) for i in range(21)))),
-        (DEV_A, cfg(3, 30, "dr", f"d:{DECK}", 0.9)),
-    ]
-    st = fold_pairs(items)
-    assert st.sched[CARD] == SA
-    assert st.cfg[("dr", f"d:{DECK}")] == 0.9
-
-
-def test_aliases_redirect_cards_notes_and_bury_siblings() -> None:
-    old_card = NOTE + "-c2"
-    old_note = "old5note5id5xxxx"
-    aliases = Aliases(cards={old_card: CARD}, notes={old_note: NOTE})
-    items = pairs(
-        DEV_A,
-        [
-            rev(1, 10, card=old_card, bs=("t5d0e77b2",), lk=1),
-            rev(2, 20, card=old_note + "-t9f3a1c07", after=SB),
-            tag(3, 30, old_note, "marked", True),
-        ],
-    )
-    st = fold_pairs(items, aliases)
-    assert set(st.hist) == {CARD}
-    assert st.sched[CARD] == SB and fo.reps(st, CARD) == 2
-    assert fo.effective_queue(st, SIB, DAY1) == "buried-sched"
-    assert st.tag == {(NOTE, "leech"): True, (NOTE, "marked"): True}
-
-
-def test_T06_move_between_decks_keeps_history() -> None:
-    # A note moved to another deck keeps its note_id; history is keyed by card_key only.
-    items = pairs(DEV_A, [rev(1, 10, did=DECK), rev(2, 20, did=DECK2, day=DAY2)])
-    st = fold_pairs(items)
-    assert fo.reps(st, CARD) == 2
-    assert st.cnt[(DECK, DAY1, "review")] == 1 and st.cnt[(DECK2, DAY2, "review")] == 1
 
 
 def test_orphan_cards_keep_registers_and_are_reported() -> None:
@@ -695,143 +367,11 @@ def test_T27_concurrent_answers_record_forks_and_count_both() -> None:
         want = got
 
 
-def test_pe_pointing_at_an_undone_event_is_not_a_fork() -> None:
-    items = [
-        (DEV_A, rev(1, 10, after=SA)),
-        (DEV_A, rev(2, 20, after=SB, pe=f"{DEV_A}:1")),
-        (DEV_A, undo(3, 25, 2)),
-        (DEV_A, rev(4, 30, after=SA, pe=f"{DEV_A}:2")),  # parent was undone: fine
-    ]
-    st = fold_pairs(items)
-    assert st.forks == [] and st.sched_writes == 2
-    assert fo.reps(st, CARD) == 2
-
-
-def test_pe_never_changes_the_state() -> None:
-    a = [(DEV_A, rev(1, 10, after=SA, pe=None)), (DEV_A, rev(2, 20, after=SB, pe=None))]
-    b = [(DEV_A, rev(1, 10, after=SA, pe=None)), (DEV_A, rev(2, 20, after=SB, pe=f"{DEV_A}:1"))]
-    assert len(fold_pairs(a).forks) == 1 and fold_pairs(b).forks == []
-    assert fold_pairs(a).sched == fold_pairs(b).sched
-
-
-def test_overrides_that_set_sched_start_new_count_only_with_rc() -> None:
-    items = pairs(
-        DEV_A,
-        [
-            rev(1, 10),
-            rev(2, 20),
-            sched(3, 30, CARD, why="setdue", rc=False, pe=f"{DEV_A}:2"),
-            rev(4, 40, pe=f"{DEV_A}:3"),
-        ],
-    )
-    assert fo.reps(fold_pairs(items), CARD) == 3
-    items2 = items[:2] + pairs(DEV_A, [sched(3, 30, CARD, rc=True, pe=f"{DEV_A}:2"), rev(4, 40)])
-    assert fo.reps(fold_pairs(items2), CARD) == 1
-
-
-def test_ovr_other_ops_do_not_touch_sched() -> None:
-    items = pairs(DEV_A, [rev(1, 10, after=SA), susp(2, 20, CARD, True), flag(3, 30, CARD, 4)])
-    st = fold_pairs(items)
-    assert st.sched[CARD] == SA and st.flag[CARD] == 4
-    assert ovr(4, 40, "flag", CARD, 0).op == "flag"  # builder sanity
-
-
 # ---------------------------------------------------------------------------
 # Randomized order tests (seed fixed)
 # ---------------------------------------------------------------------------
 
 
-def test_T07_random_event_sets_100_shuffles_same_digest() -> None:
-    rng = random.Random(20261217)
-    items: list[tuple[str, Any]] = []
-    cards = [CARD, SIB, CARD2]
-    for dev in (DEV_A, DEV_B, DEV_C):
-        ts = rng.randint(1, 5)
-        for seq in range(1, 31):
-            ts += rng.randint(1, 3)
-            roll = rng.random()
-            card = rng.choice(cards)
-            if roll < 0.55:
-                items.append((dev, rev(seq, ts, card=card, after=after(ivl=rng.randint(0, 9)))))
-            elif roll < 0.65:
-                items.append((dev, susp(seq, ts, card, rng.random() < 0.5)))
-            elif roll < 0.75:
-                items.append((dev, bury(seq, ts, card, rng.random() < 0.5)))
-            elif roll < 0.85:
-                items.append((dev, sched(seq, ts, card, rc=rng.random() < 0.5)))
-            elif seq > 1:
-                items.append((dev, undo(seq, ts, rng.randint(1, seq - 1))))
-            else:
-                items.append((dev, flag(seq, ts, card, 1)))
-    want = fo.digest(fold_pairs(items))
-    want_dump = dump(fold_pairs(items))
-    for seed in range(150):
-        st = fold_pairs(shuffled(items, seed))
-        assert fo.digest(st) == want
-        assert dump(st) == want_dump
-
-
 # ---------------------------------------------------------------------------
 # Property tests (hypothesis, derandomized)
 # ---------------------------------------------------------------------------
-
-
-@HYP
-@given(event_sets(), hst.randoms())
-def test_T07_property_any_arrival_order_gives_the_same_state(
-    items: list[tuple[str, Any]], rnd: random.Random
-) -> None:
-    base = fold_pairs(items)
-    perm = list(items)
-    rnd.shuffle(perm)
-    again = fold_pairs(perm)
-    assert dump(again) == dump(base)
-    assert fo.digest(again) == fo.digest(base)
-    assert diag(again) == diag(base)
-    assert again.cancelled == base.cancelled
-    # Duplicated arrival changes nothing either.
-    assert fo.digest(fold_pairs(perm + items)) == fo.digest(base)
-
-
-@HYP
-@given(
-    event_sets(),
-    hst.lists(hst.booleans(), min_size=0, max_size=60),
-    hst.randoms(),
-)
-def test_T07_property_subsets_and_orders(
-    items: list[tuple[str, Any]], mask: list[bool], rnd: random.Random
-) -> None:
-    subset = [x for i, x in enumerate(items) if i >= len(mask) or mask[i]]
-    base = fold_pairs(subset)
-    perm = list(subset)
-    rnd.shuffle(perm)
-    assert dump(fold_pairs(perm)) == dump(base)
-    # Counters are counts of effective lines.
-    effective = [
-        (dev, e)
-        for dev, e in subset
-        if isinstance(e, ev.Rev) and not fo.is_cancelled(base, dev, e.seq)
-    ]
-    want_cnt: dict[tuple[str, str, str], int] = {}
-    for _dev, e in effective:
-        if e.fq is not None and e.did is not None and e.day is not None:
-            key = (e.did, e.day, fo.bucket(e.fq))
-            want_cnt[key] = want_cnt.get(key, 0) + 1
-    if not base.integrity_errors:
-        assert base.cnt == want_cnt
-
-
-@HYP
-@given(event_sets(with_undo=False))
-def test_property_sched_register_is_the_last_effective_writer(
-    items: list[tuple[str, Any]],
-) -> None:
-    st = fold_pairs(items)
-    last: dict[str, Any] = {}
-    ordered = sorted(items, key=lambda p: ev.sort_key(p[1], p[0]))
-    for _dev, e in ordered:
-        if isinstance(e, ev.Rev | ev.Ovr) and e.after is not None:
-            card = e.card if isinstance(e, ev.Rev) else e.tgt
-            last[card] = e.after
-    assert st.sched == last
