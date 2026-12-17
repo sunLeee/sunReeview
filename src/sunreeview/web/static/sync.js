@@ -8,11 +8,6 @@
     ko: {
       "skip": "본문으로 건너뛰기",
       "nav.decks": "덱 목록",
-      "nav.lang": "언어",
-      "nav.theme": "화면 테마",
-      "opt.auto": "자동",
-      "opt.light": "밝게",
-      "opt.dark": "어둡게",
       "title": "동기화",
       "lead": "학습 기록을 운영자에게 보내는 기능입니다. 끄고 있어도 학습은 이 컴퓨터에서 계속됩니다.",
       "loading": "불러오는 중...",
@@ -228,11 +223,6 @@
     en: {
       "skip": "Skip to content",
       "nav.decks": "Decks",
-      "nav.lang": "Language",
-      "nav.theme": "Theme",
-      "opt.auto": "Automatic",
-      "opt.light": "Light",
-      "opt.dark": "Dark",
       "title": "Sync",
       "lead": "This sends your study records to the operator. Study keeps working on this computer while it is off.",
       "loading": "Loading...",
@@ -460,9 +450,6 @@
 
   function storageGet(key) {
     try { return window.localStorage.getItem(key); } catch (e) { return null; }
-  }
-  function storageSet(key, value) {
-    try { window.localStorage.setItem(key, value); } catch (e) { /* private mode */ }
   }
   var prefs = { lang: storageGet("sunreeview.lang") || "auto", theme: storageGet("sunreeview.theme") || "auto" };
   var lang = "ko";
@@ -1219,16 +1206,8 @@
     document.documentElement.lang = lang;
     document.title = t("title") + " - sunReeview";
     $("skip-link").textContent = t("skip");
-    $("lang-label").textContent = t("nav.lang");
-    $("theme-label").textContent = t("nav.theme");
     $("page-title").textContent = t("title");
     $("page-lead").textContent = t("lead");
-    var lsel = $("sync-lang");
-    lsel.options[0].textContent = t("opt.auto");
-    var tsel = $("sync-theme");
-    tsel.options[0].textContent = t("opt.auto");
-    tsel.options[1].textContent = t("opt.light");
-    tsel.options[2].textContent = t("opt.dark");
   }
 
   function applyTheme() {
@@ -1241,19 +1220,14 @@
     applyStatic();
   }
 
-  $("sync-lang").value = prefs.lang;
-  $("sync-theme").value = prefs.theme;
-  $("sync-lang").addEventListener("change", function (event) {
-    prefs.lang = event.target.value;
-    storageSet("sunreeview.lang", prefs.lang);
+  // Language and theme are chosen in the shared top bar (chrome.js), which fires this event.
+  window.addEventListener("sunreeview:prefs", function () {
+    prefs.lang = storageGet("sunreeview.lang") || "auto";
+    prefs.theme = storageGet("sunreeview.theme") || "auto";
+    applyTheme();
     applyLanguage();
     ["off-dialog", "erase-dialog"].forEach(function (id) { if ($(id).open) { $(id).close(); } });
     render();
-  });
-  $("sync-theme").addEventListener("change", function (event) {
-    prefs.theme = event.target.value;
-    storageSet("sunreeview.theme", prefs.theme);
-    applyTheme();
   });
 
   applyTheme();

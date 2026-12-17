@@ -11,25 +11,16 @@
 </head>
 <body class="ops">
   <a class="skip-link" href="#main" data-i18n="skip">본문으로 건너뛰기</a>
-  <header class="ops-top">
-    <a class="brand" href="#/" aria-label="sunReeview">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">sunReeview</span>
-      <span class="ops-tag" data-i18n="tag">운영자</span>
-    </a>
-    <nav class="ops-nav" aria-label="main">
-      <a href="#/" id="nav-learners" data-i18n="nav.learners">학습자</a>
-      <a href="#/cohort" id="nav-cohort" data-i18n="nav.cohort">코호트</a>
-      <a href="#/metrics" id="nav-metrics" data-i18n="nav.metrics">지표 28개</a>
-    </nav>
-    <div class="ops-actions">
-      <button type="button" class="btn ghost" id="toggle-lang" aria-label="language">한/EN</button>
-      <button type="button" class="btn ghost" id="toggle-theme" data-i18n="theme">테마</button>
-    </div>
+  <header class="topbar" id="topbar" data-chrome="ops">
+    <span class="ops-tag" data-chrome-slot="brand" data-i18n="tag">운영자</span>
+    <a class="btn ghost" href="#/" id="nav-learners" data-i18n="nav.learners">학습자</a>
+    <a class="btn ghost" href="#/cohort" id="nav-cohort" data-i18n="nav.cohort">코호트</a>
+    <a class="btn ghost" href="#/metrics" id="nav-metrics" data-i18n="nav.metrics">지표 28개</a>
   </header>
   <div id="banner" class="ops-banner" role="note"></div>
   <section id="dispatch" class="ops-dispatch" aria-label="validation"></section>
   <main id="main" tabindex="-1"></main>
+  <script src="/static/chrome.js"></script>
   <script src="/static/ops.js"></script>
 </body>
 </html>

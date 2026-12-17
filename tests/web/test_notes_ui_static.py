@@ -30,7 +30,7 @@ def test_notes_page_is_served_under_the_app_csp(demo: TestClient) -> None:
     assert "script-src 'self'" in csp and "unsafe-inline" not in csp
     for name in ("notes.js", "notes.css"):
         assert demo.get(f"/static/{name}").status_code == 200
-    assert "/static/notes.html" in demo.get("/").text
+    assert "/static/notes.html" in demo.get("/static/chrome.js").text  # the shared top bar links it
 
 
 def test_notes_screen_keeps_the_csp_and_the_card_sandbox() -> None:

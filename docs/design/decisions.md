@@ -5,6 +5,21 @@
 
 표기: **확정**은 사용자가 직접 정했다. **위임**은 사용자가 "best practice로 진행"을 승인했고 Claude가 제안했다. 위임 결정은 사용자가 언제든 바꿀 수 있다.
 
+## 0.1 후보 시점의 결정 요약: Windows, 토큰, 검증 즉시 실행, spike 결과 (확정, 2026-12-17)
+
+위 결정과 아래 결정에 흩어진 내용을 한곳에 모읍니다. 새 결정은 아닙니다. 근거 문서가 따로 있습니다.
+
+1. Windows 지원: Windows도 지원 대상입니다(사용자 지시). 쓰기 잠금(`msvcrt`), LF만 쓰기, 파일 교체 재시도를 넣었습니다. Windows는 이 Mac에서 실행할 수 없어 CI로만 확인합니다. CI의 Windows job은 아직 필수가 아닙니다(`.github/workflows/ci.yml` 주석에 조건이 있습니다).
+2. 만료 없는 토큰: 위 "OAuth App의 토큰 만료를 끈다"를 따릅니다. refresh 코드는 없고 401이면 다시 로그인합니다.
+3. 검증 즉시 실행 버튼: 예약 실행이 약 39분 간격으로 돌았으므로(표본 1개) 운영자 앱에 `workflow_dispatch` 버튼을 두었습니다. 운영자 토큰 `SUNREEVIEW_GITHUB_TOKEN`(범위 `repo`, `workflow`)이 필요하고 같은 저장소에는 60초 간격을 둡니다(`src/sunreeview/app/ops_dispatch.py`).
+4. 병합 지연: 학습자 PR의 병합은 40분 이상 걸릴 수 있습니다. 계약 9.3절에 적었습니다. 동기화 화면의 안내 문구는 아직 없습니다.
+5. spike 결과 요약(2026-12-17, 실제 GitHub, 상세는 `docs/spike/github-contract-p.md`):
+   - 병합: 옛 head sha는 409가 아니라 405로 거부됩니다. 앱과 검증기는 405와 409를 같게 다룹니다. 동기 병합 API로 충분합니다(약 3초).
+   - 권한: 저장소 기본 `GITHUB_TOKEN`은 read입니다. workflow 파일이 쓰기 권한을 직접 요청합니다. 트리거는 `schedule`과 `workflow_dispatch`뿐입니다.
+   - ruleset: `main`의 force-push와 삭제는 막히고 PR 병합은 통과합니다.
+   - 예약 실행: `*/10`이 약 39분 간격으로 돌았습니다. 7일 관찰과 60일 비활성화는 보지 못했습니다.
+6. 0.1 범위 밖: `scripts/check_freeze.py`(G1 동결 게이트)는 만들지 않았습니다. `docs/plan/ledger.csv`는 머리 줄만 있습니다. 점검표는 [0.1-checklist.md](../release/0.1-checklist.md)입니다.
+
 ## OAuth App의 토큰 만료를 끈다 (확정, 2026-12-17)
 
 결정: OAuth App을 등록할 때 `Expire user access tokens`를 끕니다. 학습자 토큰은 만료되지 않습니다.

@@ -12,7 +12,7 @@
 
   var STR = {
     ko: {
-      "skip": "본문으로 건너뛰기", "nav.decks": "덱", "nav.stats": "통계", "lang.other": "EN",
+      "skip": "본문으로 건너뛰기", "nav.decks": "덱", "nav.stats": "통계",
       "title": "노트", "common.close": "닫기", "common.cancel": "취소", "common.ok": "확인",
       "search.label": "검색식", "search.placeholder": "예: deck:영어 tag:중요 -is:suspended",
       "search.go": "검색", "deck": "덱", "deck.all": "모든 덱", "sort": "정렬",
@@ -67,7 +67,7 @@
       "add.cloze": "cloze 유형입니다. 글을 고르고 Ctrl+Shift+C 를 누르면 빈칸이 됩니다."
     },
     en: {
-      "skip": "Skip to content", "nav.decks": "Decks", "nav.stats": "Stats", "lang.other": "한국어",
+      "skip": "Skip to content", "nav.decks": "Decks", "nav.stats": "Stats",
       "title": "Notes", "common.close": "Close", "common.cancel": "Cancel", "common.ok": "OK",
       "search.label": "Search expression", "search.placeholder": "e.g. deck:French tag:hard -is:suspended",
       "search.go": "Search", "deck": "Deck", "deck.all": "All decks", "sort": "Sort",
@@ -150,9 +150,6 @@
 
   function storageGet(key) {
     try { return window.localStorage.getItem(key); } catch (e) { return null; }
-  }
-  function storageSet(key, value) {
-    try { window.localStorage.setItem(key, value); } catch (e) { /* private mode: ignore */ }
   }
 
   /* Korean is the default; "auto" is English only when the browser asks for English. */
@@ -323,7 +320,6 @@
     document.querySelectorAll("[data-n-label]").forEach(function (el) { el.setAttribute("aria-label", t(el.getAttribute("data-n-label"))); });
     document.querySelectorAll("[data-n-ph]").forEach(function (el) { el.setAttribute("placeholder", t(el.getAttribute("data-n-ph"))); });
     document.querySelectorAll("[data-n-title]").forEach(function (el) { el.setAttribute("title", t(el.getAttribute("data-n-title"))); });
-    $("lang-toggle").textContent = t("lang.other");
     $("check-all").setAttribute("aria-label", t("list.selectAll"));
     $("tags-label").textContent = t("edit.tags");
     renderHelp();
@@ -1171,9 +1167,9 @@
     if (isDirty()) { event.preventDefault(); event.returnValue = t("edit.dirty"); }
   });
 
-  $("lang-toggle").addEventListener("click", function () {
-    lang = lang === "ko" ? "en" : "ko";
-    storageSet("sunreeview.lang", lang);
+  // The language choice lives in the shared top bar (chrome.js), which fires this event.
+  window.addEventListener("sunreeview:prefs", function () {
+    lang = detectLang();
     applyStatic();
     renderList(true);
     if (S.edit && !S.edit.isNew) {

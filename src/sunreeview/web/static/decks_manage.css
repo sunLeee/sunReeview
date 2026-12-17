@@ -36,6 +36,16 @@
 .btn.danger:hover { filter: brightness(0.92); background: var(--again-solid); }
 .btn.danger-outline { color: var(--error-fg); border-color: var(--error-bd); background: var(--error-bg); }
 .btn.danger-outline:hover { filter: brightness(0.96); background: var(--error-bg); }
+/* style.css gives every plain dialog button a surface background, which would turn the white
+   text of the delete button white on white. The :not() pair repeats its specificity. */
+dialog .btn.danger:not(.primary):not(.ghost),
+dialog .btn.danger:not(.primary):not(.ghost):hover:not(:disabled) {
+  background: var(--again-solid); border-color: var(--again-solid);
+}
+dialog .btn.danger-outline:not(.primary):not(.ghost),
+dialog .btn.danger-outline:not(.primary):not(.ghost):hover:not(:disabled) {
+  background: var(--error-bg); border-color: var(--error-bd);
+}
 
 .dm-dialog .dm-lead { font-weight: 600; margin: 0; }
 .dm-dialog p { margin: 0; }

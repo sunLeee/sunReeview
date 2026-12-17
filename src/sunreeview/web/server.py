@@ -31,6 +31,7 @@ from starlette.routing import Route
 from sunreeview import catalog
 from sunreeview.stats.teacher import OpsReader
 from sunreeview.store.contentrepo import RepoFormatError, RepoPathError
+from sunreeview.store.fsutil import O_BINARY, replace_file
 from sunreeview.web.app import create_app
 from sunreeview.web.backend import StudyBackend
 from sunreeview.web.instance import InstanceLock, app_data_dir
@@ -171,9 +172,21 @@ def _bind(port: int) -> socket.socket:
 
 
 def _write_private_file(path: Path, text: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
+    """Publish ``text`` at ``path`` in one step, so a watcher never reads a half-written file.
+
+    A caller that polls for the launch file may open it the moment it exists. Creating the final
+    name first and writing after left a window where that read returned an empty string.
+    """
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_BINARY, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(text.encode("utf-8"))
+        replace_file(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def serve(

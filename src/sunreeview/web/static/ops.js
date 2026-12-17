@@ -12,7 +12,7 @@
 
   var DICT = {
     ko: {
-      skip: "본문으로 건너뛰기", tag: "운영자", theme: "테마",
+      skip: "본문으로 건너뛰기", tag: "운영자",
       "nav.learners": "학습자", "nav.cohort": "코호트", "nav.metrics": "지표 28개",
       banner: "읽기 전용 화면입니다. 모든 값은 학습자의 자기 보고 기록입니다. 기준일 {asof}, 오늘 {today}.",
       "banner.none": "읽기 전용 화면입니다. 모든 값은 학습자의 자기 보고 기록입니다. 오늘 {today}.",
@@ -101,7 +101,7 @@
       "dispatch.failed": "검증 실행을 요청하지 못했습니다."
     },
     en: {
-      skip: "Skip to content", tag: "Operator", theme: "Theme",
+      skip: "Skip to content", tag: "Operator",
       "nav.learners": "Learners", "nav.cohort": "Cohort", "nav.metrics": "28 metrics",
       banner: "Read-only. Every value is self-reported by learners. As of {asof}, today {today}.",
       "banner.none": "Read-only. Every value is self-reported by learners. Today {today}.",
@@ -197,15 +197,21 @@
   };
   var METRIC_CLASS = { ok: "good", partial: "warn", unavailable: "bad" };
 
-  var lang = storageGet("sunreeview.lang");
-  lang = lang === "en" ? "en" : "ko";
+  var lang = detectLang();
   var main = document.getElementById("main");
   var decksInfo = {};
 
   /* ---------- helpers ---------- */
 
   function storageGet(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
-  function storageSet(key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* ignore */ } }
+
+  /* Korean is the default; "auto" is English only when the browser asks for English. */
+  function detectLang() {
+    var saved = storageGet("sunreeview.lang");
+    if (saved === "ko" || saved === "en") { return saved; }
+    var first = String((navigator.languages && navigator.languages[0]) || navigator.language || "ko");
+    return first.toLowerCase().indexOf("en") === 0 ? "en" : "ko";
+  }
 
   function t(key, vars) {
     var text = (DICT[lang] && DICT[lang][key]) || DICT.ko[key] || key;
@@ -786,18 +792,13 @@
     document.querySelectorAll("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
   }
 
-  document.getElementById("toggle-lang").addEventListener("click", function () {
-    lang = lang === "ko" ? "en" : "ko";
-    storageSet("sunreeview.lang", lang);
+  // Language and theme are chosen in the shared top bar (chrome.js), which fires this event.
+  window.addEventListener("sunreeview:prefs", function () {
+    lang = detectLang();
+    applyTheme();
     applyStaticText();
     renderDispatch();
     route();
-  });
-  document.getElementById("toggle-theme").addEventListener("click", function () {
-    var order = ["auto", "light", "dark"];
-    var cur = storageGet("sunreeview.theme") || "auto";
-    storageSet("sunreeview.theme", order[(order.indexOf(cur) + 1) % 3]);
-    applyTheme();
   });
   window.addEventListener("hashchange", route);
   applyTheme();
