@@ -202,7 +202,9 @@ def _handler(world: World) -> type[BaseHTTPRequestHandler]:
             if world.sync_failures:
                 status = world.sync_failures.pop(0)
                 headers = {"Retry-After": world.retry_after} if world.retry_after else {}
-                self.reply(status, {"code": "E_BUSY"}, headers)
+                code = {403: "E_SYNC_OFF", 422: "E_SCHEMA", 426: "E_CONSENT"}.get(status, "E_BUSY")
+                body = {"code": code, "path": "events/x", "line": 12, "detail": "unknown key"}
+                self.reply(status, body, headers)
                 return
             if world.force_409:
                 world.force_409 -= 1

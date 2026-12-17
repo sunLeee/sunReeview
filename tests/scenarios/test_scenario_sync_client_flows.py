@@ -267,3 +267,46 @@ def _line(seq: int, ivl: int, model: bytes) -> bytes:
 
     ts = ev.parse_line(model.split(b"\n")[0], device_id=DEV_A).ts + 100_000 + seq
     return ev.serialize_line(make_rev(seq, ts, ivl), device_id=DEV_A)
+
+
+def test_c5_rejection_refresh_erasure_and_logout(tmp_path: Path) -> None:
+    """A 422 is shown and not retried, a token near expiry rotates, erasure and logout work."""
+    world = World()
+    with FakeServer(world) as server:
+        me = Learner(tmp_path, server)
+        me.login()
+        me.consent()
+        me.study(1, 2)
+
+        world.sync_failures = [422]
+        rejected = me.mgr.sync_now()
+        error = rejected["error"]
+        assert not rejected["ok"] and (error["code"], error["status"]) == ("E_SCHEMA", 422)
+        assert (error["path"], error["line"]) == ("events/x", 12)
+        assert len(world.sync_bodies) == 1 and me.clock.sleeps == []  # no retry
+        assert world.files == {} and me.mgr.sync_status()["unsent_lines"] == 2
+        assert me.mgr.sync_status()["last_error"]["code"] == "E_SCHEMA"
+
+        # Eight hours later the access token is old: it rotates before the call (S9).
+        me.clock.advance(8 * 3600 - 300)
+        first_refresh = world.refresh_token
+        assert me.mgr.sync_now()["sent_lines"] == 2
+        assert world.refreshes == 1 and world.refresh_token != first_refresh
+        stored = json.loads((tmp_path / "sunreeview" / "sync-auth.json").read_text())
+        assert stored["refresh_token"] == world.refresh_token  # the new pair is saved
+        assert me.mgr.sync_status()["last_error"] is None
+
+        # Erasure while the relay is down stays open and is sent by the next sync (T11).
+        world.down = True
+        asked = me.mgr.request_erasure()
+        assert not asked["ok"] and me.mgr.sync_status()["state"] == "K4"
+        assert world.erasures == 0
+        world.down = False
+        assert me.mgr.sync_now()["erasure_sent"] and world.erasures == 1
+        assert world.profile is not None and world.profile["sync"]["enabled"] is False
+        assert me.mgr.sync_now()["erasure_sent"] is False and world.erasures == 1
+
+        me.mgr.logout()
+        status = me.mgr.sync_status()
+        assert status["logged_in"] is False and status["github_id"] is None
+        assert me.own_files()  # local learning records stay
