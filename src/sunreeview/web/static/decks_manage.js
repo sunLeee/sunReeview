@@ -37,7 +37,7 @@
       resetDo: "초기화",
       resetDone: "{n}장을 새 카드로 되돌렸습니다.",
       delTitle: "덱 삭제",
-      delBody1: "'{name}' 덱{sub}과 그 노트를 휴지통으로 옮깁니다. 노트는 휴지통에서 복원할 수 있습니다.",
+      delBody1: "'{name}' 덱{sub}{and} 그 노트를 휴지통으로 옮깁니다. 노트는 휴지통에서 복원할 수 있습니다.",
       delBody2: "학습 기록(복습 이력과 통계)은 지워지지 않고 남습니다. 미디어 파일도 지우지 않습니다.",
       delBody3: "삭제한 덱은 학습 목록과 오늘의 큐에서 바로 빠집니다.",
       delDo: "휴지통으로 이동",
@@ -263,6 +263,12 @@
     return extra > 0 ? tr("subDecks", { n: extra }) : "";
   }
 
+  // "and" particle that follows the deck phrase of the delete text (Korean only).
+  function andParticle(name) {
+    if (lang() !== "ko") { return ""; }
+    return window.srI18n.josa("덱" + subText(name), "과/와");
+  }
+
   function cardCount(deckId) {
     return api("GET", "/api/decks").then(function (body) {
       var found = (body.decks || []).filter(function (d) { return d.deck_id === deckId; })[0];
@@ -337,7 +343,7 @@
     confirmDialog({
       title: tr("delTitle"),
       paragraphs: [
-        tr("delBody1", { name: deck.name, sub: subText(deck.name) }),
+        tr("delBody1", { name: deck.name, sub: subText(deck.name), and: andParticle(deck.name) }),
         tr("delBody2"), tr("delBody3")
       ],
       action: tr("delDo"),

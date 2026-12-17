@@ -201,6 +201,11 @@
       "err.reject": "서버가 기록을 받지 않았습니다.",
       "err.rejectAt": "{path}의 {line}번째 줄: {detail}",
       "err.sync_unavailable": "이 앱은 로컬만 사용합니다. 동기화가 설정되지 않아 아무것도 보내지 않습니다.",
+      "local.title": "이 앱은 로컬로만 동작합니다",
+      "local.body": "학습 기록은 모두 이 컴퓨터에 남고, 밖으로 아무것도 보내지 않습니다. 학습은 그대로 쓰실 수 있습니다.",
+      "local.how": "동기화를 켜려면 앱 설정으로 로그인 준비를 먼저 해야 합니다. 준비되면 이 화면에서 로그인할 수 있습니다.",
+      "local.back": "덱 목록으로",
+      "local.details": "기술 정보",
       "err.network": "앱에 연결할 수 없습니다. 앱이 실행 중인지 확인해 주세요.",
       "err.generic": "문제가 생겼습니다. 다시 시도해 주세요.",
       "err.code": "오류 코드 {code}",
@@ -416,6 +421,11 @@
       "err.reject": "The server did not accept the records.",
       "err.rejectAt": "{path}, line {line}: {detail}",
       "err.sync_unavailable": "This app is local only. Sync is not set up, so nothing is sent.",
+      "local.title": "This app works locally only",
+      "local.body": "Your study records stay on this computer and nothing is sent out. Studying works as usual.",
+      "local.how": "To turn sync on, the app settings must prepare the login first. Then you can log in on this screen.",
+      "local.back": "Back to decks",
+      "local.details": "Technical details",
       "err.network": "Cannot reach the app. Is it still running?",
       "err.generic": "Something went wrong. Please try again.",
       "err.code": "Error code {code}",
@@ -616,6 +626,18 @@
 
   /* ---------- rendering ---------- */
 
+  // Sync is not set up in this build: a calm explanation, no error and no retry button.
+  function localOnlyNode(error) {
+    return h("div", { class: "local-only" },
+      h("h2", {}, t("local.title")),
+      h("p", {}, t("local.body")),
+      h("p", { class: "muted" }, t("local.how")),
+      h("p", {}, h("a", { class: "btn", href: "/" }, t("local.back"))),
+      h("details", { class: "small muted" },
+        h("summary", {}, t("local.details")),
+        h("code", {}, t("err.code", { code: error.code }))));
+  }
+
   function render() {
     var status = S.status;
     clear($("view"));
@@ -624,7 +646,9 @@
     clear($("demo-panel"));
     $("demo-panel").hidden = true;
     if (!status) {
-      if (S.loadError) {
+      if (S.loadError && S.loadError.code === "sync_unavailable") {
+        $("status-card").append(localOnlyNode(S.loadError));
+      } else if (S.loadError) {
         // Local-only build: the permanent public warning still shows, in the otherwise empty card.
         $("status-card").append(h("p", { class: "notice warn public-note", id: "public-warning" }, t("warn.public")));
         $("notice-area").append(noticeNode(S.loadError));

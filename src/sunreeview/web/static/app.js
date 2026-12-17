@@ -579,23 +579,26 @@
     var before = deckMemory && deckMemory[deck.deck_id];
     function changed(kind) { return !!before && before[kind] !== counts[kind]; }
     var finished = counts.new + counts.learn + counts.review === 0;
+    var empty = finished && deck.total_cards === 0;
     var depth = Math.max(0, (deck.path || []).length - 1);
     var label = (deck.path && deck.path.length ? deck.path[deck.path.length - 1] : deck.name);
     var nameCell = h("div", { class: "deck-name" }, label,
       h("div", { class: "deck-sub" },
-        finished
+        empty ? t("decks.noCards") : finished
           ? (deck.next_due_label ? t("decks.nextDue", { when: formatSpan(deck.next_due_label) })
                                  : t("decks.doneToday"))
           : t("decks.cards", { n: fmtNum(deck.total_cards) })));
     nameCell.style.setProperty("--depth", String(depth));
-    var numbers = finished
+    var numbers = empty
+      ? [h("span", { class: "muted", "aria-hidden": "true" }, "\u2014")]
+      : finished
       ? [h("span", { class: "done-chip" }, icon("check"), t("decks.done"))]
       : [countCell("new", counts.new, changed("new")),
          countCell("learn", counts.learn, changed("learn")),
          countCell("review", counts.review, changed("review"))];
     var isNew = !!deckMemory && !before;
     var row = h("li", {
-      class: "deck-row " + (finished ? "is-done" : "has-due") + (isNew ? " flash" : "") +
+      class: "deck-row " + (empty ? "is-empty" : finished ? "is-done" : "has-due") + (isNew ? " flash" : "") +
         (intro && index < INTRO_ROWS ? " rise" : ""),
       "data-deck-id": deck.deck_id,
       "data-deck-name": deck.name
@@ -603,11 +606,12 @@
       h("div", { class: "deck-action" },
         h("button", {
           type: "button", class: "btn" + (finished ? "" : " primary"),
+          disabled: empty,
           "aria-label": t("decks.studyLabel", { name: deck.name }),
           onclick: function () {
             window.location.hash = "#/study/" + encodeURIComponent(deck.deck_id);
           }
-        }, h("span", { class: "collapse-sm" }, t(finished ? "decks.studyMore" : "decks.study")),
+        }, h("span", { class: "collapse-sm" }, t(finished && !empty ? "decks.studyMore" : "decks.study")),
         icon("play"))));
     if (intro && index < INTRO_ROWS) { row.style.setProperty("--i", String(index)); }
     return row;
@@ -1534,8 +1538,12 @@
     if (warnings.length > 0) {
       var list = h("ul", { class: "warn-list" });
       warnings.forEach(function (w) {
-        list.append(h("li", null, h("code", null, w.code), " ", w.message,
-          w.source_ref ? " (" + w.source_ref + ")" : ""));
+        var key = "import.warn." + w.code;
+        var raw = w.code + ": " + w.message + (w.source_ref ? " (" + w.source_ref + ")" : "");
+        list.append(h("li", null,
+          h("span", null, t(window.srI18n.has(key) ? key : "import.warn.unknown")),
+          h("details", { class: "warn-raw" },
+            h("summary", null, t("import.warn.raw")), h("code", null, raw))));
       });
       parts.push(h("details", { class: "notice warn warn-details" },
         h("summary", null, t("import.warnings", { n: fmtNum(warnings.length) })), list));
