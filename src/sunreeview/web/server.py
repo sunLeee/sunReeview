@@ -221,10 +221,13 @@ def _serve(
     window_runner: WindowRunner | None,
     ops: OpsReader | None,
 ) -> int:
+    sync_backend = None
     if demo and backend is None:
         from sunreeview.web.demo_settings import DemoSettingsBackend
+        from sunreeview.web.demo_sync import DemoSyncBackend
 
         backend = DemoSettingsBackend()
+        sync_backend = DemoSyncBackend()
     lock = InstanceLock(data_dir)
     if not lock.acquire():
         _announce_running_instance(lock)
@@ -251,6 +254,7 @@ def _serve(
             backend=backend,
             extra_routes=extra_routes,
             ops=ops,
+            sync_backend=sync_backend,
         )
         policy = app.state.policy
         config = uvicorn.Config(

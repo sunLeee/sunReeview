@@ -38,6 +38,7 @@ from sunreeview.web.security import (
 from sunreeview.web.settings_api import SettingsApi
 from sunreeview.web.stats_api import StatsApi
 from sunreeview.web.study_api import DEFAULT_MAX_UPLOAD_BYTES, UPLOAD_PATH, StudyApi
+from sunreeview.web.sync_api import SyncApi, SyncBackend
 
 LOGGER_NAME = "sunreeview.web"
 
@@ -66,6 +67,7 @@ def create_app(
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
     extra_routes: Sequence[Route] = (),
     ops: OpsReader | None = None,
+    sync_backend: SyncBackend | None = None,
 ) -> Starlette:
     """Build the app for a server that listens on ``127.0.0.1:<port>``.
 
@@ -78,6 +80,8 @@ def create_app(
     serves ``media_dir``. ``max_upload_bytes`` is the cap of the import upload route only; every
     other body stays under ``max_body_bytes``. ``ops`` mounts the read-only operator dashboard
     (``web.ops_api``); it also answers ``/`` when there is no study backend.
+    ``sync_backend`` serves the sync and consent screen; without one the ``/api/sync/*`` routes
+    answer 501.
     """
     validate_bind_host(host)
     if not 1 <= port <= 65535:
@@ -131,6 +135,7 @@ def create_app(
         *SettingsApi(backend, call=study._call, logger=policy.logger).routes(),
         *extra_routes,
         *StatsApi(backend, logger=policy.logger).routes(),
+        *SyncApi(sync_backend, logger=policy.logger).routes(),
     ]
     if backend is None:
         routes.append(Route("/media/{path:path}", media, methods=["GET"]))
