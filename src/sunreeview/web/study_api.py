@@ -70,7 +70,10 @@ _FRAME_BASE_CSS = (
     "html{background:#ffffff}html.night_mode{background:#181b24}"
     "body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans KR',sans-serif;"
     "font-size:22px;line-height:1.5;text-align:center;color:#1f2937}"
-    "body.nightMode{color:#e5e7eb}"
+    # Two classes beat a notetype's plain ".card{color:black;background-color:white}", so a dark
+    # card is never light text on a white card. A notetype's own ".nightMode.card" rule comes later
+    # and still wins.
+    "body.nightMode,body.nightMode.card{color:#e5e7eb;background-color:#181b24}"
     "#sr-card{display:flow-root;padding:24px 20px;overflow-wrap:anywhere}"
     "img{max-width:100%;height:auto}"
     ".cloze{font-weight:bold;color:#2563eb}"
