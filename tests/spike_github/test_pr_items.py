@@ -23,6 +23,12 @@ from scripts import check_spike_report
 from scripts.spike_github import __main__ as cli
 from scripts.spike_github import core, s_pr
 
+# The spike tool is for the owner's macOS: its guard refuses on Windows (2026-12-17 decision),
+# so no item can run there. test_core.py pins that refusal.
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="needs POSIX file modes; the spike tool refuses on Windows"
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "scenarios"))
 

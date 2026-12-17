@@ -15,8 +15,9 @@ module is their only writer. It provides
   ``resolve_device_fork``, which does steps 3 to 6 of 9.6 (move the unsent lines to a new
   device id, restore the old files to the server's bytes).
 
-Only the standard library is used. Windows locking is not implemented: it lives behind
-``WriterLock`` and raises ``NotImplementedError`` (6.10 rule 6, K10).
+Only the standard library is used. The writer lock lives behind ``WriterLock``: ``flock`` on
+POSIX and ``msvcrt.locking`` on Windows (6.10 rule 6, K10; 2026-12-17 decision: Windows is
+supported). Files are opened in binary mode so Windows never turns LF into CRLF.
 
 Rules the writer keeps (and the tests check):
 
@@ -41,6 +42,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from types import TracebackType
+from typing import Any
 
 from sunreeview.events import (
     DEFAULT_LIMITS,
@@ -74,12 +76,25 @@ from sunreeview.ids import (
     new_device_id,
     split_event_id,
 )
+from sunreeview.store import fsutil
+from sunreeview.store.fsutil import O_BINARY, replace_file
 from sunreeview.store.lines import parse_stored_line
 
-try:  # POSIX only. Windows support is not implemented (6.10 rule 6).
-    import fcntl
+# Both lock modules are typed ``Any`` because each exists on one platform family only, and
+# tests swap in fakes.
+try:  # POSIX only. Windows uses ``msvcrt`` below (6.10 rule 6).
+    import fcntl as _fcntl_module
+
+    fcntl: Any = _fcntl_module
 except ImportError:  # pragma: no cover - exercised only on Windows
-    fcntl = None  # type: ignore[assignment]
+    fcntl = None
+
+try:  # Windows only.
+    import msvcrt as _msvcrt_module
+
+    msvcrt: Any = _msvcrt_module
+except ImportError:
+    msvcrt = None
 
 __all__ = [
     "AppendError",
@@ -109,6 +124,8 @@ __all__ = [
 ]
 
 _FILE_MODE = 0o644
+_LOCK_BYTES = 1
+"""Length of the byte region that ``msvcrt.locking`` locks at offset 0 of the lock file."""
 _F_FULLFSYNC = 51
 """``F_FULLFSYNC`` on macOS (``fcntl`` exposes it, the number is the fallback)."""
 
@@ -178,7 +195,13 @@ def full_fsync(fd: int) -> None:
 
 
 def fsync_dir(path: Path) -> None:
-    """Flush a directory entry (a new file or folder) to stable storage."""
+    """Flush a directory entry (a new file or folder) to stable storage.
+
+    Windows cannot open a directory with ``os.open`` and has no directory fsync: it is a no-op
+    there. NTFS journals the entry itself; the file data was flushed through its own handle.
+    """
+    if fsutil.IS_WINDOWS:
+        return
     fd = os.open(path, os.O_RDONLY)
     try:
         try:
@@ -210,12 +233,34 @@ class AppendError(OSError):
     """
 
 
+def _lock_fd(fd: int) -> None:
+    """Take the exclusive lock on ``fd`` without waiting. Raise ``OSError`` if it is held."""
+    if msvcrt is not None:
+        # ``msvcrt.locking`` locks from the current position, so go to the start first.
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, _LOCK_BYTES)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock_fd(fd: int) -> None:
+    """Drop the lock taken by ``_lock_fd``."""
+    if msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, _LOCK_BYTES)
+    elif fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
 class WriterLock:
     """An exclusive, non-inherited lock on the ``lock`` file of a data directory.
 
     POSIX uses ``flock``. It is tied to the open file description, so a second
-    ``WriterLock`` on the same path is refused even inside one process. The operating
-    system drops it when the process dies. Windows is not implemented.
+    ``WriterLock`` on the same path is refused even inside one process. Windows uses
+    ``msvcrt.locking`` (``LK_NBLCK``) on the first byte of the file; it is tied to the handle,
+    so the refusal inside one process is the same. The operating system drops either lock
+    when the process dies. Nothing else opens or replaces the lock file, and a lock on it
+    does not block ``os.replace`` of other files.
     """
 
     def __init__(self, path: Path) -> None:
@@ -234,22 +279,27 @@ class WriterLock:
         """Take the lock or raise ``WriterLockError``. Retries for ``timeout`` seconds."""
         if self._fd is not None:
             raise WriterLockError(f"lock already held by this object: {self._path}")
-        if fcntl is None:
+        if msvcrt is None and fcntl is None:
             raise NotImplementedError("writer lock is not implemented on this platform (K10)")
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self._path, os.O_RDWR | os.O_CREAT, _FILE_MODE)
+        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | O_BINARY, _FILE_MODE)
         deadline = time.monotonic() + timeout
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError as exc:
-                if time.monotonic() >= deadline:
-                    os.close(fd)
-                    raise WriterLockError(
-                        f"writer lock is held by another writer: {self._path}"
-                    ) from exc
-                time.sleep(0.01)
+        try:
+            while True:
+                try:
+                    _lock_fd(fd)
+                    break
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise WriterLockError(
+                            f"writer lock is held by another writer: {self._path}"
+                        ) from exc
+                    time.sleep(0.01)
+        except BaseException:
+            # Refusal, Ctrl-C during the wait or any other error: the descriptor must not leak.
+            # Windows cannot delete or replace a file that a stray handle keeps open.
+            os.close(fd)
+            raise
         self._fd = fd
 
     def release(self) -> None:
@@ -258,8 +308,8 @@ class WriterLock:
         if fd is None:
             return
         try:
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+            with contextlib.suppress(OSError):
+                _unlock_fd(fd)  # closing the descriptor drops the lock anyway
         finally:
             os.close(fd)
 
@@ -613,7 +663,7 @@ class EventLogWriter:
         if created_dir:
             self._events_dir.mkdir(parents=True, exist_ok=True)
         creating = self._latest != name
-        flags = os.O_WRONLY | os.O_APPEND
+        flags = os.O_WRONLY | os.O_APPEND | O_BINARY
         flags |= os.O_CREAT | os.O_EXCL if creating else 0
         fd = os.open(path, flags, _FILE_MODE)
         try:
@@ -623,19 +673,23 @@ class EventLogWriter:
                 if self._durable:
                     full_fsync(fd)
             except BaseException as exc:
-                # Undo a partial write so the file keeps ending with a complete line. A file
-                # this call created is removed: an empty leftover would make every later
-                # append in this process fail on ``O_EXCL``.
+                # Undo a partial write so the file keeps ending with a complete line.
                 with contextlib.suppress(OSError):
-                    if creating:
+                    os.ftruncate(fd, size)
+                if creating:
+                    # A file this call created is removed: an empty leftover would make
+                    # every later append fail on ``O_EXCL``. Windows cannot delete an open
+                    # file, so close it first.
+                    os.close(fd)
+                    fd = -1
+                    with contextlib.suppress(OSError):
                         os.unlink(path)
-                    else:
-                        os.ftruncate(fd, size)
                 if isinstance(exc, OSError):
                     raise AppendError(exc.errno, f"append failed: {exc.strerror or exc}") from exc
                 raise
         finally:
-            os.close(fd)
+            if fd >= 0:
+                os.close(fd)
         # The line is durable in its file: the writer state follows now, so a failure of the
         # directory flush below can never make the next append reuse this seq.
         self._latest = name
@@ -682,7 +736,7 @@ class EventLogWriter:
         becomes empty: its only content is a truncated line, which readers ignore.
         """
         try:
-            fd = os.open(path, os.O_RDWR)
+            fd = os.open(path, os.O_RDWR | O_BINARY)
         except FileNotFoundError:
             return 0
         try:
@@ -713,7 +767,9 @@ def _complete_size(fd: int, size: int) -> int:
     end = size
     while end > 0:
         start = max(0, end - _TAIL_CHUNK)
-        chunk = os.pread(fd, end - start, start)
+        # ``os.pread`` does not exist on Windows; seek and read work everywhere here.
+        os.lseek(fd, start, os.SEEK_SET)
+        chunk = os.read(fd, end - start)
         cut = chunk.rfind(b"\n")
         if cut >= 0:
             return start + cut + 1
@@ -914,7 +970,7 @@ def _hits(merged: list[tuple[int, int]], lo: int, hi: int) -> bool:
 def _write_file_atomic(path: Path, data: bytes, *, durable: bool) -> None:
     """Write ``data`` to ``path`` through a temporary file, flush it and rename it over."""
     tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _FILE_MODE)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, _FILE_MODE)
     try:
         try:
             _write_all(fd, data)
@@ -922,7 +978,7 @@ def _write_file_atomic(path: Path, data: bytes, *, durable: bool) -> None:
                 full_fsync(fd)
         finally:
             os.close(fd)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)

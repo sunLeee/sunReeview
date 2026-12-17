@@ -170,7 +170,7 @@ def _bind(port: int) -> socket.socket:
 
 def _write_private_file(path: Path, text: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
 
 
@@ -382,7 +382,9 @@ def _install_signal_handlers(stop: threading.Event) -> None:
     def handler(signum: int, frame: FrameType | None) -> None:
         stop.set()
 
-    for name in ("SIGINT", "SIGTERM"):
+    # SIGBREAK exists on Windows only. A parent cannot send SIGTERM there (it is a hard kill),
+    # so CTRL_BREAK_EVENT is the one way to ask this process to shut down cleanly.
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
         sig = getattr(signal, name, None)
         if sig is not None:
             signal.signal(sig, handler)
@@ -407,7 +409,7 @@ def write_redirect_page(directory: Path, url: str) -> Path:
         "<title>sunReeview</title></head><body></body></html>\n"
     )
     fd, name = tempfile.mkstemp(prefix="launch-", suffix=".html", dir=directory)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(page)
     return Path(name)
 

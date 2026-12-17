@@ -28,6 +28,7 @@ from typing import Any
 
 from sunreeview.ids import DEVICE_ID_RE
 from sunreeview.store.eventlog import fsync_dir, full_fsync
+from sunreeview.store.fsutil import O_BINARY, replace_file
 
 __all__ = ["DeviceInfo", "FileOffset", "SyncState", "atomic_write"]
 
@@ -38,7 +39,7 @@ def atomic_write(path: Path, data: bytes, mode: int = 0o644) -> None:
     """Write ``data`` through a temporary file, flush it and rename it over ``path``."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, mode)
     try:
         try:
             view = memoryview(data)
@@ -47,7 +48,7 @@ def atomic_write(path: Path, data: bytes, mode: int = 0o644) -> None:
             full_fsync(fd)
         finally:
             os.close(fd)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
         fsync_dir(path.parent)
     except BaseException:
         with contextlib.suppress(OSError):

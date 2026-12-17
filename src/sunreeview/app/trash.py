@@ -38,6 +38,8 @@ from typing import Any
 
 from sunreeview import ids
 from sunreeview.app.deckstore import DECK_SEP, DeckInfo, DeckStore, deck_path_of
+from sunreeview.store import fsutil
+from sunreeview.store.fsutil import replace_file
 
 MANIFEST = "trash.json"
 TRASH_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}-[0-9]{8}T[0-9]{6}Z(?:-[0-9]{1,3})?")
@@ -140,12 +142,14 @@ def _write_json(path: Path, value: Any) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 
 
 def _fsync_dir(path: Path) -> None:
+    if fsutil.IS_WINDOWS:  # a directory cannot be opened for a flush there
+        return
     try:
         fd = os.open(path, os.O_RDONLY)
     except OSError:

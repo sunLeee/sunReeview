@@ -24,6 +24,12 @@ jobs:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # Windows is recorded, not required (plan 5.13). The summary step below writes its result.
+    # 2026-12-17 decision: Windows must be supported. Do NOT make it required yet. Remove the
+    # `continue-on-error` line only after all of these hold on a pushed branch:
+    #   1. The windows-latest job is green on three CI runs in a row (no flaky test).
+    #   2. No test is skipped for Windows except the spike tool tests (the owner runs the spike
+    #      tool on macOS, so its guard refuses on Windows by design).
+    #   3. The branch protection rule lists "test (windows-latest)" as a required check.
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     timeout-minutes: 20
     strategy:

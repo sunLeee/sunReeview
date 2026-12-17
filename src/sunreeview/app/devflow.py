@@ -39,10 +39,25 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-try:  # POSIX only, like the writer lock (6.10 rule 6).
-    import fcntl
+from sunreeview.store.fsutil import O_BINARY, replace_file
+
+# Typed ``Any``: each module exists on one platform family only (as in the writer lock).
+try:  # POSIX.
+    import fcntl as _fcntl_module
+
+    fcntl: Any = _fcntl_module
 except ImportError:  # pragma: no cover - exercised only on Windows
-    fcntl = None  # type: ignore[assignment]
+    fcntl = None
+
+try:  # Windows.
+    import msvcrt as _msvcrt_module
+
+    msvcrt: Any = _msvcrt_module
+except ImportError:
+    msvcrt = None
+
+_LOCK_WAIT_S = 30.0
+"""How long a second process waits for the token lock on Windows before it gives up."""
 
 __all__ = [
     "GITHUB_BASE",
@@ -139,6 +154,20 @@ class TokenSet:
         return self.expires_at is not None and now >= self.expires_at - margin
 
 
+def _lock_windows(fd: int) -> None:
+    """Wait for the exclusive lock on byte 0 of ``fd``. Raise ``OSError`` after ``_LOCK_WAIT_S``."""
+    deadline = time.monotonic() + _LOCK_WAIT_S
+    while True:
+        os.lseek(fd, 0, os.SEEK_SET)  # ``msvcrt.locking`` locks from the current position
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 class TokenStore:
     """The token file (mode 0600) with an advisory lock file next to it (S9).
 
@@ -154,17 +183,24 @@ class TokenStore:
     def locked(self) -> Iterator[None]:
         """Hold the cross-process lock. A second process waits for the first (S9)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self._lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+        fd = os.open(self._lock_path, os.O_RDWR | os.O_CREAT | O_BINARY, 0o600)
         try:
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
-        finally:
             try:
-                if fcntl is not None:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                if msvcrt is not None:
+                    _lock_windows(fd)
+                elif fcntl is not None:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                yield
             finally:
-                os.close(fd)
+                # Closing the descriptor drops the lock; the explicit unlock only keeps it short.
+                with contextlib.suppress(OSError):
+                    if msvcrt is not None:
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    elif fcntl is not None:
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
     def read_raw(self) -> dict[str, Any]:
         try:
@@ -223,14 +259,14 @@ class TokenStore:
     def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(f".{self.path.name}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, 0o600)
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(json.dumps(data, sort_keys=True).encode("utf-8"))
                 handle.flush()
                 os.fsync(handle.fileno())
             os.chmod(tmp, 0o600)
-            os.replace(tmp, self.path)
+            replace_file(tmp, self.path)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)

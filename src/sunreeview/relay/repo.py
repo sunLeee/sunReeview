@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sunreeview.relay.credentials import GitCredentials, NoCredentials
+from sunreeview.store.fsutil import replace_file
 
 BRANCH_RE = re.compile(r"learner/([1-9][0-9]{0,15})")
 RELAY_NAME = "sunreeview-relay"
@@ -216,7 +217,7 @@ class RecordsClone:
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_name(f".{target.name}.tmp")
             tmp.write_bytes(data)
-            os.replace(tmp, target)
+            replace_file(tmp, target)
             rels.append(rel_path)
         self.run("add", "--", *rels)
         if self.run("diff", "--cached", "--quiet", check=False).returncode == 0:

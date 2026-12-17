@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sunreeview.render.textutil import strip_html
+from sunreeview.store.fsutil import replace_file
 
 WARNING = "latex_not_rendered"
 MAX_MATH_SPAN = 100_000  # a longer \( \) span is left alone
@@ -268,7 +269,7 @@ def make_image(tex: str, media_dir: Path) -> str | None:
         return None
     with tempfile.TemporaryDirectory(prefix="sunreeview-latex-") as tmp:
         folder = Path(tmp)
-        (folder / "tmp.tex").write_text(HEADER + tex + FOOTER, encoding="utf-8")
+        (folder / "tmp.tex").write_text(HEADER + tex + FOOTER, encoding="utf-8", newline="\n")
         steps = [
             [latex, "-no-shell-escape", "-halt-on-error", "-interaction=nonstopmode", "tmp.tex"],
             [dvipng, "-bg", "Transparent", "-D", "200", "-T", "tight", "tmp.dvi", "-o", "tmp.png"],
@@ -278,7 +279,7 @@ def make_image(tex: str, media_dir: Path) -> str | None:
         media_dir.mkdir(parents=True, exist_ok=True)
         part = media_dir / f".{name}.part"
         shutil.copyfile(folder / "tmp.png", part)
-        os.replace(part, target)
+        replace_file(part, target)
     return name
 
 

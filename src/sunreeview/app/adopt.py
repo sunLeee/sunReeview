@@ -16,12 +16,12 @@ Only the standard library is used.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
 from sunreeview.app.syncstate import atomic_write
 from sunreeview.store.eventlog import LocalLayout
+from sunreeview.store.fsutil import replace_file
 
 __all__ = ["LOCAL_LEARNER_ID", "active_github_id", "adopt_local", "learner_layout"]
 
@@ -53,7 +53,7 @@ def _finish_move(data_dir: Path, gid: int) -> LocalLayout:
     old = _old_dir(data_dir)
     if old.is_dir() and not new.data_dir.exists():
         new.data_dir.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(old, new.data_dir)
+        replace_file(old, new.data_dir)
     return new
 
 

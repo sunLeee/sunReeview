@@ -18,7 +18,9 @@ from _eventlog_helpers import DEV, T0, layout_of, make_writer
 from sunreeview.store import eventlog as el
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
-POSIX_ONLY = pytest.mark.skipif(el.fcntl is None, reason="POSIX file locks")
+POSIX_ONLY = pytest.mark.skipif(
+    el.fcntl is None and el.msvcrt is None, reason="no file locks on this platform"
+)
 
 HOLDER = textwrap.dedent(
     """

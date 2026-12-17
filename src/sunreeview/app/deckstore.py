@@ -31,6 +31,7 @@ from sunreeview.render.engine import question_is_empty
 from sunreeview.render.types import CardTemplate, Field, Notetype, RenderError
 from sunreeview.render.types import Note as RenderNote
 from sunreeview.store import contentrepo as cr
+from sunreeview.store.fsutil import replace_file
 
 DEFAULT_DECK = "Default"
 DECK_SEP = "::"
@@ -268,7 +269,7 @@ class DeckStore:
         tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
         try:
             tmp.write_bytes(data)
-            os.replace(tmp, path)
+            replace_file(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import stat
+import sys
 from pathlib import Path
 
 from _sync_client_helpers import (
@@ -22,6 +23,13 @@ from _sync_client_helpers import (
 from sunreeview import events as ev
 from sunreeview.app.syncstate import DeviceInfo, SyncState
 from sunreeview.store.profile import CONSENT_ITEMS
+
+
+def _assert_private(path: Path) -> None:
+    """The auth file exists and, on POSIX, is 0600 (Windows has no mode bits; its ACL decides)."""
+    assert path.is_file()
+    if sys.platform != "win32":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def _server_file(world: World, learner: Learner, device: str | None = None) -> bytes:
@@ -51,7 +59,7 @@ def test_c1_login_consent_and_first_sync(tmp_path: Path) -> None:
         poll = me.mgr.login_poll()
         assert poll["status"] == "ok" and poll["github_id"] == GITHUB_ID
         auth = tmp_path / "sunreeview" / "sync-auth.json"
-        assert stat.S_IMODE(auth.stat().st_mode) == 0o600
+        _assert_private(auth)
 
         # Offline study. No consent yet: nothing is created and nothing is sent.
         me.study(1, 2, 3)
@@ -246,7 +254,7 @@ def test_c4_off_on_seal_epoch_and_relogin(tmp_path: Path) -> None:
         status = me.mgr.sync_status()
         assert status["relogin_required"] and not status["logged_in"]
         assert me.own_files(third)  # the local line is still there
-        assert stat.S_IMODE((tmp_path / "sunreeview" / "sync-auth.json").stat().st_mode) == 0o600
+        _assert_private(tmp_path / "sunreeview" / "sync-auth.json")
 
         world.revoked = False
         me.login()
