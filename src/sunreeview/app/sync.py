@@ -1,10 +1,16 @@
-"""The sync engine of the learner app (contract 9.3, 9.4, 9.6, 10.1 to 10.3, 11.2 to 11.4).
+"""The sync engine of the learner app (contract 9.3, 9.4, 9.6, 10.1 to 10.3, 11.2, 11.3, 11.5).
 
 ``SyncManager`` is what the web UI calls. It owns no event writing: the event files of the own
 device are written by the study code (the one writer, 6.10). The manager reads them, sends the
-tail the server does not have, receives the files of other devices and keeps the bookkeeping
+tail the other side does not have, receives the files of other devices and keeps the bookkeeping
 (``sync-state.json``, ``device.json``). The local files are the source of truth: a line is never
 removed or changed here, and a failed send leaves everything as it was (R9: outbox until ack).
+
+The wire is a ``Transport``. The default is profile P (contract 11.5): ``ForkPrTransport`` in
+``gh_transport.py`` commits to the learner's own fork and opens a pull request; there is no
+server. There the offset is acknowledged when the pull request is merged and ``main`` of the
+operator shows the bytes (9.4 step 7). ``RelayTransport`` (profile R, an old design kept for
+tests and for an operator who runs a relay) sends the tail to a relay and is acknowledged at once.
 
 Where things live (``data_dir`` is the app data folder; the layout is ``LocalLayout.for_user``)::
 
@@ -13,8 +19,9 @@ Where things live (``data_dir`` is the app data folder; the layout is ``LocalLay
     <data_dir>/sunreeview/<github id>/sync-state.json, device.json
 
 Network failures never raise out of a public method: the result dict has ``ok`` False and an
-``error`` with a ``code``. Assumptions about the relay and GitHub are marked ``ASSUMPTION(S<n>)``
-and the GitHub ones are all in ``devflow.py`` (the relay answer shapes are here, marked R-api).
+``error`` with a ``code``. Assumptions about GitHub are marked ``ASSUMPTION(S<n>)``: the device
+flow ones are in ``devflow.py``, the REST ones in ``gh_transport.py`` (the relay answer shapes
+are here, marked R-api).
 
 Only the standard library is used.
 """
@@ -27,14 +34,15 @@ import random
 import threading
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from sunreeview import events as ev
 from sunreeview.app.devflow import (
+    GITHUB_BASE,
     DeviceCode,
     DeviceFlow,
     Http,
@@ -43,6 +51,13 @@ from sunreeview.app.devflow import (
     ReloginRequired,
     TokenStore,
     urllib_http,
+)
+from sunreeview.app.gh_transport import (
+    GITHUB_API_BASE,
+    LABEL_PENDING,
+    ForkGone,
+    ForkPrTransport,
+    TransportAbort,
 )
 from sunreeview.app.syncstate import DeviceInfo, FileOffset, SyncState, atomic_write
 from sunreeview.ids import DEVICE_ID_RE, new_device_id
@@ -90,19 +105,26 @@ NOT_COLLECTED_TEXT: Mapping[str, tuple[str, str]] = {
     "iana_timezone_name": ("시간대 이름", "Time zone name"),
 }
 
+PUBLIC_WARNING = (
+    "공개 경고: 학습 기록은 공개 저장소의 git 이력에 영구히 남고 누구나 읽을 수 있습니다."
+    " 삭제를 요청해도 이력에서 완전히 지울 수 없습니다.",
+    "PUBLIC: your learning records stay forever in the git history of a public repository."
+    " Anyone can read them. A deletion request cannot remove them from the history completely.",
+)
+"""The first line of the consent screen in profile P (contract 10.6, 11.5)."""
+
 AUDIENCE = (
-    "수집한 기록은 운영자와 릴레이 운영자가 봅니다. 이 앱은 당신의 저장소에 접근하지 않습니다.",
-    "The operator and the relay operator can see the data."
-    " This app has no access to your repositories.",
+    "수집한 기록은 인터넷의 누구나 읽습니다. 다른 학습자의 기록도 읽을 수 있습니다."
+    " 로그인 권한(public_repo)은 당신의 모든 공개 저장소에 쓰기를 허용합니다."
+    " 이 앱은 자기 fork 의 학습 브랜치에만 씁니다.",
+    "Anyone on the internet can read the data, and you can read other learners' data."
+    " The login scope (public_repo) allows writing to all your public repositories."
+    " This app writes only to the learner branch of your own fork.",
 )
 
 
-class _Abort(Exception):
-    """Stop the sync run with an error dict (it ends up in ``result['error']``)."""
-
-    def __init__(self, error: dict[str, Any]) -> None:
-        super().__init__(str(error.get("code")))
-        self.error = error
+_Abort = TransportAbort
+"""Stop the sync run with an error dict (it ends up in ``result['error']``)."""
 
 
 def _err(code: str, detail: str, **extra: Any) -> dict[str, Any]:
@@ -111,12 +133,13 @@ def _err(code: str, detail: str, **extra: Any) -> dict[str, Any]:
 
 @dataclass(frozen=True, slots=True)
 class _Server:
-    """The relay's answer to ``GET /v1/state``.
+    """What the other side has (the answer of ``Transport.get_state``).
 
-    R-api ASSUMPTION: the body is ``{"github_id", "login", "roster", "profile", "files":
-    [{"path", "size", "sha256"}], "last_merge_at"}``. Contract 11.4 lists the contents but not
-    the key names. ``github_id`` is how the app learns its numeric id without sending the
-    token anywhere but the relay (ASSUMPTION(S7)).
+    ``files`` maps ``events/<device>/<name>`` to ``(size, sha256)`` of the copy the next
+    commit builds on. ``acked`` (profile P only) is the same for what ``main`` of the operator
+    shows: the merged bytes. R-api ASSUMPTION for the relay: the body of ``GET /v1/state`` is
+    ``{"github_id", "login", "roster", "profile", "files": [{"path", "size", "sha256"}],
+    "last_merge_at"}``. Contract 11.4 lists the contents but not the key names.
     """
 
     github_id: int | None
@@ -125,6 +148,52 @@ class _Server:
     profile: pf.Profile | None
     files: Mapping[str, tuple[int, str]]
     last_merge_at: str | None
+    acked: Mapping[str, tuple[int, str]] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Upload:
+    """One event file to send. ``data`` is the whole local file (complete lines only)."""
+
+    path: str
+    """``events/<device>/<name>``."""
+    base_size: int
+    """The size of the other side's copy, a byte prefix of ``data``."""
+    data: bytes
+
+
+AckFn = Callable[[str, int, str], None]
+
+
+class Transport(Protocol):
+    """The wire of the sync engine. Two exist: ``PrTransport`` (default) and ``RelayTransport``."""
+
+    kind: str
+
+    def whoami(self) -> tuple[int, str | None] | None: ...
+
+    def forget_identity(self) -> None: ...
+
+    def prepare(self, hint: dict[str, Any] | None, res: dict[str, Any]) -> dict[str, Any] | None:
+        """Make the fork and branch, read the pull request of the last run (profile P)."""
+
+    def get_state(self) -> _Server: ...
+
+    def submit(
+        self,
+        uploads: Sequence[_Upload],
+        profile_bytes: bytes | None,
+        res: dict[str, Any],
+        on_ack: AckFn,
+    ) -> str:
+        """Send. ``done``, or ``stale`` when the state must be read again."""
+
+    def fetch(self, path: str) -> bytes: ...
+
+    def erase(self, res: dict[str, Any]) -> None: ...
+
+    def finish(self, res: dict[str, Any]) -> dict[str, Any] | None:
+        """After the push: open the pull request when needed (profile P)."""
 
 
 def _now_stamp(moment: float) -> str:
@@ -149,6 +218,313 @@ def _chunks(data: bytes) -> list[bytes]:
     return out
 
 
+class RelayTransport:
+    """Profile R: send the tail of the files to a relay and get the ack at once (contract 11.4)."""
+
+    kind = "relay"
+
+    def __init__(
+        self,
+        relay_url: str,
+        http: Http,
+        token_provider: Callable[..., str],
+        on_relogin: Callable[[], None],
+        sleep: Callable[[float], None],
+        rng: random.Random,
+    ) -> None:
+        self._relay = relay_url.rstrip("/")
+        self._http = http
+        self._token = token_provider
+        self._on_relogin = on_relogin
+        self._sleep = sleep
+        self._rng = rng
+
+    def forget_identity(self) -> None:
+        return None
+
+    def prepare(self, hint: dict[str, Any] | None, res: dict[str, Any]) -> dict[str, Any] | None:
+        return None
+
+    def finish(self, res: dict[str, Any]) -> dict[str, Any] | None:
+        return None
+
+    def _send(self, method: str, path: str, token: str, body: Any) -> HttpResponse:
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        data: bytes | None = None
+        if body is not None:
+            data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        return self._http(method, self._relay + path, headers, data)
+
+    def _call(self, method: str, path: str, body: Any = None) -> HttpResponse:
+        """One authenticated call. A 401 refreshes the token once; a second 401 ends the login."""
+        token = self._token()
+        response = self._send(method, path, token, body)
+        if response.status == 401:
+            token = self._token(rejected=token)
+            response = self._send(method, path, token, body)
+            if response.status == 401:
+                self._on_relogin()
+                raise ReloginRequired
+        return response
+
+    def _delay(self, attempt: int, response: HttpResponse | None) -> float:
+        if response is not None:
+            wait = response.headers.get("retry-after", "")
+            if wait.strip().isdigit():
+                return min(float(wait), RETRY_AFTER_CAP_S)
+        return float(2**attempt) * self._rng.uniform(0.5, 1.5)
+
+    def _call_retry(self, method: str, path: str, body: Any = None) -> HttpResponse:
+        """``_call`` with the retry rule of 9.3: 429, 503, 5xx and no answer wait and try again."""
+        response: HttpResponse | None = None
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                response = self._call(method, path, body)
+            except NetworkError:
+                response = None
+            if response is not None and not (response.status == 429 or response.status >= 500):
+                return response
+            if attempt < MAX_RETRIES:
+                self._sleep(self._delay(attempt, response))
+        status = response.status if response is not None else None
+        raise _Abort(
+            _err("E_BUSY", "the relay did not answer; the lines stay local", status=status)
+        )
+
+    @staticmethod
+    def _reject(response: HttpResponse) -> _Abort:
+        """Turn a 4xx answer into an error with the relay's code (11.3, no retry)."""
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        body = data if isinstance(data, dict) else {}
+        return _Abort(
+            _err(
+                str(body.get("code") or f"HTTP_{response.status}"),
+                str(body.get("detail") or ""),
+                status=response.status,
+                path=body.get("path"),
+                line=body.get("line"),
+            )
+        )
+
+    def get_state(self) -> _Server:
+        response = self._call_retry("GET", "/v1/state")
+        if response.status != 200:
+            raise self._reject(response)
+        try:
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError
+            files: dict[str, tuple[int, str]] = {}
+            for entry in data.get("files") or []:
+                files[str(entry["path"])] = (int(entry["size"]), str(entry["sha256"]))
+            profile = None
+            if isinstance(data.get("profile"), dict):
+                profile = pf.Profile.from_dict(data["profile"], strict=False)
+            gid = data.get("github_id")
+            return _Server(
+                gid if isinstance(gid, int) and not isinstance(gid, bool) else None,
+                data.get("login") if isinstance(data.get("login"), str) else None,
+                data.get("roster") if isinstance(data.get("roster"), str) else None,
+                profile,
+                files,
+                data.get("last_merge_at") if isinstance(data.get("last_merge_at"), str) else None,
+            )
+        except (ValueError, KeyError, TypeError, pf.ProfileError):
+            raise _Abort(_err("E_PROTOCOL", "unreadable state answer from the relay")) from None
+
+    def whoami(self) -> tuple[int, str | None] | None:
+        """Learn the numeric GitHub id from the relay (ASSUMPTION(S7), plan 1.15)."""
+        server = self.get_state()
+        return (server.github_id, server.login) if server.github_id is not None else None
+
+    def _post_sync(self, body: dict[str, Any], res: dict[str, Any]) -> dict[str, Any] | None:
+        """POST one request. ``None`` means 409: read the state again and plan again (9.5)."""
+        response = self._call_retry("POST", "/v1/sync", body)
+        res["requests"] += 1
+        if response.status == 409:
+            return None
+        if response.status not in (200, 202):
+            raise self._reject(response)  # 403, 422, 426 and the rest: shown, never retried
+        try:
+            data = response.json()
+        except ValueError:
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        if isinstance(data.get("merged"), str):
+            res["merged"] = data["merged"]
+        return data
+
+    def submit(
+        self,
+        uploads: Sequence[_Upload],
+        profile_bytes: bytes | None,
+        res: dict[str, Any],
+        on_ack: AckFn,
+    ) -> str:
+        profile_obj = json.loads(profile_bytes) if profile_bytes is not None else None
+        first = True
+        for up in uploads:
+            hasher = hashlib.sha256(up.data[: up.base_size])
+            pos = up.base_size
+            for chunk in _chunks(up.data[up.base_size :]):
+                body = {
+                    "format_version": 1,
+                    "files": [
+                        {
+                            "path": up.path,
+                            "base": {"size": pos, "sha256": hasher.hexdigest()},
+                            "append": chunk.decode("utf-8"),
+                        }
+                    ],
+                    "profile": profile_obj if first else None,
+                }
+                answer = self._post_sync(body, res)
+                if answer is None:
+                    return "stale"
+                accepted = (answer.get("accepted") or {}).get(up.path)
+                acked = accepted.get("size") if isinstance(accepted, dict) else None
+                hasher.update(chunk)
+                pos += len(chunk)
+                res["sent_lines"] += chunk.count(b"\n")
+                res["sent_bytes"] += len(chunk)
+                if isinstance(acked, int) and acked != pos:
+                    return "stale"
+                on_ack(up.path, pos, hasher.hexdigest())
+                if first and profile_obj is not None:
+                    res["profile_sent"] = True
+                first = False
+        if first and profile_obj is not None:
+            body = {"format_version": 1, "files": [], "profile": profile_obj}
+            if self._post_sync(body, res) is None:
+                return "stale"
+            res["profile_sent"] = True
+        return "done"
+
+    def fetch(self, path: str) -> bytes:
+        query = urllib.parse.urlencode({"path": path, "from": 0})
+        response = self._call_retry("GET", f"/v1/file?{query}")
+        if response.status != 200:
+            raise self._reject(response)
+        return response.body
+
+    def erase(self, res: dict[str, Any]) -> None:
+        """10.5: ``POST /v1/erasure``."""
+        response = self._call_retry("POST", "/v1/erasure", {"format_version": 1})
+        if response.status not in (200, 202):
+            raise self._reject(response)
+
+
+class PrTransport:
+    """Profile P: the engine's view of ``ForkPrTransport`` (contract 11.5).
+
+    The state is the learner folder on the fork branch (what the next commit builds on) and on
+    ``main`` of the operator (what is merged, so acknowledged). A submit is one commit with the
+    complete new files; the tail test (9.4 step 4) is done by the engine against the branch.
+    """
+
+    kind = "pr"
+
+    def __init__(self, inner: ForkPrTransport) -> None:
+        self._t = inner
+        self._bytes: dict[str, bytes] = {}
+        self._review: dict[str, Any] | None = None
+
+    def forget_identity(self) -> None:
+        self._t.forget_identity()
+
+    def whoami(self) -> tuple[int, str | None] | None:
+        return self._t.whoami()
+
+    def prepare(self, hint: dict[str, Any] | None, res: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            self._review = self._t.prepare(hint, res)
+        except NetworkError:
+            raise _Abort(_err("E_NETWORK", "GitHub did not answer")) from None
+        return self._review
+
+    def get_state(self) -> _Server:
+        gid, login = self._t.whoami()
+        state = self._t.get_state()
+        merged_view = state.main.files
+        branch_view = state.branch.files
+        combined = {**merged_view, **branch_view}
+        self._bytes = combined
+        raw_profile = combined.get("profile.json")
+        profile = None
+        if raw_profile is not None:
+            try:
+                data = json.loads(raw_profile)
+                profile = pf.Profile.from_dict(data, strict=False)
+            except (ValueError, TypeError, pf.ProfileError):
+                profile = None
+
+        def digest(view: Mapping[str, bytes]) -> dict[str, tuple[int, str]]:
+            return {p: (len(b), _sha(b)) for p, b in view.items() if p != "profile.json"}
+
+        roster = None
+        review = self._review
+        if review is not None and LABEL_PENDING in review.get("labels", []):
+            roster = "pending"
+        elif merged_view:
+            roster = "active"
+        return _Server(
+            gid, login, roster, profile, digest(combined), None, acked=digest(merged_view)
+        )
+
+    def submit(
+        self,
+        uploads: Sequence[_Upload],
+        profile_bytes: bytes | None,
+        res: dict[str, Any],
+        on_ack: AckFn,
+    ) -> str:
+        files = {up.path: up.data for up in uploads}
+        if profile_bytes is not None:
+            files["profile.json"] = profile_bytes
+        if not files:
+            return "done"
+        try:
+            self._t.commit_files(files, "Add learning records")
+        except NetworkError:
+            raise _Abort(_err("E_NETWORK", "GitHub did not answer")) from None
+        res["requests"] += 1
+        res["committed"] = True
+        for up in uploads:
+            tail = up.data[up.base_size :]
+            res["sent_lines"] += tail.count(b"\n")
+            res["sent_bytes"] += len(tail)
+        res["profile_sent"] = res["profile_sent"] or profile_bytes is not None
+        return "done"  # the offsets are acknowledged when the PR is merged (9.4 step 7)
+
+    def fetch(self, path: str) -> bytes:
+        try:
+            return self._bytes[path]
+        except KeyError:
+            raise _Abort(_err("E_PROTOCOL", "file is not in the fork or in main")) from None
+
+    def erase(self, res: dict[str, Any]) -> None:
+        """10.5 in profile P: an issue in the operator repository asks for the erasure."""
+        gid, login = self._t.whoami()
+        self._t.open_issue(
+            f"Erasure request of learner {gid}",
+            f"The learner {login} (GitHub id {gid}) asks to erase learners/{gid}/.",
+        )
+
+    def finish(self, res: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            pr = self._t.finish()
+        except NetworkError:
+            raise _Abort(_err("E_NETWORK", "GitHub did not answer")) from None
+        if pr is not None:
+            self._review = pr
+            res["pr_number"] = pr["number"]
+        return pr
+
+
 class SyncManager:
     """Sync engine of one learner on this machine. Thread safe: one sync at a time."""
 
@@ -156,21 +532,27 @@ class SyncManager:
         self,
         data_dir: Path,
         *,
-        relay_url: str,
         client_id: str,
+        operator_repo: str | None = None,
+        api_base: str = GITHUB_API_BASE,
+        github_base: str = GITHUB_BASE,
+        relay_url: str | None = None,
+        transport: Transport | None = None,
         http: Http | None = None,
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        """``operator_repo`` ('owner/name') selects profile P, the default. ``relay_url`` selects
+        the old relay transport. ``transport`` replaces both. ``api_base`` and ``github_base``
+        are injected so that a test never reaches the real GitHub."""
         self._data_dir = Path(data_dir)
-        self._relay = relay_url.rstrip("/")
         self._http: Http = http if http is not None else urllib_http
         self._now = now
         self._sleep = sleep
         self._rng = random.Random()
         self._root = self._data_dir / "sunreeview"
         self._store = TokenStore(self._root / "sync-auth.json")
-        self._flow = DeviceFlow(client_id, self._http, now=now)
+        self._flow = DeviceFlow(client_id, self._http, now=now, base_url=github_base)
         self._lock = threading.RLock()
         self._pending_login: DeviceCode | None = None
         self._poll_interval = 5
@@ -178,6 +560,35 @@ class SyncManager:
         self.on_remote_changed: Callable[[], None] | None = None
         """Called after files of other devices changed. The study code updates its cache with
         its own deck and aliases there. Without it the manager updates the cache by itself."""
+        self._tr: Transport
+        if transport is not None:
+            self._tr = transport
+        elif relay_url is not None:
+            self._tr = RelayTransport(
+                relay_url,
+                self._http,
+                self._access_token,
+                self._store.drop_tokens,
+                sleep,
+                self._rng,
+            )
+        elif operator_repo is not None:
+            self._tr = PrTransport(
+                ForkPrTransport(
+                    api_base,
+                    operator_repo,
+                    self._access_token,
+                    self._http,
+                    on_relogin=self._store.drop_tokens,
+                    sleep=sleep,
+                )
+            )
+        else:
+            raise ValueError("give operator_repo (profile P), relay_url or a transport")
+
+    def _access_token(self, rejected: str | None = None) -> str:
+        """A token that is not about to expire (OAuth App tokens never expire: no refresh)."""
+        return self._flow.fresh_access_token(self._store, rejected=rejected)
 
     # ------------------------------------------------------------------ paths and files
 
@@ -230,96 +641,6 @@ class SyncManager:
         info.save(self._device_path(layout))
         return info.device_id
 
-    # ------------------------------------------------------------------ relay calls
-
-    def _send(self, method: str, path: str, token: str, body: Any) -> HttpResponse:
-        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-        data: bytes | None = None
-        if body is not None:
-            data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            headers["Content-Type"] = "application/json"
-        return self._http(method, self._relay + path, headers, data)
-
-    def _call(self, method: str, path: str, body: Any = None) -> HttpResponse:
-        """One authenticated call. A 401 refreshes the token once; a second 401 ends the login."""
-        token = self._flow.fresh_access_token(self._store)
-        response = self._send(method, path, token, body)
-        if response.status == 401:
-            token = self._flow.fresh_access_token(self._store, rejected=token)
-            response = self._send(method, path, token, body)
-            if response.status == 401:
-                self._store.drop_tokens()
-                raise ReloginRequired
-        return response
-
-    def _delay(self, attempt: int, response: HttpResponse | None) -> float:
-        if response is not None:
-            wait = response.headers.get("retry-after", "")
-            if wait.strip().isdigit():
-                return min(float(wait), RETRY_AFTER_CAP_S)
-        return float(2**attempt) * self._rng.uniform(0.5, 1.5)
-
-    def _call_retry(self, method: str, path: str, body: Any = None) -> HttpResponse:
-        """``_call`` with the retry rule of 9.3: 429, 503, 5xx and no answer wait and try again."""
-        response: HttpResponse | None = None
-        for attempt in range(MAX_RETRIES + 1):
-            try:
-                response = self._call(method, path, body)
-            except NetworkError:
-                response = None
-            if response is not None and not (response.status == 429 or response.status >= 500):
-                return response
-            if attempt < MAX_RETRIES:
-                self._sleep(self._delay(attempt, response))
-        status = response.status if response is not None else None
-        raise _Abort(
-            _err("E_BUSY", "the relay did not answer; the lines stay local", status=status)
-        )
-
-    @staticmethod
-    def _reject(response: HttpResponse) -> _Abort:
-        """Turn a 4xx answer into an error with the relay's code (11.3, no retry)."""
-        try:
-            data = response.json()
-        except ValueError:
-            data = None
-        body = data if isinstance(data, dict) else {}
-        return _Abort(
-            _err(
-                str(body.get("code") or f"HTTP_{response.status}"),
-                str(body.get("detail") or ""),
-                status=response.status,
-                path=body.get("path"),
-                line=body.get("line"),
-            )
-        )
-
-    def _get_state(self) -> _Server:
-        response = self._call_retry("GET", "/v1/state")
-        if response.status != 200:
-            raise self._reject(response)
-        try:
-            data = response.json()
-            if not isinstance(data, dict):
-                raise ValueError
-            files: dict[str, tuple[int, str]] = {}
-            for entry in data.get("files") or []:
-                files[str(entry["path"])] = (int(entry["size"]), str(entry["sha256"]))
-            profile = None
-            if isinstance(data.get("profile"), dict):
-                profile = pf.Profile.from_dict(data["profile"], strict=False)
-            gid = data.get("github_id")
-            return _Server(
-                gid if isinstance(gid, int) and not isinstance(gid, bool) else None,
-                data.get("login") if isinstance(data.get("login"), str) else None,
-                data.get("roster") if isinstance(data.get("roster"), str) else None,
-                profile,
-                files,
-                data.get("last_merge_at") if isinstance(data.get("last_merge_at"), str) else None,
-            )
-        except (ValueError, KeyError, TypeError, pf.ProfileError):
-            raise _Abort(_err("E_PROTOCOL", "unreadable state answer from the relay")) from None
-
     # ------------------------------------------------------------------ login (device flow)
 
     def login_start(self) -> dict[str, Any]:
@@ -367,26 +688,29 @@ class SyncManager:
                 return {"status": "pending", "interval": self._poll_interval}
             self._pending_login = None
             self._store.update(github_id=None, login=None)  # a new login may be another account
+            self._tr.forget_identity()
             self._store.save_tokens(result.tokens)
             identified = self._identify()
             return {"status": "ok", "identified": identified, "github_id": self._github_id()}
 
     def _identify(self) -> bool:
-        """Learn the numeric GitHub id from the relay (ASSUMPTION(S7), plan 1.15)."""
+        """Learn the numeric GitHub id (``GET /user``, or the relay's state, ASSUMPTION(S7))."""
         try:
-            server = self._get_state()
+            who = self._tr.whoami()
         except (_Abort, ReloginRequired, NetworkError):
             return False
-        if server.github_id is None:
+        if who is None:
             return False
-        login = server.login if server.login and pf.LOGIN_ALIAS_RE.fullmatch(server.login) else None
-        self._store.update(github_id=server.github_id, login=login)
+        github_id, name = who
+        login = name if name and pf.LOGIN_ALIAS_RE.fullmatch(name) else None
+        self._store.update(github_id=github_id, login=login)
         return True
 
     def logout(self) -> None:
         """Forget the token and the identity. Local learning records stay."""
         with self._lock:
             self._pending_login = None
+            self._tr.forget_identity()
             self._store.clear()
 
     # ------------------------------------------------------------------ status and consent
@@ -450,7 +774,26 @@ class SyncManager:
                 "last_error": sstate.last_error,
                 "roster": sstate.roster,
                 "erasure_requested": info.erasure_requested_at is not None,
+                **self._review_status(sstate),
             }
+
+    def _review_status(self, sstate: SyncState) -> dict[str, Any]:
+        """Profile P values for the sync screen: waiting PR, merged, rejection codes."""
+        pr = sstate.pr or {}
+        labels = pr.get("labels") if isinstance(pr.get("labels"), list) else []
+        codes = pr.get("codes") if isinstance(pr.get("codes"), list) else []
+        is_open = pr.get("state") == "open"
+        return {
+            "transport": self._tr.kind,
+            "pr_number": pr.get("number"),
+            "pr_url": pr.get("url"),
+            "pr_pending": is_open,
+            "pr_merged": pr.get("state") == "merged",
+            "merged_prs": sstate.merged_prs,
+            "pending_approval": is_open and LABEL_PENDING in labels,
+            "rejected": is_open and "rejected" in labels,
+            "reject_codes": list(codes) if is_open else [],
+        }
 
     def _sample_line(self, device_id: str) -> str:
         """A real event line, made now and shown as it would be sent (10.1 item 2)."""
@@ -494,6 +837,7 @@ class SyncManager:
                 preview["head"] = self._preview_head(layout, info, sstate)
                 sample_device = info.device_id or sample_device
             return {
+                "public_warning": {"ko": PUBLIC_WARNING[0], "en": PUBLIC_WARNING[1]},
                 "version": CONSENT_VERSION,
                 "items": items,
                 "sample_line": self._sample_line(sample_device),
@@ -666,6 +1010,8 @@ class SyncManager:
                 "profile_sent": False,
                 "erasure_sent": False,
                 "relogin_required": False,
+                "committed": False,
+                "review": None,
                 "error": None,
             }
             layout: LocalLayout | None = None
@@ -701,23 +1047,81 @@ class SyncManager:
             # Before a consent nothing is created and nothing is sent (10.1 item 5).
             res["skipped"] = "no_consent"
             return
+        try:
+            changed = self._rounds(layout, info, sstate, profile, erasure_open, res)
+        finally:
+            sstate.save(layout.sync_state_path)
+        if res["received_files"] or changed:
+            self._refresh_cache(layout, res)
+
+    def _rounds(
+        self,
+        layout: LocalLayout,
+        info: DeviceInfo,
+        sstate: SyncState,
+        profile: pf.Profile | None,
+        erasure_open: bool,
+        res: dict[str, Any],
+    ) -> bool:
         changed = False
         for _ in range(MAX_ROUNDS):
-            server = self._get_state()
-            sstate.roster = server.roster
-            if profile is not None:
-                profile = self._follow_server_profile(layout, info, sstate, profile, server)
-            outcome = self._push(layout, info, sstate, server, profile, res)
+            try:
+                self._record_review(sstate, self._tr.prepare(sstate.pr, res), res)
+                server = self._tr.get_state()
+                sstate.roster = server.roster
+                self._ack_merged(sstate, server)
+                if profile is not None:
+                    profile = self._follow_server_profile(layout, info, sstate, profile, server)
+                outcome = self._push(layout, info, sstate, server, profile, res)
+            except ForkGone:
+                res["fork_gone"] = res.get("fork_gone", 0) + 1
+                continue  # the fork was deleted: make it again; local files are the source
             changed = changed or res["forked"]
             if outcome != "stale":
                 break
         else:
             raise _Abort(_err("E_STALE", "the server state kept moving; try again later"))
+        try:
+            self._record_review(sstate, self._tr.finish(res), res)
+        except ForkGone:
+            raise _Abort(_err("E_STALE", "the fork changed during the sync; try again")) from None
         if erasure_open:
-            self._send_erasure(info, layout, res)
+            self._tr.erase(res)
+            info.erasure_sent = True
+            info.save(self._device_path(layout))
+            res["erasure_sent"] = True
         res["received_files"] = self._pull_others(layout, info, sstate, server)
-        if res["received_files"] or changed:
-            self._refresh_cache(layout, res)
+        res["review"] = sstate.pr
+        return changed
+
+    @staticmethod
+    def _ack_merged(sstate: SyncState, server: _Server) -> None:
+        """Profile P: what ``main`` of the operator shows is acknowledged (9.4 step 7)."""
+        if server.acked is None:
+            return
+        for path, (size, sha) in server.acked.items():
+            sstate.files[path] = FileOffset(size, sha)
+
+    @staticmethod
+    def _record_review(
+        sstate: SyncState, review: dict[str, Any] | None, res: dict[str, Any]
+    ) -> None:
+        """Keep the state of the pull request for the screen and for the next run."""
+        if review is None:
+            return
+        old = sstate.pr or {}
+        if review["state"] == "merged" and not (
+            old.get("number") == review["number"] and old.get("state") == "merged"
+        ):
+            sstate.merged_prs += 1
+            res["merged_pr"] = review["number"]
+        sstate.pr = {
+            "number": review["number"],
+            "state": review["state"],
+            "labels": list(review.get("labels", [])),
+            "codes": list(review.get("codes", [])),
+            "url": review.get("url"),
+        }
 
     def _follow_server_profile(
         self,
@@ -760,78 +1164,30 @@ class SyncManager:
             server.profile is None or profile.rev > server.profile.rev
         )
         allowed = profile is not None and profile.sync.enabled and server.roster != "erased"
-        pending: list[tuple[str, int]] = []
+        uploads: list[_Upload] = []
         device = ""
         if allowed:
             device = self._ensure_device(layout, info, sstate)
             for attempt in range(2):
                 plan = rb.plan_upload(layout.events_dir(device), self._digests(device, server))
                 if not plan.diverged:
-                    pending = [(name, offset) for name, offset, _ in plan.tails]
+                    for name, offset, _ in plan.tails:
+                        raw = (layout.events_dir(device) / name).read_bytes()
+                        local = ev.truncate_to_last_lf(raw)
+                        uploads.append(_Upload(f"events/{device}/{name}", offset, local))
                     break
                 if attempt:
                     raise _Abort(_err("E_FORK", "the device fork could not be resolved"))
                 device = self._resolve_fork(layout, info, sstate, server, device, res)
-        if not pending and not send_profile:
+        if not uploads and not send_profile:
             return "done"
-        profile_obj = json.loads(profile.to_bytes()) if send_profile and profile else None
-        first = True
-        for name, offset in pending:
-            path = f"events/{device}/{name}"
-            local = ev.truncate_to_last_lf((layout.events_dir(device) / name).read_bytes())
-            hasher = hashlib.sha256(local[:offset])
-            pos = offset
-            for chunk in _chunks(local[offset:]):
-                body = {
-                    "format_version": 1,
-                    "files": [
-                        {
-                            "path": path,
-                            "base": {"size": pos, "sha256": hasher.hexdigest()},
-                            "append": chunk.decode("utf-8"),
-                        }
-                    ],
-                    "profile": profile_obj if first else None,
-                }
-                answer = self._post_sync(body, res)
-                if answer is None:
-                    return "stale"
-                accepted = (answer.get("accepted") or {}).get(path)
-                acked = accepted.get("size") if isinstance(accepted, dict) else None
-                hasher.update(chunk)
-                pos += len(chunk)
-                res["sent_lines"] += chunk.count(b"\n")
-                res["sent_bytes"] += len(chunk)
-                if isinstance(acked, int) and acked != pos:
-                    return "stale"
-                sstate.files[path] = FileOffset(pos, hasher.hexdigest())
-                sstate.save(layout.sync_state_path)
-                if first and profile_obj is not None:
-                    res["profile_sent"] = True
-                first = False
-        if first and profile_obj is not None:
-            body = {"format_version": 1, "files": [], "profile": profile_obj}
-            if self._post_sync(body, res) is None:
-                return "stale"
-            res["profile_sent"] = True
-        return "done"
+        profile_bytes = profile.to_bytes() if send_profile and profile else None
 
-    def _post_sync(self, body: dict[str, Any], res: dict[str, Any]) -> dict[str, Any] | None:
-        """POST one request. ``None`` means 409: read the state again and plan again (9.5)."""
-        response = self._call_retry("POST", "/v1/sync", body)
-        res["requests"] += 1
-        if response.status == 409:
-            return None
-        if response.status not in (200, 202):
-            raise self._reject(response)  # 403, 422, 426 and the rest: shown, never retried
-        try:
-            data = response.json()
-        except ValueError:
-            data = {}
-        data = data if isinstance(data, dict) else {}
-        if isinstance(data.get("merged"), str):
-            res["merged"] = data["merged"]
-        return data
+        def on_ack(path: str, size: int, sha: str) -> None:
+            sstate.files[path] = FileOffset(size, sha)
+            sstate.save(layout.sync_state_path)
+
+        return self._tr.submit(uploads, profile_bytes, res, on_ack)
 
     @staticmethod
     def _digests(device: str, server: _Server) -> dict[str, tuple[int, str]]:
@@ -853,11 +1209,7 @@ class SyncManager:
         for path in server.files:
             if not path.startswith(prefix):
                 continue
-            query = urllib.parse.urlencode({"path": path, "from": 0})
-            response = self._call_retry("GET", f"/v1/file?{query}")
-            if response.status != 200:
-                raise self._reject(response)
-            remote[path[len(prefix) :]] = response.body
+            remote[path[len(prefix) :]] = self._tr.fetch(path)
         if info.pending_fork_id is None:
             info.pending_fork_id = new_device_id()
             info.save(self._device_path(layout))
@@ -904,15 +1256,6 @@ class SyncManager:
                         ranges.append((line.tgt, line.to if line.to is not None else line.tgt))
         return ranges
 
-    def _send_erasure(self, info: DeviceInfo, layout: LocalLayout, res: dict[str, Any]) -> None:
-        """10.5: ``POST /v1/erasure``. A failure keeps the request open for the next sync (T11)."""
-        response = self._call_retry("POST", "/v1/erasure", {"format_version": 1})
-        if response.status not in (200, 202):
-            raise self._reject(response)
-        info.erasure_sent = True
-        info.save(self._device_path(layout))
-        res["erasure_sent"] = True
-
     def _pull_others(
         self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState, server: _Server
     ) -> int:
@@ -930,14 +1273,10 @@ class SyncManager:
             local = layout.events_dir(device) / str(parsed.name)
             if local.is_file() and (local.stat().st_size, _sha(local.read_bytes())) == (size, sha):
                 continue
-            query = urllib.parse.urlencode({"path": path, "from": 0})
-            response = self._call_retry("GET", f"/v1/file?{query}")
-            if response.status != 200:
-                raise self._reject(response)
             if own is None:
                 raise _Abort(_err("E_FORK", "no own device id"))
             outcome = rb.receive_remote_file(
-                layout.events_root, own, device, str(parsed.name), response.body
+                layout.events_root, own, device, str(parsed.name), self._tr.fetch(path)
             )
             count += outcome != "unchanged"
         return count

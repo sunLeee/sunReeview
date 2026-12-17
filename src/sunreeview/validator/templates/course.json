@@ -1,0 +1,30 @@
+{
+  "format_version": 1,
+  "course_id": "{{course_id}}",
+  "title": "{{title}}",
+  "transport": "pr",
+  "relay_url": null,
+  "records_repo": "{{records_repo}}",
+  "deck_repos": [],
+  "enrollment_mode": "pending",
+  "v_max": 1,
+  "min_app": "0.1.0",
+  "min_consent": "2026-12-a",
+  "stale_days": 7,
+  "merge_interval_s": 600,
+  "limits": {
+    "line_bytes": 4096,
+    "part_bytes": 524288,
+    "profile_bytes": 4096,
+    "devices": 32,
+    "submit_lines": 10000,
+    "submit_bytes": 4194304,
+    "learner_bytes": 134217728,
+    "pending_bytes": 262144,
+    "ts_future_ms": 600000
+  },
+  "retention": {
+    "erasure_sla_days": null,
+    "history_purge": "undecided"
+  }
+}

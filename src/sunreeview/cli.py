@@ -18,7 +18,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from sunreeview import relay, web
+from sunreeview import relay, validator, web
 from sunreeview import verify as verify_mod
 from sunreeview.app import shell
 
@@ -51,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     v.add_argument("records", type=Path, help="records folder (holds events/<device id>/)")
     relay.register(sub)  # adds the ``relay`` subcommand (server-based transport, optional)
+    validator.register(sub)  # adds ``ops init-records-repo`` (profile P operator tool)
     web.register(sub)  # adds the ``serve`` subcommand (handler stored in args.handler)
     sub.choices["serve"].set_defaults(handler=shell.run_serve)  # real collection, window
     return parser

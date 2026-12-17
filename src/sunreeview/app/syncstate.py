@@ -3,7 +3,10 @@
 ``sync-state.json`` keeps, per device file, the offset and sha256 the server has confirmed, the
 time of the last sync, and the list of sealed device ids (10.3 turn-off step 4). The confirmed
 offsets may be thrown away: the server's state brings them back. The list of sealed ids exists
-only here, so ``SyncState`` never drops it on its own.
+only here, so ``SyncState`` never drops it on its own. In profile P (contract 11.5) "confirmed"
+means merged: the offset moves when ``main`` of the operator shows the bytes. The file also
+keeps the last pull request (``pr``: number, state, labels, rejection codes) and a count of
+merged pull requests, for the sync screen.
 
 The own device id is kept in ``device.json``, outside ``sync-state.json`` because that file can
 be discarded (9.6 step 6: the exact place was left open, this is the choice). The same file
@@ -79,6 +82,10 @@ class SyncState:
     last_error: dict[str, Any] | None = None
     roster: str | None = None
     """The roster status the server reported last (``active``, ``pending``, ``erased`` ...)."""
+    pr: dict[str, Any] | None = None
+    """Profile P: the last pull request ``{number, state, labels, codes, url}``."""
+    merged_prs: int = 0
+    """Profile P: how many pull requests this app saw merged."""
 
     @classmethod
     def load(cls, path: Path) -> SyncState:
@@ -97,6 +104,8 @@ class SyncState:
         last = data.get("last_sync_at")
         error = data.get("last_error")
         roster = data.get("roster")
+        pr = data.get("pr")
+        merged = data.get("merged_prs")
         return cls(
             files,
             float(last) if isinstance(last, int | float) else None,
@@ -105,6 +114,8 @@ class SyncState:
             else [],
             error if isinstance(error, dict) else None,
             roster if isinstance(roster, str) else None,
+            pr if isinstance(pr, dict) and isinstance(pr.get("number"), int) else None,
+            merged if isinstance(merged, int) and not isinstance(merged, bool) else 0,
         )
 
     def save(self, path: Path) -> None:
@@ -117,6 +128,8 @@ class SyncState:
             "sealed_devices": sorted(set(self.sealed_devices)),
             "last_error": self.last_error,
             "roster": self.roster,
+            "pr": self.pr,
+            "merged_prs": self.merged_prs,
         }
         atomic_write(path, (json.dumps(data, sort_keys=True, indent=1) + "\n").encode("utf-8"))
 

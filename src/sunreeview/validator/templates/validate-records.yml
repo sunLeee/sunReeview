@@ -1,0 +1,40 @@
+# Checks the open pull requests of learners and merges the valid ones.
+# Trust rules: this file and tools/validate.pyz are read from main only. The validator reads
+# the files of a pull request through the REST API as data. It never runs code of a pull request.
+# Do not switch this workflow to pull_request_target.
+name: validate-records
+
+on:
+  schedule:
+    # Every 10 minutes. GitHub allows 5 minutes at the least and may delay or skip a run.
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# One sweep at a time. A new run waits instead of cancelling a running merge.
+concurrency:
+  group: validate-records
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate and merge open pull requests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          API_BASE: ${{ github.api_url }}
+        run: python3 -I tools/validate.pyz --repo "$REPO" --api-base "$API_BASE" --token-env GITHUB_TOKEN --once
+
+# Keepalive: GitHub disables scheduled workflows after 60 days without repository activity.
+# Merged learner pull requests count as activity. In a quiet period, push a small commit
+# (for example a line in README.md) or press "Run workflow" every month. See README.md.
