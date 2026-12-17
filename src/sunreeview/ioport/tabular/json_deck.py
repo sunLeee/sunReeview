@@ -23,6 +23,7 @@ from sunreeview.ioport.model import (
     ImportedPackage,
     ImportLimits,
     LimitExceededError,
+    UnsafePackageError,
 )
 from sunreeview.ioport.tabular import detect
 from sunreeview.ioport.tabular.common import (
@@ -374,6 +375,9 @@ def _is_real_dir(path: Path) -> bool:
 
 
 def _subdirs(path: Path) -> list[Path]:
+    """The real subfolders of a real folder, in name order. A linked folder is left out."""
+    if not _is_real_dir(path):
+        return []
     try:
         with os.scandir(path) as it:
             return sorted(
@@ -387,6 +391,13 @@ def _read_text(path: Path, budget: Budget, ref: str) -> str:
     if not path.is_file():
         return ""
     return decode_text(budget.read(path, ref), source_ref=ref)
+
+
+def _safe_part(value: Any, ref: str) -> str:
+    """A name from a file that is used as one folder name. No separators, no ``..``."""
+    if not isinstance(value, str) or value in ("", ".", "..") or any(c in value for c in "/\\\x00"):
+        raise UnsafePackageError("a template id is not a plain folder name", source_ref=ref)
+    return value
 
 
 def _json_files(path: Path) -> list[Path]:
@@ -424,9 +435,11 @@ def read_deck_repo(root: Path, collector: Collector, budget: Budget) -> None:
         for i, t in enumerate(meta.get("templates") or [], start=1):
             tid = t.get("template_id") if isinstance(t, dict) else t
             label = t.get("name") if isinstance(t, dict) else None
-            tdir = nt_dir / "templates" / str(tid)
-            front = _read_text(tdir / "front.html", budget, f"{ref}/templates/{tid}")
-            back = _read_text(tdir / "back.html", budget, f"{ref}/templates/{tid}")
+            tdir = nt_dir / "templates" / _safe_part(tid, ref)
+            tref = f"{ref}/templates/{tid}"
+            real = _is_real_dir(tdir.parent) and _is_real_dir(tdir)  # no linked folders
+            front = _read_text(tdir / "front.html", budget, tref) if real else ""
+            back = _read_text(tdir / "back.html", budget, tref) if real else ""
             templates.append(CardTemplate(label or f"Card {i}", front, back, str(tid)))
         kind = meta.get("kind") if meta.get("kind") in ("standard", "cloze") else "standard"
         sort_id = meta.get("sort_field_id")
@@ -458,7 +471,8 @@ def read_deck_repo(root: Path, collector: Collector, budget: Budget) -> None:
         parts, current = [], meta
         for _ in range(limits.max_depth + 1):
             parts.append(str(current.get("name") or slug))
-            parent = by_id.get(current.get("parent"))
+            parent_id = current.get("parent")
+            parent = by_id.get(parent_id) if isinstance(parent_id, str) else None
             if parent is None:
                 return tuple(nfc(p) for p in reversed(parts))
             current = parent

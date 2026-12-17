@@ -15,6 +15,7 @@ from sunreeview.ioport.model import (
     ImportedPackage,
     ImportLimits,
     LimitExceededError,
+    UnsafePackageError,
 )
 from sunreeview.ioport.tabular import detect
 from sunreeview.ioport.tabular.folder import FolderReader
@@ -156,3 +157,22 @@ def test_detect_by_extension_and_magic_bytes(tmp_path: Path) -> None:
     assert detect.detect(put("export.txt", b"#separator:tab\na\tb")) == "table"
     assert detect.detect(put("readme.txt", b"just words")) is None
     assert detect.detect(tmp_path) == "folder"
+
+
+def test_deck_repository_ignores_paths_outside_the_folder(tmp_path: Path) -> None:
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "front.html").write_text("SECRET")
+    repo = tmp_path / "repo"
+    (repo / "notetypes" / "n1").mkdir(parents=True)
+    (repo / "decks" / "d1").mkdir(parents=True)
+    nt = {"name": "N", "fields": [{"field_id": "f1", "name": "F"}], "templates": []}
+    # a deck parent that is not a string must not crash the reader
+    (repo / "decks" / "d1" / "deck.json").write_text(json.dumps({"name": "D", "parent": ["x"]}))
+    nt["templates"] = [{"template_id": "../../../outside", "name": "c"}]
+    (repo / "notetypes" / "n1" / "notetype.json").write_text(json.dumps(nt))
+    with pytest.raises(UnsafePackageError):
+        FolderReader().read(repo)
+    nt["templates"] = [{"template_id": "t1", "name": "c"}]
+    (repo / "notetypes" / "n1" / "notetype.json").write_text(json.dumps(nt))
+    with FolderReader().read(repo) as pkg:
+        assert pkg.decks[0].path == ("D",)
