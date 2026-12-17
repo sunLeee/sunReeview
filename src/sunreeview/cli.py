@@ -1,6 +1,7 @@
-"""Command line of sunReeview. The only subcommand so far is ``verify`` (contract 8.4).
+"""Command line of sunReeview. Subcommands: ``verify`` (contract 8.4) and ``serve``.
 
     sunreeview verify [--level L0|L1|L2|L3] [--cache CACHE.sqlite] [--repair] RECORDS
+    sunreeview serve [--port N] [--print-port] [--data-dir DIR] ...
 
 ``RECORDS`` is the records folder (the one that holds ``events/<device id>/``). The levels
 are cumulative: ``--level L2`` runs L0, L1 and L2. The exit code is 0 when nothing is wrong
@@ -15,6 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from sunreeview import verify as verify_mod
+from sunreeview import web
 
 EXIT_OK = 0
 EXIT_VIOLATION = 1
@@ -44,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="L2: throw a wrong cache file away and rebuild it",
     )
     v.add_argument("records", type=Path, help="records folder (holds events/<device id>/)")
+    web.register(sub)  # adds the ``serve`` subcommand (handler stored in args.handler)
     return parser
 
 
@@ -64,6 +67,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     except SystemExit as exc:  # argparse exits with 2 on a usage error and 0 on --help
         return int(exc.code) if isinstance(exc.code, int) else EXIT_USAGE
+    handler = getattr(args, "handler", None)
+    if handler is not None:
+        return int(handler(args))
     if args.command == "verify":
         return _cmd_verify(args)
     parser.print_usage(sys.stderr)  # pragma: no cover - argparse requires a command
