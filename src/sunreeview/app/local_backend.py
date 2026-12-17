@@ -28,12 +28,16 @@ import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from sunreeview import events as ev
+from sunreeview.app import trash
 from sunreeview.app.deckstore import (
+    DECK_SEP,
     DeckInfo,
+    DeckNameTakenError,
     DeckStore,
     DeckStoreError,
     deck_path_of,
@@ -83,6 +87,7 @@ from sunreeview.web.backend import (
     StudyCard,
     StudyState,
 )
+from sunreeview.web.deck_api import ConflictError
 from sunreeview.web.paths import UnsafePathError, ensure_safe_path
 
 LOCAL_LEARNER_ID = "1"
@@ -122,6 +127,7 @@ class LocalBackend:
         self.layout = LocalLayout(local / "learners" / LOCAL_LEARNER_ID)
         self.layout.data_dir.mkdir(parents=True, exist_ok=True)
         self.store = DeckStore(local / "deck", local / "media")
+        self.trash_root = local / "trash"
         devices = [d for d in list_devices(self.layout.events_root) if d.startswith("d-")]
         self.device_id = devices[0] if devices else new_device_id()
         self._writer = EventLogWriter(
@@ -346,7 +352,7 @@ class LocalBackend:
         day, offset = self._day_off()
         conn = ca.connect(self.layout.cache_path)
         try:
-            return learner_stats(conn, day, offset, deck=deck)
+            return learner_stats(conn, day, offset, deck=deck, live_cards=self._cards.keys())
         finally:
             conn.close()
 
@@ -770,6 +776,114 @@ class LocalBackend:
             "tags": list(note.tags),
             "history": history,
         }
+
+    # ----- deck management (the optional ``DeckManagementBackend``) --------------------
+    # The event log is never rewritten. A deleted deck leaves the queue because its cards
+    # are no longer in ``self._cards`` (orphan cards, contract 7.8); their lines stay.
+
+    def _reload_decks(self) -> None:
+        self.store.reload()
+        self._refresh_universe()
+        self._sync_cache()
+
+    def delete_deck(self, deck_id: str) -> dict[str, Any]:
+        """Move the deck, its sub decks and their notes to the trash. History stays."""
+        self._require_deck(deck_id)
+        decks = trash.decks_of(self.store, deck_id)
+        in_tree = {d.deck_id for d in decks}
+        notes = sum(1 for e in self.store.notes.values() if e.deck_id in in_tree)
+        cards = sum(1 for c in self._cards.values() if c.deck_id in in_tree)
+        # A note lives in exactly one deck folder, so nothing outside the tree loses a note.
+        try:
+            entry = trash.move_to_trash(
+                self.trash_root,
+                self.store.repo.root / "decks",
+                decks,
+                notes=notes,
+                deleted_at=dt.datetime.fromtimestamp(self._now(), dt.UTC),
+            )
+        except trash.TrashError as exc:
+            raise BadRequestError("The deck could not be moved to the trash.") from exc
+        self._reload_decks()
+        if self._study_root in in_tree:
+            self._study_root = None
+        return {
+            "trash_id": entry.trash_id,
+            "name": entry.name,
+            "decks": len(decks),
+            "notes": notes,
+            "cards": cards,
+        }
+
+    def list_trash(self) -> list[dict[str, Any]]:
+        return [e.to_dict() for e in trash.list_entries(self.trash_root)]
+
+    def restore_trash(self, trash_id: str) -> dict[str, Any]:
+        try:
+            result = trash.restore(self.store, self.trash_root, trash_id)
+        except trash.TrashNotFoundError:
+            raise NotFoundError("There is no such trash item.") from None
+        except trash.TrashBrokenError:
+            raise BadRequestError("This trash item cannot be restored.") from None
+        except (trash.TrashError, DeckStoreError, OSError) as exc:
+            raise BadRequestError("The trash item could not be restored.") from exc
+        self._reload_decks()
+        return result.to_dict()
+
+    def purge_trash(self, trash_id: str) -> dict[str, Any]:
+        """Remove one trash item. Only the trash folder changes; the log is not touched."""
+        try:
+            trash.purge(self.trash_root, trash_id)
+        except trash.TrashNotFoundError:
+            raise NotFoundError("There is no such trash item.") from None
+        except OSError as exc:
+            raise BadRequestError("The trash item could not be removed.") from exc
+        return {"trash_id": trash_id}
+
+    def rename_deck(self, deck_id: str, new_name: str) -> dict[str, Any]:
+        """Rename a deck. ``A::B`` moves it below ``A``. Sub decks follow."""
+        self._require_deck(deck_id)
+        path = tuple(p.strip() for p in new_name.split(DECK_SEP))
+        if not path or not all(path):
+            raise BadRequestError("The name must not have an empty part.")
+        try:
+            info = self.store.rename_deck(deck_id, path)
+        except DeckNameTakenError as exc:
+            raise ConflictError("A deck with this name already exists.") from exc
+        except DeckStoreError as exc:
+            raise BadRequestError(str(exc)) from exc
+        return {"deck_id": info.deck_id, "name": info.name}
+
+    def reset_deck(self, deck_id: str) -> dict[str, Any]:
+        """Make all cards of the deck and its sub decks new again (the ``forget`` override).
+
+        One ``ovr`` line per card that has progress, then one cache update for all of them.
+        """
+        self._require_deck(deck_id)
+        snap = self._snapshot()
+        in_tree = {d.deck_id for d in self.store.subtree(deck_id)}
+        todo = [
+            c
+            for c in snap.cards.values()
+            if c.deck_id in in_tree
+            and (c.state.ty != CardType.NEW or c.state.reps or c.state.lapses)
+        ]
+        max_ts = self._conn.execute("SELECT max(ts) FROM events").fetchone()[0]
+        val = ev.SchedVal(why="forget", rc=True)
+        try:
+            for card in sorted(todo, key=lambda c: c.card_key):
+                pos = self.store.notes[card.note_id].note.pos
+                after = ev.After(ty=0, qu=0, due=pos, ivl=0, fac=0, left=0, s=None, d=None, pos=pos)
+                self._writer.append_new(
+                    partial(_forget_event, card.card_key, val, after), max_cached_ts=max_ts
+                )
+        finally:
+            self._sync_cache()
+        return {"cards_reset": len(todo)}
+
+
+def _forget_event(card_key: str, val: ev.SchedVal, after: ev.After, seq: int, ts: int) -> ev.Ovr:
+    return ev.Ovr(seq=seq, ts=ts, op="sched", tgt=card_key, val=val, after=after)
 
 
 def _connect(path: Path) -> sqlite3.Connection:

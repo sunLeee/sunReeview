@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import base64
 import csv
+import datetime as dt
 import html
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sunreeview.ids import card_key, new_base32_id
 from sunreeview.sched.types import Rating
@@ -34,6 +36,7 @@ from sunreeview.web.backend import (
     StudyCard,
     StudyState,
 )
+from sunreeview.web.deck_api import ConflictError
 
 DEMO_DEVICE = "d-demoaaaaaaaa"
 IMPORT_MAX_BYTES = 5 * 1024 * 1024
@@ -85,6 +88,15 @@ class _Deck:
     name: str
 
 
+@dataclass(slots=True)
+class _TrashItem:
+    trash_id: str
+    name: str
+    deleted_at: str
+    decks: list[_Deck]
+    cards: list[_Card]
+
+
 def _cloze_html(text: str, active: int, *, reveal: bool) -> str:
     """Render ``{{cN::answer}}`` the way a cloze card looks. Only for the demo notes."""
     out: list[str] = []
@@ -126,6 +138,7 @@ class DemoBackend:
         self._cards: dict[str, _Card] = {}
         self._order: list[str] = []  # the queue: card ids still to answer in this run
         self._event_seq = 0
+        self._trash: dict[str, _TrashItem] = {}
         self._build_samples()
 
     # ----- samples --------------------------------------------------------------------
@@ -370,3 +383,117 @@ class DemoBackend:
 
     def media_path(self, name: str) -> Path:
         raise NotFoundError("The demo has no media files.")
+
+    # ----- deck management (the optional ``DeckManagementBackend``, in memory) ----------
+
+    def _tree(self, deck_id: str) -> list[_Deck]:
+        """The deck and its sub decks (names that continue with ``::``)."""
+        root = self._decks[deck_id].name
+        return [d for d in self._decks.values() if d.name == root or d.name.startswith(root + "::")]
+
+    def delete_deck(self, deck_id: str) -> dict[str, Any]:
+        self._require_deck(deck_id)
+        decks = self._tree(deck_id)
+        ids = {d.deck_id for d in decks}
+        cards = [c for c in self._cards.values() if c.deck_id in ids]
+        name = self._decks[deck_id].name
+        stamp = dt.datetime.now(dt.UTC)
+        trash_id = f"demo-{stamp:%Y%m%dT%H%M%SZ}-{len(self._trash) + 1}"
+        self._trash[trash_id] = _TrashItem(
+            trash_id, name, f"{stamp:%Y-%m-%dT%H:%M:%SZ}", decks, cards
+        )
+        for deck in decks:
+            del self._decks[deck.deck_id]
+        for card in cards:
+            del self._cards[card.card_id]
+            if card.card_id in self._order:
+                self._order.remove(card.card_id)
+        return {
+            "trash_id": trash_id,
+            "name": name,
+            "decks": len(decks),
+            "notes": len(cards),
+            "cards": len(cards),
+        }
+
+    def list_trash(self) -> list[dict[str, Any]]:
+        items = sorted(self._trash.values(), key=lambda i: i.trash_id, reverse=True)
+        return [
+            {
+                "trash_id": i.trash_id,
+                "name": i.name,
+                "deleted_at": i.deleted_at,
+                "notes": len(i.cards),
+                "decks": len(i.decks),
+                "broken": False,
+            }
+            for i in items
+        ]
+
+    def restore_trash(self, trash_id: str) -> dict[str, Any]:
+        item = self._trash.get(trash_id)
+        if item is None:
+            raise NotFoundError("There is no such trash item.")
+        taken = {d.name.casefold() for d in self._decks.values()}
+        new_name, renamed = item.name, False
+        n = 1
+        while new_name.casefold() in taken:
+            n += 1
+            new_name = f"{item.name} (복원)" if n == 2 else f"{item.name} (복원 {n - 1})"
+            renamed = True
+        for deck in item.decks:
+            if deck.deck_id in self._decks:
+                deck.deck_id = new_base32_id()
+            deck.name = new_name + deck.name[len(item.name) :]
+            self._decks[deck.deck_id] = deck
+        for card in item.cards:
+            self._cards[card.card_id] = card
+            self._order.append(card.card_id)
+        del self._trash[trash_id]
+        return {
+            "name": new_name,
+            "renamed": renamed,
+            "decks": len(item.decks),
+            "notes_restored": len(item.cards),
+            "notes_skipped": 0,
+        }
+
+    def purge_trash(self, trash_id: str) -> dict[str, Any]:
+        if self._trash.pop(trash_id, None) is None:
+            raise NotFoundError("There is no such trash item.")
+        return {"trash_id": trash_id}
+
+    def rename_deck(self, deck_id: str, new_name: str) -> dict[str, Any]:
+        self._require_deck(deck_id)
+        old = self._decks[deck_id].name
+        tree = self._tree(deck_id)
+        if new_name == old:
+            return {"deck_id": deck_id, "name": old}
+        if new_name.startswith(old + "::"):
+            raise BadRequestError("a deck cannot move into itself")
+        inside = {d.deck_id for d in tree}
+        if any(
+            d.name.casefold() == new_name.casefold()
+            for d in self._decks.values()
+            if d.deck_id not in inside
+        ):
+            raise ConflictError("A deck with this name already exists.")
+        for deck in tree:
+            deck.name = new_name + deck.name[len(old) :]
+        return {"deck_id": deck_id, "name": new_name}
+
+    def reset_deck(self, deck_id: str) -> dict[str, Any]:
+        self._require_deck(deck_id)
+        ids = {d.deck_id for d in self._tree(deck_id)}
+        count = 0
+        for card in self._cards.values():
+            if card.deck_id not in ids:
+                continue
+            if card.kind == "new" and not card.done and card.reps == 0:
+                continue
+            card.kind, card.ivl_days, card.done = "new", 0, False
+            card.reps += 1  # a new card token: an open card of this deck turns stale
+            if card.card_id not in self._order:
+                self._order.append(card.card_id)
+            count += 1
+        return {"cards_reset": count}

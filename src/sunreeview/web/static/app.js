@@ -215,7 +215,7 @@
                                    : t("decks.doneToday"))
             : t("decks.cards", { n: deck.total_cards })));
       nameCell.style.setProperty("--depth", String(depth));
-      list.append(h("li", { class: "deck-row" },
+      list.append(h("li", { class: "deck-row", "data-deck-id": deck.deck_id, "data-deck-name": deck.name },
         nameCell,
         countCell("new", counts.new),
         countCell("learn", counts.learn),
