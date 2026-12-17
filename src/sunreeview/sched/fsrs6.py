@@ -104,6 +104,8 @@ def normalize_params(params: Sequence[float]) -> tuple[float, ...]:
     if n == 19:
         return (*values, 0.0, DECAY_FSRS5)
     if n == MAX_PARAM_COUNT:
+        if values[20] <= 0.0:
+            raise ValueError("FSRS decay (the 21st parameter) must be positive")
         return values
     raise ValueError("FSRS parameters must have 0, 17, 19 or 21 values")
 
@@ -697,10 +699,14 @@ class Fsrs6Scheduler:
         fuzz_seed: int | None,
     ) -> tuple[Fsrs6Model, _Ctx, _Node, int, int]:
         _check_state(state)
-        model = _model_for(tuple(cfg.fsrs_params))
         elapsed = _elapsed_days(state, today, cfg)
         memory = None if state.ty == CardType.NEW else MemoryState(state.s or 0.0, state.d or 0.0)
-        states = model.next_states(memory, cfg.desired_retention, elapsed)
+        try:
+            model = _model_for(tuple(cfg.fsrs_params))
+            states = model.next_states(memory, cfg.desired_retention, elapsed)
+        except (OverflowError, ZeroDivisionError) as exc:
+            # Absurd but finite parameters must not leak arithmetic errors (contract: ValueError).
+            raise ValueError("FSRS parameters give a number out of range") from exc
         use_fuzz = fuzz_seed is not None and not cfg.disable_fuzz
         ctx = _Ctx(
             cfg=cfg,

@@ -59,6 +59,16 @@ def test_params_of_every_allowed_length_become_21() -> None:
         normalize_params((1.0,) * 20)
 
 
+def test_absurd_parameters_raise_value_error_not_arithmetic_errors() -> None:
+    state = run([(EASY, 0)])[0].new_state
+    for index, value in ((20, 0.0), (8, 1000.0), (14, 1e6)):
+        params = list(DEFAULT_PARAMS)
+        params[index] = value
+        cfg = SchedConfig(fsrs_enabled=True, fsrs_params=tuple(params))
+        with pytest.raises(ValueError):
+            SCHED.answer(state, GOOD, 1_800_000_000, DAY0 + dt.timedelta(days=20), cfg)
+
+
 def test_forgetting_curve_and_interval_agree_at_the_desired_retention() -> None:
     model = Fsrs6Model()
     assert model.retrievability(5.0, 5.0) == pytest.approx(0.9)
