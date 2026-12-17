@@ -17,7 +17,9 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from sunreeview.stats.teacher import OpsReader
 from sunreeview.web.backend import StudyBackend
+from sunreeview.web.ops_api import OpsApi
 from sunreeview.web.paths import UnsafePathError, ensure_safe_path
 from sunreeview.web.security import (
     CARD_CSP,
@@ -59,6 +61,7 @@ def create_app(
     tokens: TokenStore | None = None,
     backend: StudyBackend | None = None,
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
+    ops: OpsReader | None = None,
 ) -> Starlette:
     """Build the app for a server that listens on ``127.0.0.1:<port>``.
 
@@ -69,7 +72,8 @@ def create_app(
 
     ``backend`` serves the study screen. Without one the API routes answer 503 and ``/media/``
     serves ``media_dir``. ``max_upload_bytes`` is the cap of the import upload route only; every
-    other body stays under ``max_body_bytes``.
+    other body stays under ``max_body_bytes``. ``ops`` mounts the read-only operator dashboard
+    (``web.ops_api``); it also answers ``/`` when there is no study backend.
     """
     validate_bind_host(host)
     if not 1 <= port <= 65535:
@@ -118,6 +122,7 @@ def create_app(
         Route("/card", card_page, methods=["GET"]),
         Route("/card/content/sample", sample_card, methods=["GET"]),
         Route("/api/probe", probe, methods=["POST"]),
+        *(OpsApi(ops, logger=policy.logger, root_page=backend is None).routes() if ops else []),
         *study.routes(),
     ]
     if backend is None:

@@ -1,0 +1,621 @@
+/* sunReeview operator dashboard: learner list, one learner, cohort, the 28 metrics.
+ *
+ * Read-only. No framework, no build step, no inline style. Every text from the server (names,
+ * deck names, card keys) is put in the page with textContent, never as HTML. Charts are
+ * inline SVG built with createElementNS; colours come from CSS classes.
+ */
+"use strict";
+
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+
+  var DICT = {
+    ko: {
+      skip: "본문으로 건너뛰기", tag: "운영자", theme: "테마",
+      "nav.learners": "학습자", "nav.cohort": "코호트", "nav.metrics": "지표 28개",
+      banner: "읽기 전용 화면입니다. 모든 값은 학습자의 자기 보고 기록입니다. 기준일 {asof}, 오늘 {today}.",
+      "banner.none": "읽기 전용 화면입니다. 모든 값은 학습자의 자기 보고 기록입니다. 오늘 {today}.",
+      loading: "불러오는 중...", error: "화면을 불러오지 못했습니다.", back: "← 학습자 목록",
+      "state.syncing": "동기화 중", "state.sharing_paused": "공유 중지", "state.unknown": "알 수 없음",
+      "state.pending": "승인 대기", "state.consent_outdated": "동의 갱신 필요", "state.erased": "삭제됨",
+      "state.paused": "중지", "state.no_consent": "동의 대기", "state.profile_error": "프로필 오류",
+      "hint.hidden": "이 학습자의 기록은 보이지 않습니다. 동의하지 않았거나 삭제되었습니다.",
+      "hint.erased": "삭제됨. 기록과 지표를 보이지 않습니다.",
+      "hint.unknown": "마지막 병합이 오래되었습니다. 학습하지 않은 것이 아닐 수 있습니다.",
+      "hint.sharing_paused": "학습자가 공유를 껐습니다. 끈 시점까지의 기록만 있습니다.",
+      "hint.consent_outdated": "동의 버전이 낮습니다. 기록은 이전 동의 기준입니다.",
+      "hint.paused": "운영자가 중지한 학습자입니다.",
+      "health.badge": "기록 손상",
+      "health.partial": "일부 줄이 손상되어 읽은 부분만 계산했습니다.",
+      "health.error": "이 학습자의 기록을 읽지 못했습니다. 다른 학습자는 정상입니다.",
+      "health.app_update_needed": "앱 업데이트가 필요합니다. 이 학습자의 계산을 멈췄습니다.",
+      "warn.course_unreadable": "course.json을 읽지 못했습니다. 기본값을 씁니다.",
+      "warn.roster_unreadable": "roster.yml을 읽지 못했습니다. 모든 학습자가 승인 대기로 보입니다.",
+      "col.name": "이름", "col.state": "상태", "col.last": "마지막 활동", "col.d7": "7일", "col.d30": "30일",
+      "col.streak": "연속일", "col.pass": "정답률", "col.new": "새", "col.review": "복습", "col.overdue": "연체",
+      "col.leech": "leech", "col.warn": "경고", "col.deck": "덱", "col.answers": "답변", "col.cards": "카드",
+      "col.retention": "유지율", "col.lapses": "lapse", "col.lapse_rate": "lapse 비율", "col.seconds": "초",
+      "col.learners": "학습자", "col.studied": "평균 학습 카드", "col.progress": "평균 진도", "col.passed": "통과율",
+      "col.card": "카드", "col.n": "표본 n", "col.again": "Again 비율", "col.sched": "스케줄러",
+      "col.no": "번호", "col.metric": "지표", "col.status": "상태", "col.reason": "이유",
+      "col.week": "주", "col.period": "기간", "col.young": "young", "col.mature": "mature", "col.all": "전체",
+      "inactive": "{n}일 활동 없음", "inactive.never": "기록 없음", "none": "없음", "id": "ID {id}",
+      "counts": "상태별 학습자 수",
+      "t.today": "오늘 (부분 값)", "t.d7": "최근 7일", "t.d30": "최근 30일", "t.streak": "현재/최장 연속일",
+      "t.pass": "정답률", "t.newrev": "새 / 복습", "t.overdue": "연체 카드", "t.leech": "leech", "t.time": "총 학습 시간",
+      "s.daily": "일별 답변 수 (최근 90일)", "s.calendar": "학습 달력 (최근 26주)", "s.buttons": "답변 버튼 분포",
+      "s.states": "카드 상태 분포", "s.future": "미래 예정 (오늘부터 30일)", "s.retention": "유지율",
+      "s.hourly": "시간대별 답변", "s.decks": "덱별 표", "s.habits": "학습 습관", "s.manual": "수동 개입과 장치",
+      "legend.passed": "통과", "legend.failed": "실패", "legend.total": "전체",
+      "btn.again": "Again", "btn.hard": "Hard", "btn.good": "Good", "btn.easy": "Easy",
+      "stage.learning": "학습 중", "stage.young": "young", "stage.mature": "mature", "stage.all": "전체",
+      "per.d30": "30일", "per.all": "전체", "per.today": "오늘", "per.yesterday": "어제", "per.week": "주",
+      "per.month": "월", "per.year": "연",
+      "cs.new": "새 카드", "cs.learning": "학습 중", "cs.young": "young", "cs.mature": "mature",
+      "cs.suspended": "보류",
+      "cs.note": "복습 기록이 있는 카드만 셉니다. 덱의 전체 카드 수는 알 수 없습니다.",
+      "future.over": "연체", "future.later": "30일 뒤",
+      "k.ratio30": "30일 학습일 비율", "k.days7": "7일 학습일", "k.days30": "30일 학습일", "k.days90": "90일 학습일",
+      "k.longestgap": "최장 공백(일)", "k.meangap": "평균 공백(일)",
+      "k.sessions": "세션 수", "k.cardsper": "세션당 카드", "k.secper": "세션당 초", "k.mainhour": "주된 시간대",
+      "k.median": "답변 시간 중앙값(ms)", "k.mean": "답변 시간 평균(ms)", "k.rushing": "빠른 답변(1초 미만)",
+      "k.idle": "idle(60초 이상, 가정)", "k.devices": "장치 id 수", "k.overlaps": "장치 세션 겹침",
+      "k.early": "조기 복습 비율", "k.latemean": "평균 연체 일수", "k.lapses": "lapse 수", "k.lapserate": "lapse 비율",
+      "k.perday": "일평균 답변", "k.secans": "답변당 초", "k.revnew": "신규당 복습",
+      "k.undo": "취소(undo) 줄", "k.ops": "개입", "k.why": "일정 변경",
+      "c.activity": "활동 학습자 수 분포 (최근 7일 답변 수)", "c.inactive": "비활동 학습자",
+      "c.decks": "덱별 평균 진도", "c.weekly": "주별 답변 수 (ISO 주)", "c.sched": "스케줄러 코호트별 유지율",
+      "c.hardest": "가장 어려운 카드 (표본 n 포함)", "c.hidden": "보이지 않는 학습자 {n}명",
+      "c.visible": "볼 수 있는 학습자", "c.active": "최근 7일 활동 학습자",
+      "c.noinactive": "비활동 경고가 없습니다.",
+      "m.title": "복습 지표 28개", "m.note": "계획 4.4절. 가능, 부분, 불가를 구분합니다.",
+      "m.ok": "가능", "m.partial": "부분", "m.unavailable": "불가", "sync.mixed": "sm2와 fsrs6은 섞지 않습니다.",
+      "weekday": "월,화,수,목,금,토,일"
+    },
+    en: {
+      skip: "Skip to content", tag: "Operator", theme: "Theme",
+      "nav.learners": "Learners", "nav.cohort": "Cohort", "nav.metrics": "28 metrics",
+      banner: "Read-only. Every value is self-reported by learners. As of {asof}, today {today}.",
+      "banner.none": "Read-only. Every value is self-reported by learners. Today {today}.",
+      loading: "Loading...", error: "Could not load this screen.", back: "← Learners",
+      "state.syncing": "Syncing", "state.sharing_paused": "Sharing paused", "state.unknown": "Unknown",
+      "state.pending": "Pending", "state.consent_outdated": "Consent outdated", "state.erased": "Erased",
+      "state.paused": "Paused", "state.no_consent": "Awaiting consent", "state.profile_error": "Profile error",
+      "hint.hidden": "This learner's records are not shown: no consent, or erased.",
+      "hint.erased": "Erased. Records and metrics are not shown.",
+      "hint.unknown": "The last merge is old. It does not mean the learner stopped studying.",
+      "hint.sharing_paused": "The learner switched sharing off. Records stop at that point.",
+      "hint.consent_outdated": "The consent version is old. Records follow the earlier consent.",
+      "hint.paused": "This learner was paused by the operator.",
+      "health.badge": "Damaged data",
+      "health.partial": "Some lines are damaged. Only the readable part is counted.",
+      "health.error": "This learner's records could not be read. Other learners are fine.",
+      "health.app_update_needed": "An app update is needed. Calculation for this learner stopped.",
+      "warn.course_unreadable": "course.json could not be read. Defaults are used.",
+      "warn.roster_unreadable": "roster.yml could not be read. Every learner looks pending.",
+      "col.name": "Name", "col.state": "State", "col.last": "Last active", "col.d7": "7 days", "col.d30": "30 days",
+      "col.streak": "Streak", "col.pass": "Pass rate", "col.new": "New", "col.review": "Review", "col.overdue": "Overdue",
+      "col.leech": "Leech", "col.warn": "Warning", "col.deck": "Deck", "col.answers": "Answers", "col.cards": "Cards",
+      "col.retention": "Retention", "col.lapses": "Lapses", "col.lapse_rate": "Lapse rate", "col.seconds": "Seconds",
+      "col.learners": "Learners", "col.studied": "Mean cards studied", "col.progress": "Mean progress", "col.passed": "Pass rate",
+      "col.card": "Card", "col.n": "n", "col.again": "Again rate", "col.sched": "Scheduler",
+      "col.no": "No.", "col.metric": "Metric", "col.status": "Status", "col.reason": "Reason",
+      "col.week": "Week", "col.period": "Period", "col.young": "young", "col.mature": "mature", "col.all": "All",
+      "inactive": "No activity for {n} days", "inactive.never": "No answers yet", "none": "none", "id": "ID {id}",
+      "counts": "Learners by state",
+      "t.today": "Today (partial)", "t.d7": "Last 7 days", "t.d30": "Last 30 days", "t.streak": "Streak now / longest",
+      "t.pass": "Pass rate", "t.newrev": "New / review", "t.overdue": "Overdue cards", "t.leech": "Leech", "t.time": "Total study time",
+      "s.daily": "Answers per day (last 90 days)", "s.calendar": "Study calendar (last 26 weeks)", "s.buttons": "Answer buttons",
+      "s.states": "Card states", "s.future": "Upcoming (next 30 days)", "s.retention": "Retention",
+      "s.hourly": "Answers by hour", "s.decks": "By deck", "s.habits": "Study habits", "s.manual": "Manual actions and devices",
+      "legend.passed": "Passed", "legend.failed": "Failed", "legend.total": "All",
+      "btn.again": "Again", "btn.hard": "Hard", "btn.good": "Good", "btn.easy": "Easy",
+      "stage.learning": "Learning", "stage.young": "Young", "stage.mature": "Mature", "stage.all": "All",
+      "per.d30": "30 days", "per.all": "All", "per.today": "Today", "per.yesterday": "Yesterday", "per.week": "Week",
+      "per.month": "Month", "per.year": "Year",
+      "cs.new": "New", "cs.learning": "Learning", "cs.young": "Young", "cs.mature": "Mature",
+      "cs.suspended": "Suspended",
+      "cs.note": "Only cards with review records are counted. The deck's full card count is not known.",
+      "future.over": "Overdue", "future.later": "Later",
+      "k.ratio30": "Study-day ratio, 30 days", "k.days7": "Study days, 7", "k.days30": "Study days, 30", "k.days90": "Study days, 90",
+      "k.longestgap": "Longest gap (days)", "k.meangap": "Mean gap (days)",
+      "k.sessions": "Sessions", "k.cardsper": "Cards per session", "k.secper": "Seconds per session", "k.mainhour": "Main hour",
+      "k.median": "Median answer time (ms)", "k.mean": "Mean answer time (ms)", "k.rushing": "Rushing (under 1 s)",
+      "k.idle": "Idle (60 s or more, assumed)", "k.devices": "Device ids", "k.overlaps": "Session overlaps",
+      "k.early": "Early reviews", "k.latemean": "Mean days late", "k.lapses": "Lapses", "k.lapserate": "Lapse rate",
+      "k.perday": "Answers per day", "k.secans": "Seconds per answer", "k.revnew": "Reviews per new card",
+      "k.undo": "Undo lines", "k.ops": "Overrides", "k.why": "Schedule changes",
+      "c.activity": "Active learners (answers in the last 7 days)", "c.inactive": "Inactive learners",
+      "c.decks": "Mean progress by deck", "c.weekly": "Answers per ISO week", "c.sched": "Retention by scheduler cohort",
+      "c.hardest": "Hardest cards (with sample size n)", "c.hidden": "{n} learners not shown",
+      "c.visible": "Visible learners", "c.active": "Active in the last 7 days",
+      "c.noinactive": "No inactivity warnings.",
+      "m.title": "The 28 review metrics", "m.note": "Plan 4.4. Available, partial or unavailable.",
+      "m.ok": "Available", "m.partial": "Partial", "m.unavailable": "Unavailable", "sync.mixed": "sm2 and fsrs6 are never mixed.",
+      "weekday": "Mon,Tue,Wed,Thu,Fri,Sat,Sun"
+    }
+  };
+
+  var STATE_CLASS = {
+    syncing: "good", sharing_paused: "info", unknown: "warn", pending: "info",
+    consent_outdated: "warn", erased: "bad", paused: "warn", no_consent: "info", profile_error: "bad"
+  };
+  var METRIC_CLASS = { ok: "good", partial: "warn", unavailable: "bad" };
+
+  var lang = storageGet("sunreeview.lang");
+  lang = lang === "en" ? "en" : "ko";
+  var main = document.getElementById("main");
+  var decksInfo = {};
+
+  /* ---------- helpers ---------- */
+
+  function storageGet(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+  function storageSet(key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* ignore */ } }
+
+  function t(key, vars) {
+    var text = (DICT[lang] && DICT[lang][key]) || DICT.ko[key] || key;
+    if (vars) { Object.keys(vars).forEach(function (k) { text = text.split("{" + k + "}").join(String(vars[k])); }); }
+    return text;
+  }
+
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (key) {
+      var v = props[key];
+      if (v === null || v === undefined || v === false) { return; }
+      if (key === "class") { el.className = v; }
+      else if (key.indexOf("on") === 0) { el.addEventListener(key.slice(2), v); }
+      else { el.setAttribute(key, v === true ? "" : String(v)); }
+    });
+    for (var i = 2; i < arguments.length; i++) { kid(el, arguments[i]); }
+    return el;
+  }
+  function kid(el, k) {
+    if (Array.isArray(k)) { k.forEach(function (x) { kid(el, x); }); }
+    else if (k !== null && k !== undefined && k !== false) { el.append(k); }
+  }
+  function s(tag, props) {
+    var el = document.createElementNS(NS, tag);
+    Object.keys(props || {}).forEach(function (key) { el.setAttribute(key, String(props[key])); });
+    for (var i = 2; i < arguments.length; i++) { if (arguments[i]) { el.append(arguments[i]); } }
+    return el;
+  }
+  function svgTitle(text) { var el = document.createElementNS(NS, "title"); el.textContent = text; return el; }
+
+  function pct(v) { return v === null || v === undefined ? "-" : (Math.round(v * 1000) / 10) + "%"; }
+  function num(v) { return v === null || v === undefined ? "-" : String(v); }
+  function dur(sec) {
+    if (sec === null || sec === undefined) { return "-"; }
+    if (sec < 90) { return sec + (lang === "ko" ? "초" : " s"); }
+    var m = Math.round(sec / 60);
+    return m < 90 ? m + (lang === "ko" ? "분" : " min") : (Math.round(sec / 360) / 10) + (lang === "ko" ? "시간" : " h");
+  }
+
+  function badge(state) { return h("span", { class: "badge " + (STATE_CLASS[state] || "") }, t("state." + state)); }
+
+  function get(path) {
+    return fetch(path, { credentials: "same-origin" }).then(function (r) {
+      if (!r.ok) { throw new Error("http " + r.status); }
+      return r.json();
+    });
+  }
+
+  function table(caption, heads, rows, rightFrom) {
+    return h("table", { class: "t" },
+      caption ? h("caption", {}, caption) : null,
+      h("thead", {}, h("tr", {}, heads.map(function (x, i) {
+        return h("th", { class: i >= rightFrom ? "n" : "", scope: "col" }, x);
+      }))),
+      h("tbody", {}, rows));
+  }
+  function tile(value, label) {
+    return h("div", { class: "tile" }, h("div", { class: "v" }, value), h("div", { class: "l" }, label));
+  }
+  function kv(pairs) {
+    var dl = h("dl", { class: "kv" });
+    pairs.forEach(function (p) { dl.append(h("dt", {}, p[0]), h("dd", {}, p[1])); });
+    return dl;
+  }
+  function section(title, body) {
+    return h("section", {}, h("h2", { class: "sec" }, title), body);
+  }
+  function deckName(id) {
+    var info = decksInfo[id];
+    return info && info.name ? info.name : id;
+  }
+
+  /* ---------- charts ---------- */
+
+  function bars(values, opts) {
+    var w = opts.w || 640, ht = opts.h || 140, pad = 20, n = values.length;
+    var max = 1;
+    values.forEach(function (v) { max = Math.max(max, v.total); });
+    var bw = (w - pad) / n;
+    var svg = s("svg", { class: "chart", viewBox: "0 0 " + w + " " + (ht + 18), role: "img", "aria-label": opts.label });
+    svg.append(svgTitle(opts.label));
+    svg.append(s("line", { class: "axis", x1: pad, y1: ht, x2: w, y2: ht }));
+    var top = s("text", { x: 0, y: 10 });
+    top.textContent = String(max);
+    svg.append(top);
+    values.forEach(function (v, i) {
+      var x = pad + i * bw;
+      var th = (v.total / max) * (ht - 14);
+      var ph = (v.top / max) * (ht - 14);
+      if (v.total > 0) {
+        var r1 = s("rect", { class: opts.cls || "f-accent", x: x + 0.5, y: ht - th, width: Math.max(1, bw - 1), height: th });
+        r1.append(svgTitle(v.label + ": " + v.total));
+        svg.append(r1);
+        if (ph > 0) { svg.append(s("rect", { class: opts.topCls || "f-pass", x: x + 0.5, y: ht - th, width: Math.max(1, bw - 1), height: ph })); }
+      }
+      if (v.tick) {
+        var tx = s("text", { x: x, y: ht + 12 }); tx.textContent = v.tick; svg.append(tx);
+      }
+    });
+    return svg;
+  }
+
+  function stacked(parts, label) {
+    var total = parts.reduce(function (a, p) { return a + p.value; }, 0);
+    var w = 400;
+    var svg = s("svg", { class: "chart", viewBox: "0 0 " + w + " 26", role: "img", "aria-label": label });
+    svg.append(svgTitle(label));
+    if (total === 0) { svg.append(s("rect", { class: "f-empty", x: 0, y: 2, width: w, height: 20, rx: 4 })); return svg; }
+    var x = 0;
+    parts.forEach(function (p) {
+      if (p.value <= 0) { return; }
+      var pw = (p.value / total) * w;
+      var r = s("rect", { class: p.cls, x: x, y: 2, width: pw, height: 20 });
+      r.append(svgTitle(p.label + ": " + p.value));
+      svg.append(r);
+      x += pw;
+    });
+    return svg;
+  }
+
+  function legend(items) {
+    return h("div", { class: "legend" }, items.map(function (i) {
+      return h("span", {}, h("i", { class: i[0] }), i[1]);
+    }));
+  }
+
+  function heatmap(cal) {
+    var start = new Date(cal.start + "T00:00:00Z");
+    var end = new Date(cal.end + "T00:00:00Z");
+    var offset = (start.getUTCDay() + 6) % 7; // Monday first
+    var cell = 12, gap = 3;
+    var days = Math.round((end - start) / 86400000) + 1;
+    var cols = Math.ceil((days + offset) / 7);
+    var max = 0;
+    Object.keys(cal.cells).forEach(function (k) { max = Math.max(max, cal.cells[k]); });
+    var w = 24 + cols * (cell + gap), ht = 7 * (cell + gap) + 4;
+    var svg = s("svg", { class: "chart", viewBox: "0 0 " + w + " " + ht, role: "img", "aria-label": t("s.calendar") });
+    svg.append(svgTitle(t("s.calendar")));
+    var names = t("weekday").split(",");
+    [0, 2, 4].forEach(function (r) {
+      var tx = s("text", { x: 0, y: r * (cell + gap) + 10 }); tx.textContent = names[r]; svg.append(tx);
+    });
+    for (var i = 0; i < days; i++) {
+      var d = new Date(start.getTime() + i * 86400000);
+      var key = d.toISOString().slice(0, 10);
+      var idx = i + offset;
+      var n = cal.cells[key] || 0;
+      var level = n === 0 ? 0 : Math.min(4, Math.max(1, Math.ceil((n / max) * 4)));
+      var r = s("rect", {
+        class: level === 0 ? "f-empty" : "f-h" + level,
+        x: 24 + Math.floor(idx / 7) * (cell + gap), y: (idx % 7) * (cell + gap),
+        width: cell, height: cell, rx: 2
+      });
+      r.append(svgTitle(key + ": " + n));
+      svg.append(r);
+    }
+    return svg;
+  }
+
+  /* ---------- views ---------- */
+
+  function setBanner(today, asof) {
+    var b = document.getElementById("banner");
+    b.textContent = asof ? t("banner", { asof: asof, today: today }) : t("banner.none", { today: today });
+  }
+
+  function loading() { main.replaceChildren(h("p", { class: "loading" }, t("loading"))); }
+  function failed() {
+    main.replaceChildren(h("div", { class: "notice error", role: "alert" }, h("p", {}, t("error"))));
+  }
+
+  function warningsBlock(list) {
+    return (list || []).map(function (w) { return h("div", { class: "notice warn", role: "status" }, h("p", {}, t("warn." + w))); });
+  }
+
+  function viewList() {
+    loading();
+    get("/api/ops/learners").then(function (data) {
+      setBanner(data.today, data.as_of);
+      var tiles = Object.keys(data.counts).map(function (k) { return tile(String(data.counts[k]), t("state." + k)); });
+      var rows = data.learners.map(function (l) {
+        var go = function () { location.hash = "#/learner/" + l.id; };
+        var name = l.name ? l.name : t("id", { id: l.id });
+        var link = h("a", { class: "rowlink", href: "#/learner/" + l.id }, name);
+        if (!l.visible) {
+          return h("tr", { class: "row-hidden click", onclick: go }, h("td", {}, link), h("td", {}, badge(l.state)),
+            h("td", { colspan: 10 }, l.state === "erased" ? t("hint.erased") : t("hint.hidden")));
+        }
+        var warn = [];
+        if (l.health !== "ok") { warn.push(h("span", { class: "badge bad" }, t("health.badge"))); }
+        if (l.inactive && l.inactive.flag) {
+          warn.push(h("span", { class: "badge warn" }, l.inactive.never ? t("inactive.never") : t("inactive", { n: l.inactive.days })));
+        }
+        return h("tr", { class: "click", onclick: go },
+          h("td", {}, link), h("td", {}, badge(l.state)),
+          h("td", {}, l.last_active_day || "-"),
+          h("td", { class: "n" }, num(l.answers_7d)), h("td", { class: "n" }, num(l.answers_30d)),
+          h("td", { class: "n" }, num(l.streak)), h("td", { class: "n" }, pct(l.pass_rate)),
+          h("td", { class: "n" }, num(l.new_count)), h("td", { class: "n" }, num(l.review_count)),
+          h("td", { class: "n" }, num(l.overdue)), h("td", { class: "n" }, num(l.leech)),
+          h("td", {}, warn));
+      });
+      var heads = ["col.name", "col.state", "col.last", "col.d7", "col.d30", "col.streak", "col.pass",
+        "col.new", "col.review", "col.overdue", "col.leech", "col.warn"].map(t);
+      main.replaceChildren(
+        warningsBlock(data.warnings),
+        section(t("counts"), h("div", { class: "cards" }, tiles)),
+        section(t("nav.learners"), h("div", { class: "panel" }, table(null, heads, rows, 3)))
+      );
+    }).catch(failed);
+  }
+
+  function viewLearner(id) {
+    loading();
+    get("/api/ops/learners/" + encodeURIComponent(id)).then(function (data) {
+      setBanner(data.today, null);
+      decksInfo = data.decks || {};
+      var sum = data.summary, d = data.detail;
+      var back = h("a", { class: "back", href: "#/" }, t("back"));
+      var name = sum.name ? sum.name : t("id", { id: sum.id });
+      var head = h("div", { class: "head" }, h("h1", {}, name), badge(sum.state));
+      var notes = [];
+      if (!sum.visible) {
+        notes.push(h("div", { class: "notice warn", role: "status" },
+          h("p", {}, sum.state === "erased" ? t("hint.erased") : t("hint.hidden"))));
+        main.replaceChildren(back, head, notes);
+        return;
+      }
+      if (t("hint." + sum.state) !== "hint." + sum.state) {
+        notes.push(h("div", { class: "notice warn", role: "status" }, h("p", {}, t("hint." + sum.state))));
+      }
+      if (sum.health !== "ok") {
+        notes.push(h("div", { class: "notice error", role: "alert" }, h("p", {}, t("health." + sum.health))));
+      }
+      if (sum.inactive && sum.inactive.flag) {
+        notes.push(h("div", { class: "notice warn", role: "status" },
+          h("p", {}, sum.inactive.never ? t("inactive.never") : t("inactive", { n: sum.inactive.days }))));
+      }
+      if (!d) { main.replaceChildren(back, head, notes); return; }
+      main.replaceChildren(back, head, notes, learnerBody(sum, d));
+    }).catch(failed);
+  }
+
+  function learnerBody(sum, d) {
+    var tiles = h("div", { class: "cards" },
+      tile(num(d.today.answers), t("t.today")),
+      tile(num(sum.answers_7d), t("t.d7")),
+      tile(num(sum.answers_30d), t("t.d30")),
+      tile(sum.streak + " / " + sum.streak_longest, t("t.streak")),
+      tile(pct(sum.pass_rate), t("t.pass")),
+      tile(sum.new_count + " / " + sum.review_count, t("t.newrev")),
+      tile(num(sum.overdue), t("t.overdue")),
+      tile(num(sum.leech), t("t.leech")),
+      tile(dur(d.totals.seconds), t("t.time")));
+
+    var series = d.daily.map(function (x, i) {
+      return { total: x.n, top: x.passed, label: x.day, tick: i % 15 === 0 ? x.day.slice(5) : "" };
+    });
+    var daily = h("div", { class: "panel" }, bars(series, { label: t("s.daily"), w: 720, h: 150 }),
+      legend([["f-pass", t("legend.passed")], ["f-accent", t("legend.failed")]]));
+
+    var cal = h("div", { class: "panel" }, heatmap(d.calendar),
+      kv([[t("k.ratio30"), d.calendar.ratios["30"].days + "/" + d.calendar.ratios["30"].span + " (" + pct(d.calendar.ratios["30"].ratio) + ")"]]));
+
+    // answer buttons
+    var stageRows = ["learning", "young", "mature", "all"].map(function (stage) {
+      var cells = ["d30", "all"].map(function (per) {
+        var b = d.buttons[per][stage];
+        var parts = [["btn.again", "f-again"], ["btn.hard", "f-hard"], ["btn.good", "f-good"], ["btn.easy", "f-easy"]].map(function (p, i) {
+          return { value: b.counts[i], cls: p[1], label: t(p[0]) };
+        });
+        return h("div", {}, h("div", { class: "small muted" }, t("stage." + stage) + " · " + t("per." + per) + " · n=" + b.n),
+          stacked(parts, t("stage." + stage) + " " + t("per." + per)));
+      });
+      return h("div", {}, cells);
+    });
+    var buttonsPanel = h("div", { class: "panel" }, stageRows,
+      legend([["f-again", "Again"], ["f-hard", "Hard"], ["f-good", "Good"], ["f-easy", "Easy"]]));
+
+    // card states
+    var cs = d.card_states;
+    var statesPanel = h("div", { class: "panel" },
+      stacked([
+        { value: cs.states.new, cls: "f-new", label: t("cs.new") },
+        { value: cs.states.learning, cls: "f-learn", label: t("cs.learning") },
+        { value: cs.states.young, cls: "f-young", label: t("cs.young") },
+        { value: cs.states.mature, cls: "f-mature", label: t("cs.mature") },
+        { value: cs.states.suspended, cls: "f-susp", label: t("cs.suspended") }
+      ], t("s.states")),
+      legend([["f-new", t("cs.new") + " " + cs.states.new], ["f-learn", t("cs.learning") + " " + cs.states.learning],
+        ["f-young", t("cs.young") + " " + cs.states.young], ["f-mature", t("cs.mature") + " " + cs.states.mature],
+        ["f-susp", t("cs.suspended") + " " + cs.states.suspended]]),
+      h("p", { class: "small muted" }, t("cs.note")));
+
+    var future = cs.due_in.map(function (n, i) {
+      return { total: n, top: 0, label: i === 30 ? t("future.later") : "+" + i, tick: i % 5 === 0 ? "+" + i : "" };
+    });
+    var futurePanel = h("div", { class: "panel" }, bars(future, { label: t("s.future"), w: 480, h: 110 }),
+      h("p", { class: "small muted" }, t("future.over") + ": " + cs.overdue));
+
+    // retention
+    var perNames = ["today", "yesterday", "week", "month", "year", "all"];
+    var retRows = perNames.map(function (p) {
+      var r = d.retention[p];
+      return h("tr", {}, h("td", {}, t("per." + p)),
+        h("td", { class: "n" }, pct(r.young.rate) + " (" + (r.young.passed + r.young.failed) + ")"),
+        h("td", { class: "n" }, pct(r.mature.rate) + " (" + (r.mature.passed + r.mature.failed) + ")"),
+        h("td", { class: "n" }, pct(r.all.rate)));
+    });
+    var retPanel = h("div", { class: "panel" },
+      table(t("s.retention"), [t("col.period"), t("col.young"), t("col.mature"), t("col.all")].map(String), retRows, 1));
+
+    var hours = d.hourly.total.map(function (n, i) {
+      return { total: n, top: d.hourly.passed[i], label: i + ":00", tick: i % 6 === 0 ? String(i) : "" };
+    });
+    var hourPanel = h("div", { class: "panel" }, bars(hours, { label: t("s.hourly"), w: 480, h: 110 }));
+
+    var deckRows = d.decks.map(function (x) {
+      return h("tr", {}, h("td", {}, deckName(x.deck)), h("td", { class: "n" }, x.answers), h("td", { class: "n" }, x.cards),
+        h("td", { class: "n" }, pct(x.passed_rate)), h("td", { class: "n" }, pct(x.retention)),
+        h("td", { class: "n" }, x.lapses), h("td", { class: "n" }, pct(x.lapse_rate)), h("td", { class: "n" }, x.seconds));
+    });
+    var deckPanel = h("div", { class: "panel" }, table(null,
+      ["col.deck", "col.answers", "col.cards", "col.passed", "col.retention", "col.lapses", "col.lapse_rate", "col.seconds"].map(t),
+      deckRows, 1));
+
+    var c = d.consistency, ss = d.sessions, at = d.answer_time, la = d.lateness, wl = d.workload, lp = d.lapses;
+    var habits = h("div", { class: "grid2" },
+      h("div", { class: "panel" }, kv([
+        [t("k.days7"), c.days_7], [t("k.days30"), c.days_30], [t("k.days90"), c.days_90],
+        [t("k.longestgap"), c.longest_gap], [t("k.meangap"), num(c.mean_gap)],
+        [t("k.sessions"), ss.count], [t("k.cardsper"), num(ss.mean_cards)], [t("k.secper"), num(ss.mean_seconds)],
+        [t("k.mainhour"), ss.main_hour === null ? "-" : ss.main_hour + ":00"]])),
+      h("div", { class: "panel" }, kv([
+        [t("k.median"), num(at.median_ms)], [t("k.mean"), num(at.mean_ms)],
+        [t("k.rushing"), pct(at.rushing_ratio)], [t("k.idle"), pct(at.idle_ratio)],
+        [t("k.early"), pct(la.early_ratio)], [t("k.latemean"), num(la.mean_late_days)],
+        [t("k.lapses"), lp.lapses], [t("k.lapserate"), pct(lp.rate)],
+        [t("k.perday"), wl.answers_per_day], [t("k.secans"), num(wl.seconds_per_answer)], [t("k.revnew"), num(wl.reviews_per_new)]])));
+
+    var ops = Object.keys(d.manual.ops).map(function (k) { return k + " " + d.manual.ops[k]; }).join(", ") || t("none");
+    var why = Object.keys(d.manual.sched_why).map(function (k) { return k + " " + d.manual.sched_why[k]; }).join(", ") || t("none");
+    var manual = h("div", { class: "panel" }, kv([
+      [t("k.ops"), ops], [t("k.why"), why], [t("k.undo"), d.manual.undo_lines],
+      [t("k.devices"), d.devices.device_ids], [t("k.overlaps"), d.devices.overlaps]]));
+
+    return h("div", {}, tiles,
+      h("br"), section(t("s.daily"), daily),
+      section(t("s.calendar"), cal),
+      h("section", { class: "grid2" },
+        h("div", {}, h("h2", { class: "sec" }, t("s.buttons")), buttonsPanel),
+        h("div", {}, h("h2", { class: "sec" }, t("s.states")), statesPanel)),
+      h("section", { class: "grid2" },
+        h("div", {}, h("h2", { class: "sec" }, t("s.future")), futurePanel),
+        h("div", {}, h("h2", { class: "sec" }, t("s.hourly")), hourPanel)),
+      section(t("s.retention"), retPanel),
+      section(t("s.decks"), deckPanel),
+      section(t("s.habits"), habits),
+      section(t("s.manual"), manual));
+  }
+
+  function viewCohort() {
+    loading();
+    get("/api/ops/cohort").then(function (c) {
+      setBanner(c.today, null);
+      decksInfo = {};
+      var hiddenN = Object.keys(c.hidden).reduce(function (a, k) { return a + c.hidden[k]; }, 0);
+      var actBars = c.activity.map(function (a) { return { total: a.learners, top: 0, label: a.bucket, tick: a.bucket }; });
+      var inactive = c.inactive.length ? table(null, [t("col.name"), t("col.last")],
+        c.inactive.map(function (x) {
+          return h("tr", {}, h("td", {}, h("a", { class: "rowlink", href: "#/learner/" + x.id }, x.name || t("id", { id: x.id }))),
+            h("td", { class: "n" }, t("inactive", { n: x.days })));
+        }), 1) : h("p", { class: "muted" }, t("c.noinactive"));
+      var deckRows = c.decks.map(function (x) {
+        return h("tr", {}, h("td", {}, x.name || x.deck), h("td", { class: "n" }, x.learners),
+          h("td", { class: "n" }, x.mean_cards_studied), h("td", { class: "n" }, x.cards_total === null ? "-" : x.cards_total),
+          h("td", { class: "n" }, pct(x.mean_progress)), h("td", { class: "n" }, pct(x.passed_rate)));
+      });
+      var weeks = Object.keys(c.weekly).map(function (k) {
+        return { total: c.weekly[k], top: 0, label: k, tick: k.slice(5) };
+      });
+      var schedRows = Object.keys(c.retention_by_sched).map(function (k) {
+        var r = c.retention_by_sched[k];
+        return h("tr", {}, h("td", {}, k), h("td", { class: "n" }, r.n), h("td", { class: "n" }, pct(r.rate)));
+      });
+      var hard = c.hardest_cards.map(function (x) {
+        return h("tr", {}, h("td", {}, x.card), h("td", { class: "n" }, x.n), h("td", { class: "n" }, pct(x.again_rate)),
+          h("td", { class: "n" }, x.lapses), h("td", { class: "n" }, x.seconds));
+      });
+      main.replaceChildren(
+        warningsBlock(c.warnings),
+        h("div", { class: "cards" },
+          tile(c.visible + " / " + c.learners_total, t("c.visible")),
+          tile(String(c.active_7d), t("c.active")),
+          tile(String(hiddenN), t("c.hidden", { n: hiddenN }))),
+        h("br"),
+        section(t("c.activity"), h("div", { class: "panel" }, bars(actBars, { label: t("c.activity"), w: 480, h: 110, cls: "f-accent" }))),
+        section(t("c.inactive"), h("div", { class: "panel" }, inactive)),
+        section(t("c.decks"), h("div", { class: "panel" }, table(null,
+          ["col.deck", "col.learners", "col.studied", "col.cards", "col.progress", "col.passed"].map(t), deckRows, 1))),
+        section(t("c.weekly"), h("div", { class: "panel" }, bars(weeks, { label: t("c.weekly"), w: 640, h: 120 }))),
+        section(t("c.sched"), h("div", { class: "panel" },
+          table(null, [t("col.sched"), t("col.n"), t("col.retention")], schedRows, 1),
+          h("p", { class: "small muted" }, t("sync.mixed")))),
+        section(t("c.hardest"), h("div", { class: "panel" }, table(null,
+          [t("col.card"), t("col.n"), t("col.again"), t("col.lapses"), t("col.seconds")], hard, 1))));
+    }).catch(failed);
+  }
+
+  function viewMetrics() {
+    loading();
+    get("/api/ops/metrics").then(function (data) {
+      var rows = data.metrics.map(function (m) {
+        return h("tr", {}, h("td", { class: "n" }, m.no), h("td", {}, m.name),
+          h("td", {}, h("span", { class: "badge " + METRIC_CLASS[m.status] }, t("m." + m.status))),
+          h("td", { class: "reason" }, m.reason || ""));
+      });
+      main.replaceChildren(section(t("m.title"), h("div", { class: "panel" },
+        h("p", { class: "small muted" }, t("m.note")),
+        table(null, [t("col.no"), t("col.metric"), t("col.status"), t("col.reason")], rows, 0))));
+    }).catch(failed);
+  }
+
+  /* ---------- router and settings ---------- */
+
+  function route() {
+    var hash = location.hash || "#/";
+    var parts = hash.replace(/^#\/?/, "").split("/");
+    ["learners", "cohort", "metrics"].forEach(function (k) {
+      document.getElementById("nav-" + k).removeAttribute("aria-current");
+    });
+    var current = "learners";
+    if (parts[0] === "learner" && /^[0-9]{1,16}$/.test(parts[1] || "")) { viewLearner(parts[1]); }
+    else if (parts[0] === "cohort") { current = "cohort"; viewCohort(); }
+    else if (parts[0] === "metrics") { current = "metrics"; viewMetrics(); }
+    else { viewList(); }
+    document.getElementById("nav-" + current).setAttribute("aria-current", "page");
+  }
+
+  function applyTheme() {
+    var theme = storageGet("sunreeview.theme") || "auto";
+    if (theme === "auto") { document.documentElement.removeAttribute("data-theme"); }
+    else { document.documentElement.setAttribute("data-theme", theme); }
+  }
+
+  function applyStaticText() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
+  }
+
+  document.getElementById("toggle-lang").addEventListener("click", function () {
+    lang = lang === "ko" ? "en" : "ko";
+    storageSet("sunreeview.lang", lang);
+    applyStaticText();
+    route();
+  });
+  document.getElementById("toggle-theme").addEventListener("click", function () {
+    var order = ["auto", "light", "dark"];
+    var cur = storageGet("sunreeview.theme") || "auto";
+    storageSet("sunreeview.theme", order[(order.indexOf(cur) + 1) % 3]);
+    applyTheme();
+  });
+  window.addEventListener("hashchange", route);
+  applyTheme();
+  applyStaticText();
+  route();
+})();
