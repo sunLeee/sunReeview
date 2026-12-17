@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 from sunreeview.stats.teacher import OpsReader
 from sunreeview.web.backend import StudyBackend
+from sunreeview.web.notes_api import NotesApi
 from sunreeview.web.ops_api import OpsApi
 from sunreeview.web.paths import UnsafePathError, ensure_safe_path
 from sunreeview.web.security import (
@@ -133,6 +134,7 @@ def create_app(
         *(OpsApi(ops, logger=policy.logger, root_page=backend is None).routes() if ops else []),
         *study.routes(),
         *SettingsApi(backend, call=study._call, logger=policy.logger).routes(),
+        *NotesApi(backend, call=study._call, logger=policy.logger).routes(),
         *extra_routes,
         *StatsApi(backend, logger=policy.logger).routes(),
         *SyncApi(sync_backend, logger=policy.logger).routes(),

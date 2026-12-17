@@ -38,6 +38,7 @@ from sunreeview.app.deckstore import (
     DeckStoreError,
     deck_path_of,
 )
+from sunreeview.app.notes import NotesMixin
 from sunreeview.ids import new_device_id
 from sunreeview.ioport.apkg.reader import ApkgReader
 from sunreeview.ioport.model import (
@@ -104,7 +105,7 @@ class _Snapshot:
     tokens: dict[str, str]
 
 
-class LocalBackend:
+class LocalBackend(NotesMixin):
     """``StudyBackend`` on real files, plus the actions of the study screen."""
 
     def __init__(
