@@ -12,15 +12,7 @@
 <body>
   <a class="skip-link" href="#main" id="skip">본문으로 건너뛰기</a>
 
-  <header class="topbar">
-    <a class="brand" href="/" aria-label="sunReeview">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">sunReeview</span>
-    </a>
-    <nav class="topbar-actions">
-      <a class="btn ghost" href="/" id="back-link">덱 목록</a>
-    </nav>
-  </header>
+  <header class="topbar" id="topbar" data-chrome="options"></header>
 
   <main id="main" tabindex="-1">
     <div class="view-head">
@@ -38,6 +30,7 @@
 
   <div id="toasts" role="status" aria-live="polite"></div>
 
+  <script src="/static/chrome.js"></script>
   <script src="/static/options.js"></script>
 </body>
 </html>

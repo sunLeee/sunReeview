@@ -194,7 +194,6 @@
     document.documentElement.lang = lang;
     document.title = t("title") + " - sunReeview";
     $("skip").textContent = t("skip");
-    $("back-link").textContent = t("back");
     $("page-title").textContent = t("title");
     $("deck-label").textContent = t("deck");
     $("loading-text").textContent = t("loading");
