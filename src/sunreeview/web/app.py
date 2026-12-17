@@ -9,6 +9,7 @@ JSON API of ``docs/spec/impl-interfaces.md`` section 5) is mounted from ``web.st
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -59,6 +60,7 @@ def create_app(
     tokens: TokenStore | None = None,
     backend: StudyBackend | None = None,
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
+    extra_routes: Sequence[Route] = (),
 ) -> Starlette:
     """Build the app for a server that listens on ``127.0.0.1:<port>``.
 
@@ -119,6 +121,7 @@ def create_app(
         Route("/card/content/sample", sample_card, methods=["GET"]),
         Route("/api/probe", probe, methods=["POST"]),
         *study.routes(),
+        *extra_routes,
     ]
     if backend is None:
         routes.append(Route("/media/{path:path}", media, methods=["GET"]))

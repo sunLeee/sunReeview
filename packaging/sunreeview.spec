@@ -35,9 +35,18 @@ if notice and Path(notice).is_file():
 for schema_file in sorted((SRC / "sunreeview" / "schema").glob("*.json")):
     datas.append((str(schema_file), "sunreeview/schema"))
 
+# The study screen is served from files next to the web modules (STATIC_DIR in
+# web/study_api.py is Path(__file__).parent / "static"), so the whole folder goes into the
+# bundle at the same relative place. Any new data folder of a package goes here too.
+for static_file in sorted(p for p in (SRC / "sunreeview" / "web" / "static").rglob("*") if p.is_file()):
+    rel = static_file.parent.relative_to(SRC)
+    datas.append((str(static_file), rel.as_posix()))
+
 # uvicorn picks its loop, protocol and lifespan classes by name at run time, so PyInstaller's
 # static analysis does not see them. h11 is the HTTP implementation (no uvicorn[standard]).
-hiddenimports = collect_submodules("uvicorn") + ["h11"]
+# Every module of the app is listed (app, sched, render, ioport, stats, ...): the shell imports
+# the local backend lazily and the readers pick modules by name.
+hiddenimports = collect_submodules("uvicorn") + collect_submodules("sunreeview") + ["h11"]
 
 # Windows has no system time zone database: bundle the tzdata package where it is installed.
 if find_spec("tzdata") is not None:

@@ -19,11 +19,12 @@ import tempfile
 import threading
 import time
 import webbrowser
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import FrameType
 
 import uvicorn
+from starlette.routing import Route
 
 from sunreeview import catalog
 from sunreeview.web.app import create_app
@@ -36,6 +37,9 @@ EXIT_ERROR = 1
 EXIT_ALREADY_RUNNING = 3
 STARTUP_TIMEOUT = 10.0
 SHUTDOWN_TIMEOUT = 5.0
+
+
+WindowRunner = Callable[[SecurityPolicy, Path, threading.Event, threading.Thread], None]
 
 
 def no_window_requested() -> bool:
@@ -138,10 +142,16 @@ def serve(
     media_dir: Path | None = None,
     demo: bool = False,
     backend: StudyBackend | None = None,
+    backend_factory: Callable[[], StudyBackend | None] | None = None,
+    extra_routes: Sequence[Route] = (),
+    window_runner: WindowRunner | None = None,
 ) -> int:
     """Run until a signal or the window ends. Returns the process exit code.
 
     ``demo`` serves the in-memory sample decks; ``backend`` serves a given backend instead.
+    ``backend_factory`` builds the backend after the single-instance lock is held, so a
+    second app never opens the same data folder. ``extra_routes`` are added to the app
+    and ``window_runner`` replaces the default window (the shell passes its own).
     """
     if demo and backend is None:
         from sunreeview.web.demo_backend import DemoBackend
@@ -165,7 +175,11 @@ def serve(
             print(message, file=sys.stderr)
             return EXIT_ERROR
         real_port = sock.getsockname()[1]
-        app = create_app(port=real_port, media_dir=media_dir, backend=backend)
+        if backend_factory is not None and backend is None:
+            backend = backend_factory()
+        app = create_app(
+            port=real_port, media_dir=media_dir, backend=backend, extra_routes=extra_routes
+        )
         policy = app.state.policy
         config = uvicorn.Config(
             app,
@@ -194,6 +208,8 @@ def serve(
             print(catalog.get("serve.not_started"), file=sys.stderr)
             return EXIT_ERROR
 
+        stop = threading.Event()
+        _install_signal_handlers(stop)  # before PORT is printed: a caller may signal at once
         lock.write_info(real_port)
         if print_port or no_window:
             print(f"PORT={real_port}", flush=True)
@@ -201,12 +217,10 @@ def serve(
             _write_private_file(launch_file, policy.launch_url() + "\n")
             launch_written = True
 
-        stop = threading.Event()
-        _install_signal_handlers(stop)
         if no_window or launch_file is not None:
             _wait_until_stopped(stop, thread)
         else:
-            _run_window(policy, data_dir, stop, thread)
+            (window_runner or _run_window)(policy, data_dir, stop, thread)
         return EXIT_OK
     finally:
         if server is not None:
