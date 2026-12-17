@@ -121,7 +121,7 @@ triage 항목의 본문(v2_action)은 제목만 확인했습니다. 항목 번�
 | 항목 | 채택 | 출처 | 이유 | 거부한 안과 이유 |
 |---|---|---|---|---|
 | 저장소 분리 | 둘로 나눔 | A, B, C 일치 | R의 학습자는 기록 저장소를 읽지 못합니다(AP-c7, AP-c33). 덱 전달 경로가 따로 필요합니다. | 단일 저장소: 결정 1의 위임 구조입니다. 릴레이에 덱 전달 API를 덧붙여야 하고 미디어가 이력을 키웁니다. |
-| 이벤트 줄의 장치 id | 줄에 쓰지 않고 경로에서 얻음 | A | 경로와 줄이 어긋나는 오류 종류가 없습니다. 줄이 약 23 byte 짧습니다(`"dev":"d-k3q7x2m9a4tb",`를 센 값). | B, C: 줄에 `dev`를 넣고 경로와 대조합니다. 검증 규칙이 하나 늘어납니다. |
+| 이벤트 줄의 장치 id | 줄에 쓰지 않고 경로에서 얻음 | A | 경로와 줄이 어긋나는 오류 종류가 없습니다. 줄이 약 23 byte 짧습니다(`"dev":"d-k3q7x2m6a4tb",`를 센 값). | B, C: 줄에 `dev`를 넣고 경로와 대조합니다. 검증 규칙이 하나 늘어납니다. |
 | 정렬 시계 | `ts` 하나가 논리 시계를 겸함 | A의 단조 규칙에 B의 HLC 아이디어 | 시계가 느린 장치가 순차 사용에서 이기는 문제를 규칙 하나로 막습니다. 필드가 늘지 않습니다. | B의 별도 `lc` 필드: 필드와 검증 규칙(초안 B의 V09)이 늘어납니다. A의 단순 wall-clock: 느린 장치의 나중 답변이 앞선 답변에 집니다. |
 | 동시 답변 | 늦은 `after`가 이김, `reps`와 `lapses`는 합산 | A | 접기가 엔진 없이 닫힙니다. 손실은 한 카드의 s와 d뿐입니다. | B의 rebase: 엔진 의존. C의 델타: undo와 얽힘. |
 | 동시 답변 빈도 측정 | `pe` 필드 | C의 `forks` 뷰를 단순화 | 빈도를 알아야 rebase가 필요한지 정할 수 있습니다. 줄당 약 28 byte입니다. | A: 측정 수단이 없었습니다. |
@@ -287,35 +287,82 @@ flowchart LR
 |---|---|---|---|
 | github_id | 십진수 | `^[1-9][0-9]{0,15}$` | `GET /user`의 `id`. login은 바뀔 수 있어 쓰지 않습니다(결정 1). |
 | note_id | base32 소문자 16자 | `^[a-z2-7]{16}$` | 4.3절 |
-| template_id, field_id | hex 8자 | `^[0-9a-f]{8}$` | 첫 import 때 결정적으로 만들어 notetype JSON에 저장합니다(H9, R11). |
-| notetype_id, deck_id, preset_id | base32 소문자 12자 | `^[a-z2-7]{12}$` | 새로 만들 때 `os.urandom(8)`의 앞 60비트. import 때는 `sha256(namespace + 원본 키)`의 앞 60비트 |
+| template_id, field_id | hex 8자 | `^[0-9a-f]{8}$` | 첫 import 때 아래 "파생 id의 입력"으로 만들어 notetype JSON에 저장합니다(H9, R11). |
+| notetype_id, deck_id, preset_id | base32 소문자 12자 | `^[a-z2-7]{12}$` | 새로 만들 때 `os.urandom(8)`의 앞 60비트. import 때는 아래 "파생 id의 입력"의 해시에서 앞 60비트 |
 | deck_slug | 폴더 이름 | `^[a-z0-9][a-z0-9-]{0,62}$` | 교사가 정합니다. 바꿔도 `deck_id`는 그대로입니다. |
 | device_id | `d-` + base32 12자 | `^d-[a-z2-7]{12}$` | 설치마다 `os.urandom(8)`의 앞 60비트 |
-| import device_id | `i-` + base32 12자 | `^i-[a-z2-7]{12}$` | `sha256("sunreeview/import/v1\0" + apkg 파일 sha256)`의 앞 60비트 |
+| import device_id | `i-` + base32 12자 | `^i-[a-z2-7]{12}$` | `sha256("sunreeview/import/v1\0" + apkg 파일 sha256)`의 앞 60비트. sha256은 소문자 hex 64자의 ASCII 바이트입니다. |
 | card_key | `<note_id>-t<template_id>` 또는 `<note_id>-c<N>` | 아래 코드 블록 | 계산으로 얻습니다. 저장하지 않습니다. |
 | event_id | `<장치 id>:<seq>` | | 줄에 저장하지 않고 계산합니다. |
 
 ```text
-card_key  ^[a-z2-7]{16}-(t[0-9a-f]{8}|c[1-9][0-9]{0,2})$
-bs 항목   ^(t[0-9a-f]{8}|c[1-9][0-9]{0,2})$
+card_key  ^[a-z2-7]{16}-(t[0-9a-f]{8}|c([1-9][0-9]?|[1-4][0-9]{2}|500))$
+bs 항목   ^(t[0-9a-f]{8}|c([1-9][0-9]?|[1-4][0-9]{2}|500))$
 ```
+
+파생 id의 입력입니다.
+
+- 해시는 모두 sha256이고 입력은 바이트열입니다. 문자열은 정규화 없이 UTF-8로 씁니다.
+- 앞 60비트는 다이제스트 앞 8 byte를 소문자 base32로 쓴 문자열의 앞 12자입니다.
+- 이름공간 접두사는 `sunreeview/<종류>/v1\0`입니다. `\0`은 NUL 바이트 하나입니다.
+- 종류는 `notetype`, `deck`, `preset`, `field`, `template`, `import`입니다. note_id는 4.3절 규칙을 따릅니다.
+- notetype_id, deck_id, preset_id는 `sha256(접두사 + 원본 키)`에서 얻습니다. 원본 키는 importer가 정한 UTF-8 문자열입니다.
+- field_id와 template_id는 `sha256(접두사 + notetype_key + 꼬리)`의 앞 4 byte를 hex로 씁니다.
+- 추측입니다: notetype_key는 해당 notetype의 notetype_id 문자열입니다. 시험 벡터가 이 형식을 씁니다.
+- 원본에 config id가 있으면 꼬리는 `\0config\0<id>`입니다. id는 십진 ASCII입니다.
+- config id가 없으면 꼬리는 `\0ord\0<n>\0name\0<이름>`입니다. n은 0부터 세는 순서입니다.
+- 같은 notetype의 같은 종류(필드끼리, 템플릿끼리) 안에서 id가 겹치면 꼬리 뒤에 `\0salt\0<s>`를 붙입니다. s를 1부터 올려 처음 비는 id를 씁니다.
+- 필드와 템플릿은 각각 순서대로 처리하고 같은 종류에서 이미 배정한 id와만 겹침을 봅니다.
+- 한 번 만든 id는 notetype JSON에 저장합니다. 이름을 바꿔도 저장된 id를 씁니다.
+- 고정 벡터입니다. notetype_key `k7m2pq4xw3ra`의 첫 필드 `Front`(ord 0, config id 없음)는 `36f3da43`입니다.
+- 고정 벡터입니다. apkg sha256이 `sha256(b"x")`의 hex이면 import device id는 `i-wi5sjqlxzhbr`입니다.
 
 규칙입니다.
 
 - 구분자 `-`는 note_id와 template_id에 나올 수 없습니다. `split("-", 1)`로 모호함 없이 파싱합니다.
-- 일반 노트는 `-t` 뒤에 template_id를 씁니다. cloze는 `-c` 뒤에 번호 N(1-999)을 씁니다.
+- 일반 노트는 `-t` 뒤에 template_id를 씁니다. cloze는 `-c` 뒤에 번호 N(1-500)을 씁니다.
 - Anki의 cloze ord는 N-1입니다(R15).
-- 추측입니다: 상한 999는 Anki의 실제 상한과 맞는지 확인하지 않았습니다.
+- Anki는 cloze ord를 499로 제한합니다(`rslib/src/notetype/cardgen.rs:169`). 번호 500 이상은 모두 ord 499(c500) 카드입니다.
+- importer는 501 이상의 cloze 번호를 `c500`으로 합치고 경고합니다. 번호 500 자체는 정상 번호이므로 경고하지 않습니다.
 - cloze 번호는 노트 내용에서 정해집니다. 번호가 바뀌면 기록이 다른 카드를 가리킬 수 있습니다(X7, R6).
 - 완화책은 orphan 보고서와 `aliases.json`입니다(4.4절).
 - card_key를 쓰는 이유는 id 충돌이 아닙니다. cloze와 template의 ord에서 독립하기 위해서입니다. fork 사이 id 충돌은 미검증입니다(U13).
 
 경로 규칙입니다.
 
-1. 경로의 모든 구성 요소는 소문자 ASCII입니다. 정규식이 이를 보장합니다.
-2. 검증기는 그래도 소문자화 뒤 중복을 검사합니다(M9).
-3. deck_slug에 Windows 예약 이름(`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`)을 쓰지 않습니다.
-4. `media/` 이름은 NFC로 정규화하고 소문자로 바꿉니다. 120 byte 이하입니다. 충돌하면 `stem-<sha1 앞 8자>.ext`를 씁니다(M9, C12).
+1. 정규식으로 정하는 경로의 모든 구성 요소는 소문자 ASCII입니다. `decks/<deck-slug>/`, `notetypes/<id>/`, `presets/<id>.json`, `learners/<id>/`가 그 경로입니다.
+   - `media/` 이름은 예외입니다. NFC 소문자이고 비 ASCII 문자를 허용합니다(규칙 4).
+   - 덱 저장소에서 4.1절 목록에 없는 루트 파일(`LICENSE`, `README.md`)은 소문자를 강제하지 않습니다.
+   - 기록 저장소는 학습자 폴더 밖의 경로를 V01이 거부합니다.
+   - 대소문자만 다른 파일 경로는 규칙 2가 거부합니다.
+2. 정규식이 소문자만 허용하므로 V01을 통과한 경로에는 대소문자 중복이 생길 수 없습니다. 검증기는 방어용으로 한 번 더 검사합니다(M9).
+   - 검사 범위는 한 제출의 변경 집합 전체입니다. 기준 트리와는 비교하지 않습니다.
+   - 비교 문자열은 NFC, casefold, NFC 순서로 만듭니다. NFC와 NFD 표기는 같은 이름입니다.
+   - 파일과 같은 이름(대소문자 무시)의 폴더도 충돌입니다.
+   - 폴더끼리만 대소문자가 다르면 그 안의 파일 경로가 겹칠 때만 잡습니다.
+   - 덱 저장소 점검(`check_tree`)은 작업 트리의 모든 파일에 같은 검사를 합니다.
+3. 덱 저장소의 모든 경로 구성 요소에 Windows 예약 이름(`con`, `prn`, `aux`, `nul`, `com0`-`com9`, `lpt0`-`lpt9`)을 쓰지 않습니다.
+   - 확장자가 있어도 거부합니다. `con.txt`가 그 예입니다.
+   - 비교는 첫 `.` 앞부분만 봅니다. NFKC로 바꾸고 끝의 공백을 지운 뒤 casefold합니다.
+   - 추측입니다: `com0`과 `lpt0`은 Windows 버전에 따라 예약이 아닐 수 있습니다. 확인하지 않았고 미리 막습니다.
+   - 이 검사는 deck_slug와 덱 저장소의 모든 경로에 적용됩니다. `check_tree`도 같은 검사를 합니다.
+   - `media/` 이름이 예약 이름이면 접미사를 붙입니다(규칙 4). 접미사를 붙인 최종 이름이 이 검사를 통과해야 합니다.
+   - 학습자 변경 집합은 V01의 정규식이 막으므로 이 검사를 따로 하지 않습니다.
+   - 다음도 거부합니다. 제어 문자, `\ : * ? " < > |`, `.`이나 공백으로 끝나는 이름입니다.
+   - 또한 NFC가 아닌 경로, 255 byte를 넘는 구성 요소를 거부합니다.
+   - `.git`과 `git~1`도 거부합니다. 보이지 않는 서식 문자를 빼고 NFKC와 casefold로 비교합니다.
+   - `check_tree`는 저장소 최상위의 `.git` 폴더 자체는 건너뜁니다.
+4. `media/` 이름은 NFC로 정규화하고 소문자로 바꿉니다. 120 byte 이하입니다(M9, C12).
+   - 정규화한 이름이 같고 내용이 다른 파일이 둘 이상이면 모두 `stem-<sha1 앞 8자>.ext`로 바꿉니다.
+   - sha1은 파일 내용 바이트의 hex이고 앞 8자를 씁니다. 이름은 해시에 넣지 않습니다.
+   - 충돌한 파일 모두에 접미사를 붙입니다. 그래서 입력 순서가 결과를 바꾸지 않습니다.
+   - 정규화한 이름과 내용이 모두 같으면 한 파일입니다.
+   - 정규화하기 전 원본 이름이 글자 그대로 같고 내용이 다른 파일이 둘 들어오면 오류입니다.
+   - 정규화한 이름이 120 byte를 넘거나 Windows 예약 이름이면 충돌이 없어도 접미사를 붙입니다.
+   - 접미사를 붙인 이름이 120 byte를 넘으면 stem을 UTF-8 문자 경계에서 자릅니다. 끝의 `.`과 공백을 지웁니다.
+   - stem이 비면 `media`를 씁니다. 확장자는 마지막 `.` 뒤이고 앞부분이 비면 확장자가 없는 이름입니다.
+   - 확장자가 길어 stem을 줄여도 120 byte를 넘으면 오류입니다.
+   - 접미사를 붙인 이름이 다른 내용과 다시 겹치면 오류입니다.
 5. `..`, 절대 경로, 심볼릭 링크는 거부합니다.
 6. 추측입니다: Windows 예약 이름 목록은 일반 지식이고 이번에 소스로 확인하지 않았습니다.
 
@@ -372,7 +419,15 @@ def note_id(guid: str, salt: int = 0) -> str:
 
 노트 파일 규칙입니다.
 
-- 키는 정렬합니다. 필드 값은 한 줄 문자열입니다. 줄바꿈은 `\n`으로 이스케이프합니다(X21).
+- 키는 정렬합니다. 정렬은 Unicode 코드 포인트 순서입니다. 최상위 키와 `fields`의 field_id에 적용합니다.
+- 저장 순서는 `anki_guid`, `fields`, `format_version`, `note_id`, `notetype`, `pos`, `tags`입니다. 위 예시는 읽기 쉬운 순서이고 저장 형식이 아닙니다.
+- 필드 값은 한 줄 문자열입니다. 줄바꿈은 `\n`으로 이스케이프합니다(X21).
+- `tags`는 중복을 없애고 코드 포인트 순서로 정렬합니다. 대소문자를 구분합니다.
+- `tags`는 한 줄 배열로 씁니다. 요소 사이는 `, `입니다. 빈 배열은 `[]`입니다.
+- 빈 태그와 유니코드 공백 문자(정규식 `\s`)가 든 태그는 거부합니다.
+- 본문은 들여쓰기 2칸, LF, 끝의 줄바꿈 하나입니다. `fields`는 항목마다 한 줄입니다.
+- 문자열은 JSON 규칙으로 씁니다. 비 ASCII 문자는 이스케이프하지 않습니다. 따옴표, 역슬래시, U+0000-U+001F만 이스케이프합니다.
+- 읽을 때는 정렬되지 않은 `tags`도 받아들입니다. 다시 쓸 때 정렬하고 중복을 합칩니다.
 - `mod`, `usn`, `sfld`, `csum`은 저장하지 않고 다시 계산합니다.
 - 노트가 속한 덱은 경로가 정합니다. 노트를 옮기면 파일이 이동하지만 note_id와 기록은 그대로입니다.
 - "충돌 0건"은 약속하지 않습니다. 두 교사가 같은 필드를 고치면 충돌합니다. `sunreeview doctor`(제안)가 충돌 표식을 찾습니다(M6).
@@ -392,7 +447,16 @@ def note_id(guid: str, salt: int = 0) -> str:
 ```
 
 - 재구축이 alias를 따라 이벤트의 card_key를 해석합니다. 이벤트 파일은 고치지 않습니다.
-- 사슬 깊이는 8 이하입니다. 순환은 오류입니다.
+- 해석은 한 걸음씩 합니다. 걸음마다 `cards`에 같은 키가 있으면 그 값으로 바꿉니다.
+- `cards`에 없으면 note_id 부분을 `notes`에서 찾아 바꿉니다. `-t`와 `-c` 접미사는 그대로입니다.
+- 둘 다 없으면 멈춥니다. 같은 키에는 카드 항목이 노트 항목보다 먼저입니다.
+- 사슬 깊이는 걸음 수이고 8 이하입니다. 카드 걸음과 노트 걸음을 합쳐 셉니다.
+- 아홉 번째 걸음은 오류입니다. 이미 거친 키로 돌아오는 순환도 오류입니다.
+- 노트를 대상으로 하는 이벤트는 `notes`만 같은 걸음 규칙으로 따릅니다.
+- `bs` 항목의 형제 card_key도 같은 규칙으로 해석합니다.
+- `aliases.json`을 읽을 때 `cards`와 `notes`의 모든 항목 키에서 해석을 시험합니다. 오류가 있으면 파일 전체를 거부합니다.
+- 항목 키가 아닌 card_key가 노트 alias를 거쳐 8걸음을 넘으면 읽을 때는 통과하고 해석할 때 오류입니다.
+- 예시입니다. `notes`가 `A`에서 `B`로, `cards`가 `A-c2`에서 `A-c3`으로 가면 `A-c2`는 `B-c3`이 됩니다.
 - 교사 도구(change-notetype, split, merge)가 항목을 기록합니다. 도구 구현은 S02의 몫입니다(H9).
 - 추측입니다: 도구 없이 손으로 번호를 바꾸면 alias가 빠집니다. orphan 보고서가 이를 잡습니다.
 
@@ -456,7 +520,47 @@ learners/**/*.jsonl merge=binary
 | `min_consent` | `YYYY-MM-x` | `^[0-9]{4}-[0-9]{2}-[a-z]$`. 문자열 사전순으로 비교합니다. |
 | `stale_days` | 정수 | 운영자 화면에서 "알 수 없음"으로 바꾸는 기준입니다. 추측입니다: 7은 근거 없는 값입니다. |
 | `limits` | 객체 | 수치는 모두 추측입니다. 실측하지 않았습니다. 운영자가 바꿉니다. |
-| `retention` | 객체 | 결정 11 전까지 비워 둡니다. |
+| `retention` | 객체 | 결정 11 전까지 비워 둡니다. 키는 `erasure_sla_days`와 `history_purge`입니다. |
+
+값 규칙입니다. 검증기와 앱은 아래 규칙으로 `course.json`을 읽고, 하나라도 어기면 파일 전체를 거부합니다. 알 수 없는 키만 14.2절을 따릅니다.
+`format_version`이 다르면 `E_FORMAT`이고, 나머지 위반은 `E_SCHEMA`입니다. 이 코드는 파서의 오류 분류입니다. 제출 거부 코드는 11.3절이 정합니다.
+파일은 BOM 없는 UTF-8입니다. 중복 키와 NaN은 거부합니다.
+
+| 필드 | 규칙 |
+|---|---|
+| `course_id` | `^[a-z2-7]{12}$`입니다. 4.2절의 deck_id와 같은 형식입니다. |
+| `title` | 비어 있지 않은 문자열입니다. |
+| `relay_url` | `transport`가 `relay`이면 필수인 https URL입니다. 그 밖에는 null입니다. |
+| `records_repo` | `transport`가 `pr`이면 필수입니다. `^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`이고 `..`가 없습니다. 그 밖에는 null입니다. |
+| `deck_repos` | 객체 목록입니다. 빈 목록도 허용합니다. 객체마다 `url`, `visibility`, `ref`가 모두 필요합니다. |
+| `deck_repos[].url` | https URL입니다. 호스트가 있어야 합니다. 비어 있지 않은 사용자 이름이나 비밀번호, 공백, 제어 문자는 거부합니다. 경로와 query는 검사하지 않습니다. |
+| `deck_repos[].visibility` | `public` 또는 `private`입니다. 3.1절의 덱 저장소 가시성과 같습니다. |
+| `deck_repos[].ref` | `^[A-Za-z0-9._/-]{1,200}$`입니다. `..`를 포함하거나 `/` 또는 `-`로 시작하면 거부합니다. |
+| `min_app` | `^[0-9]+\.[0-9]+\.[0-9]+$`입니다. |
+| `v_max`, `stale_days`, `merge_interval_s` | 양의 정수입니다. |
+| `limits` | 아래 9개 키가 모두 필수인 객체입니다. 값은 양의 정수입니다. |
+| `retention.erasure_sla_days` | null 또는 양의 정수입니다. |
+| `retention.history_purge` | `^[a-z_]{1,32}$`입니다. 지금 정의한 값은 `undecided`뿐입니다. 나머지 값은 결정 11이 정합니다. |
+
+- 양의 정수는 1 이상 2^53-1 이하입니다. 불리언과 문자열은 받지 않습니다.
+- `transport`가 `unset`이면 `relay_url`과 `records_repo`가 모두 null입니다.
+- `relay`이면 `records_repo`가 null이고, `pr`이면 `relay_url`이 null입니다.
+- 알 수 없는 키는 14.2절을 따릅니다.
+- git ref 이름 규칙 전체는 검사하지 않습니다. `//`, 끝의 `/`, `.lock`이 그 예입니다. 미검증입니다: fetch가 이를 거부하는지 확인하지 못했습니다.
+- `pr`에서 `private` 덱은 3.2절이 지원하지 않습니다. 이 조합은 검사하지 않습니다.
+
+`limits` 키와 11.3절 한도의 대응입니다.
+
+| 키 | 11.3절 한도 |
+|---|---|
+| `line_bytes` | 줄 |
+| `part_bytes` | 이벤트 part 파일 |
+| `profile_bytes` | `profile.json` |
+| `devices` | 학습자당 장치 수 |
+| `submit_lines`, `submit_bytes` | 한 번의 제출 |
+| `learner_bytes` | 학습자 폴더 총량 |
+| `pending_bytes` | 승인 대기 학습자의 브랜치 |
+| `ts_future_ms` | `ts` 상한(V08) |
 
 ### 5.2 `roster.yml`
 
@@ -484,6 +588,30 @@ learners:
 - 등록 시각의 출처는 `enrolled`와 `profile.json`의 `enrolled_decks[].at`입니다(M16, C7).
 - 역할은 저장소 상대입니다. 운영자는 기록 저장소의 소유자이고 학습자는 숫자 id입니다. 별도 user 테이블이 없습니다(C11).
 - 숫자 id가 불변이고 재사용되지 않는다는 보장은 문서에서 확인하지 못했습니다(VA-C34). 미검증입니다.
+
+`roster.yml` 문법입니다. 허용하는 YAML은 아래 부분집합뿐입니다. 이 밖의 입력은 오류이고, 검증기는 모든 제출을 거부합니다(fail-closed).
+파서 오류 분류는 `format_version` 불일치가 `E_FORMAT`이고 나머지가 `E_SCHEMA`입니다. 제출 거부 코드는 11.3절에 없습니다. 미검증입니다: 검증기 구현이 아직 없습니다.
+
+- 파일은 BOM 없는 UTF-8입니다. CR과 탭을 쓰지 않습니다. 끝의 LF는 선택입니다.
+- 주석은 `#`로 시작합니다. `#`는 줄 처음이나 공백 뒤에 씁니다. 빈 줄을 허용합니다.
+- 최상위 키는 `format_version`과 `learners`뿐이고 각각 한 번만 씁니다. 순서는 자유입니다.
+- `format_version: 1`입니다. 다른 값은 `E_FORMAT`입니다.
+- `learners`는 `[]`이거나, 콜론 뒤에 블록 목록을 씁니다. 목록이 비어도 됩니다.
+- 항목은 `- `로 시작하고 대시 뒤 공백은 하나입니다. 모든 대시의 들여쓰기가 같아야 합니다.
+- 항목의 나머지 키는 대시보다 2칸 깊게 씁니다. 들여쓰기는 공백만 씁니다.
+- 항목 키는 `github_id`, `enrolled`, `status`, `erased_at`뿐입니다. 순서는 자유이고 중복은 오류입니다.
+- 값은 따옴표 없는 한 줄 스칼라입니다. 따옴표, 앵커, 태그, 흐름 문법, 여러 줄 스칼라는 값 검사에서 걸러집니다.
+- `github_id`는 4.2절의 정규식을 따릅니다. 같은 id를 두 번 쓰면 오류입니다.
+- `enrolled`와 `erased_at`은 달력에 있는 `YYYY-MM-DD`입니다. 둘의 선후는 검사하지 않습니다.
+- `status`는 소문자 `active`, `paused`, `erased` 중 하나입니다.
+- `enrolled`와 `status`는 필수입니다. `erased_at`은 선택이고 어떤 `status`에서도 허용합니다. 판정은 `status`만 봅니다.
+- 문서 구분자(`---`), 여러 문서, 앵커, 별칭, 태그는 쓰지 않습니다.
+- 알 수 없는 키는 항상 오류입니다. 관대 모드가 없습니다(14.2절).
+- 미검증입니다: U+00A0 같은 유니코드 공백만 있는 줄은 빈 줄로 읽고, 값 끝의 유니코드 공백은 버립니다.
+
+도구가 파일을 다시 쓰면 주석이 사라집니다. 정식 형태는 `format_version`, `learners:`, 2칸 들여쓰기의 `- github_id` 순서입니다.
+항목 키는 `github_id`, `enrolled`, `status`, `erased_at` 순서로 씁니다. 삭제 뒤 `active`로 되돌리면 도구가 `erased_at`을 지웁니다(10.5절).
+다른 YAML 도구가 다시 쓴 파일은 거부될 수 있습니다. 미검증입니다: 실제 YAML 파서와 결과를 비교하지 않았습니다.
 
 ### 5.3 `learners/<id>/profile.json`
 
@@ -513,9 +641,9 @@ learners:
 | `github_id` | int | 폴더 이름과 같아야 합니다. |
 | `login_alias` | str | `^[A-Za-z0-9-]{1,39}$`. 바뀔 수 있는 별칭입니다. 검증에 쓰지 않습니다. 화면에 낼 때 이스케이프합니다. |
 | `consent.version` | str | `course.json`의 `min_consent` 이상이어야 합니다. |
-| `consent.items` | list | 고정 어휘만 허용합니다. 아래 표입니다. |
+| `consent.items` | list | 아래 표의 어휘만 허용합니다. 중복은 `E_SCHEMA`입니다. 읽는 쪽은 어휘 안의 부분집합도 받고 표 순서로 맞춥니다. 쓰는 앱은 아홉 항목을 모두 표 순서로 씁니다. 이벤트는 아홉 항목이 모두 있을 때만 받습니다(V13). |
 | `sync.enabled` | bool | false이면 서버가 이벤트 쓰기를 거부합니다. |
-| `sync.epoch` | int | 1부터 시작합니다. 끈 뒤 다시 켤 때만 1 오릅니다. |
+| `sync.epoch` | int | 앱은 다시 켤 때 1 올립니다. 서버는 저장된 값보다 줄어든 값을 거부합니다. 저장된 `sync.enabled`가 false이고 새 값이 true이면 epoch는 저장된 값보다 커야 합니다. 서버는 오프라인 끄기와 켜기를 볼 수 없으므로 그 밖의 증가도 받습니다. 첫 제출은 1입니다. |
 | `enrolled_decks` | list | `[{deck, at}]`. `deck`은 deck_id. 64개 이하 |
 | `rev` | int | 쓸 때마다 저장된 값보다 커야 합니다. |
 
@@ -551,14 +679,29 @@ learners:
 ### 6.1 줄 형식
 
 1. 파일은 UTF-8, BOM 없음, LF 줄바꿈입니다.
-2. 한 줄이 JSON 객체 하나입니다. 줄은 4,096 byte 이하입니다.
-3. 쓰는 쪽은 `ensure_ascii=False`, 구분자 `(",", ":")`로 직렬화합니다. 키 순서는 표의 순서입니다.
+2. 한 줄이 JSON 객체 하나입니다. 줄은 끝의 LF를 포함해 4,096 byte 이하입니다. 기본값이고 `limits.line_bytes`로 바뀝니다(11.3절).
+   - 기본값에서 본문은 4,095 byte 이하입니다. LF가 없는 입력도 LF를 더해 셉니다.
+   - 한도를 넘으면 줄 검사 중 가장 먼저 `E_SIZE`로 거부합니다. `E_SCHEMA`가 아닙니다.
+   - 쓰는 쪽도 같은 한도를 지킵니다. 넘는 줄은 쓰지 않습니다.
+3. 쓰는 쪽은 `ensure_ascii=False`, 구분자 `(",", ":")`로 직렬화합니다. 키 순서는 표의 순서입니다. 중첩 객체도 표의 순서입니다. `val`은 tag가 `n`, `on`, sched가 `why`, `rc`, extend가 `new`, `rev`입니다. `after`는 6.4절 표 순서입니다.
 4. 읽는 쪽은 키 순서에 의존하지 않습니다. 중복 비교는 키를 정렬한 정규형으로 합니다.
 5. 줄은 한 번 쓰면 바꾸지 않습니다. append-only입니다(결정 3).
 6. 줄 끝 LF가 없는 마지막 조각은 "잘린 줄"입니다. 읽는 쪽은 무시합니다. 쓰는 쪽은 append 전에 잘라냅니다. 이미 전송한 바이트는 건드리지 않습니다(M3).
 7. NaN, Infinity, 중복 키, 깊이 4 초과 중첩은 거부합니다.
-8. 부동소수는 소수점 아래 6자리로 반올림해서 씁니다.
-9. 알 수 없는 키가 있으면 검증기가 거부합니다. 이 규칙이 자유 텍스트 비수집을 구조로 강제합니다(결정 2.2).
+8. 부동소수는 소수점 아래 6자리로 반올림하고 지수 없이 씁니다. 읽는 쪽도 같은 반올림을 합니다.
+   - 6자리를 넘는 입력은 오류가 아닙니다. 반올림한 값이 줄의 값입니다. 지수 표기 입력(`1e-7`)도 float 칸에서는 받습니다.
+   - 반올림은 double의 정확한 값 기준이고 동률이면 짝수 쪽입니다. Python `round(x, 6)`과 같습니다.
+   - 필드의 값 범위(예: 0.70-0.99)는 반올림 뒤에 검사합니다.
+   - float은 반올림 전 입력의 절댓값이 1e9 이하여야 합니다. 넘으면 `E_SCHEMA`입니다.
+   - `-0.0`은 `0.0`으로 씁니다. `1e-06`이 아니라 `0.000001`로 씁니다.
+   - float 칸에 정수가 오면 읽을 때 float로 바꿉니다. 쓸 때는 `2.0`처럼 소수점을 붙입니다.
+   - 정수 칸에 float 형태(`4.0`, `4e0`)가 오면 `E_SCHEMA`입니다. 정수는 ±(2^53 - 1) 안이어야 합니다.
+9. 파서는 엄격 파서와 관대 파서 두 가지입니다.
+   - 엄격 파서는 검증기와 서버가 씁니다. 알 수 없는 키가 있으면 `E_SCHEMA`로 거부합니다. 이 규칙이 자유 텍스트 비수집을 구조로 강제합니다(결정 2.2).
+   - 관대 파서는 앱이 저장된 줄을 읽을 때 씁니다(14.2절). 아는 `v`의 줄에서 알 수 없는 키를 버립니다.
+   - 관대 파서는 알 수 없는 `ovr` op, `cfg` 키, `k`의 줄을 건너뛰고 개수를 셉니다(8.3절 7항). `k`는 ASCII 영숫자 1-16자일 때만 건너뜁니다.
+   - 관대 파서도 `v`가 앱이 아는 가장 큰 `v`보다 크면 `E_FORMAT`으로 멈춥니다.
+   - 관대 파서도 필수 키, 열거값, 형식, 크기, 깊이, 중복 키 규칙을 지킵니다. 건너뛴 줄도 `v`, `seq`, `ts`는 검증합니다.
 10. 문자열 값은 표에 적은 정규식이나 열거값만 허용합니다. 임의 문자열 필드는 없습니다.
 
 ### 6.2 공통 필드, 식별, 정렬
@@ -628,7 +771,29 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 | `pe` | str 또는 null | 아니오 | 이 장치가 알던 이 카드의 마지막 유효 sched 쓰기 이벤트 id. 진단용입니다. |
 | `after` | object 또는 null | 예(*) | 답변 후 스케줄 상태. 6.4절 |
 
-(*) import 장치(`i-`)의 줄에서는 선택입니다. null 또는 생략을 허용합니다.
+(*) 표시 필드는 import 장치(`i-`)의 줄에서만 선택입니다. 이 장치에서는 null 또는 생략을 허용합니다.
+
+null과 생략은 다른 바이트입니다.
+
+- 읽는 쪽은 둘을 같은 값(없음)으로 접습니다.
+- 중복 비교의 정규형은 둘을 구별합니다. 같은 id의 두 줄이 이 점만 달라도 오류입니다(6.2절).
+- 일반 장치에서 null을 쓸 수 있는 키는 타입에 null이 있는 키뿐입니다. `bs`와 `lk`는 null을 거부합니다.
+- 6.8절 예시의 `"pe":null`은 알던 sched 쓰기가 없다는 뜻입니다.
+- 쓰는 쪽이 `pe`를 null로 쓸지 생략할지는 미검증입니다. writer 설계에서 정합니다.
+
+(*) 필드의 읽기 규칙입니다.
+
+1. 장치 id는 줄에 없습니다. 검증기는 파일 경로의 장치 id로 import 장치인지 정합니다.
+2. 장치 id를 알 수 없으면 일반 장치로 읽습니다. (*) 필드를 모두 요구합니다.
+3. 일반 장치(`d-`)에서는 (*) 키가 모두 있어야 합니다.
+4. 일반 장치에서 `fq`, `did`, `day`, `off`는 null도 생략도 거부합니다.
+5. 일반 장치에서 `cv`와 `after`는 null을 허용합니다. 키는 반드시 있어야 합니다.
+6. import 장치에서 키의 생략과 null은 정규형이 다릅니다. 같은 키에 둘이 있으면 내용이 다른 오류입니다(6.2절).
+7. 다시 직렬화할 때 생략은 생략으로, null은 null로 씁니다.
+8. import 장치도 (*) 필드가 있으면 같은 타입과 범위 규칙을 따릅니다.
+9. 필수 열이 `예`이고 (*)가 없는 필드는 모든 장치에서 필수입니다. 필수 열이 `아니오`인 필드는 모든 장치에서 선택입니다.
+10. `after`가 있으면 그 안의 필수 필드도 같은 규칙으로 요구합니다.
+11. 위반은 `E_SCHEMA`입니다.
 
 규칙입니다.
 
@@ -663,7 +828,48 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
    - 3a. `left`는 남은 단계 수만 담습니다. 옛 Anki의 `단계 + 오늘 남은 단계*1000` 인코딩을 쓰지 않습니다. 읽을 때는 1000으로 나눈 나머지만 봅니다. 쓰는 쪽은 1000 미만 값만 냅니다.
    - 3b. FSRS의 `rev.fac`(6.3)는 `after.fac`와 다릅니다. 난이도 `d`에서 `round(((d-1)/9+0.1)*1000)`으로 옵니다. 범위는 100 안팎에서 1100입니다. cram(`rk=3`)은 FSRS 여부와 무관하게 0입니다.
    - 3c. `after.odue`는 filtered deck을 벗어난 답변 뒤에 항상 0입니다.
+   - 3d. `left`, `fac` 같은 숫자의 의미는 위 규칙이 정하고 oracle에서 확인했습니다. 값의 범위는 6.4.1절이 고정합니다.
 4. 신규 카드의 초기 상태는 type 0, queue 0, `due`는 노트의 `pos`입니다. 교사가 `pos`를 바꾸면 이벤트가 없는 카드의 순서가 바뀝니다(V1 규칙 17).
+
+### 6.4.1 값 범위 (6.3, 6.4, 6.5 공통)
+
+표가 말하지 않은 범위는 아래 표와 규칙이 고정합니다. 위반은 모두 `E_SCHEMA`입니다. `ts`의 하한과 상한만 `E_TS`입니다.
+
+1. 정수는 JSON 정수입니다. `1.0`과 `true`는 정수가 아닙니다.
+2. 정수의 범위는 -(2^53-1) 이상 2^53-1 이하입니다. JSON 구현 사이의 호환을 위해서입니다.
+3. 부동소수 필드는 JSON 정수 표기(`2`)도 받습니다. 정규형은 `2.0`입니다.
+4. 부동소수는 유한해야 합니다. 절댓값이 1e9 이하여야 하고, 이 검사는 반올림 전에 합니다.
+5. 6.1절의 반올림 뒤에 아래 표의 하한과 상한을 검사합니다. `dr`이 1.0000004이면 1.0으로 반올림되어 통과합니다.
+
+| 필드 | 범위 |
+|---|---|
+| `rev.ivl`, `rev.lastivl` | 정수 한계 안의 모든 값. 0 이하는 초, 양수는 일입니다. |
+| `after.ivl` | 0 이상 |
+| `after.left` | 0 이상. 1000 이상의 옛 packed 값도 읽을 때 받습니다(규칙 3a). |
+| `after.fac` | 0 이상 10000 이하. `rev.fac`와 같은 범위입니다. 의미는 규칙 3이 정합니다. |
+| `after.dr` | 0 이상 1 이하 |
+| `after.dec`, `after.s`, `after.d` | 유한한 수. 이 계약은 더 좁히지 않습니다(O09). |
+| `after.lrt`, `after.pos`, `after.odue` | 0 이상 |
+| `ovr extend`의 `new`, `rev` | 0 이상. 상한은 정수 한계뿐입니다. |
+
+범위를 넓히는 변경은 14.2절의 선택 필드 규칙처럼 검증기를 먼저 배포합니다. 좁히는 변경은 호환이 깨집니다.
+
+`ts`의 검사는 두 층입니다.
+
+1. 줄을 읽을 때는 1 이상인지만 봅니다. 위반은 `E_SCHEMA`(V05)입니다.
+2. 하한 1,700,000,000,000과 상한은 장치 줄 묶음을 검사하는 쪽이 봅니다. 위반은 `E_TS`입니다(6.2절, V08).
+3. 상한은 수신 시각을 아는 검사에서만 봅니다.
+4. 접기와 캐시 재구축은 하한과 상한을 다시 검사하지 않습니다.
+
+`after.due`의 규칙입니다.
+
+1. `due`는 null이거나 `qu`에 맞아야 합니다. null은 모든 `qu`에서 허용합니다.
+2. `qu`가 0이면 0 이상의 정수 position입니다.
+3. `qu`가 1이면 0 이상의 정수 epoch 초입니다.
+4. `qu`가 2나 3이면 실제로 있는 달력 날짜 `YYYY-MM-DD`입니다. 2026-02-30은 거부합니다.
+5. 이 계약은 `ty`와 `qu`의 조합을 검사하지 않습니다.
+
+`undo`의 `tgt`와 `seq`의 범위(1 이상)는 6.6절이 정합니다.
 
 ### 6.5 `ovr` 이벤트 (학습자의 개입)
 
@@ -672,8 +878,8 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 | `op` | str | 예 | 아래 표의 op |
 | `tgt` | str | 예 | card_key, note_id, deck_id 중 op가 정합니다. |
 | `val` | op별 | 예 | 아래 표 |
-| `after` | object | `sched`일 때 예 | 6.4절의 전체 상태 |
 | `pe` | str 또는 null | 아니오 | `rev.pe`와 같습니다. `sched`일 때만 씁니다. |
+| `after` | object | `sched`일 때 예 | 6.4절의 전체 상태 |
 | `day`, `off` | str, int | `bury`, `extend`일 때 예 | 6.3절과 같음 |
 
 | op | 대상 | `val` | 쓰는 레지스터 | 비고 |
@@ -684,6 +890,24 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 | `tag` | note_id | `{"n": 태그, "on": bool}` | `tag[note, n]` | `n`은 `marked` 또는 `leech`만 허용합니다. 자유 입력 텍스트를 수집하지 않기 위해서입니다. |
 | `sched` | card_key | `{"why": 이유, "rc": bool}` | `sched[card]` | `why`는 `forget`, `setdue`, `repos`, `resched`, `import` 중 하나입니다. `rc`가 true이면 reps와 lapses 세기를 0으로 되돌립니다. |
 | `extend` | deck_id | `{"new": int, "rev": int}` | `ext[deck, day]` | 그날의 한도 증가 누적 총량입니다. 더하기가 아닙니다. |
+
+`ovr`의 키는 op마다 정해져 있습니다. 아래 표에 없는 키는 거부합니다(`E_SCHEMA`).
+
+| op | 필수 키 | 허용하는 선택 키 |
+|---|---|---|
+| `susp`, `flag`, `tag` | `v`, `seq`, `ts`, `k`, `op`, `tgt`, `val` | 없음 |
+| `bury` | 위와 같고 `day`, `off` | 없음 |
+| `sched` | 위와 같고 `after` | `pe` |
+| `extend` | 위와 같고 `day`, `off` | 없음 |
+
+1. `bury`는 `val`이 true여도 false여도 `day`와 `off`가 필수입니다. 해제 줄도 같은 형식입니다.
+2. 해제 줄의 `day`는 접기에 쓰이지 않습니다. 값은 6.3절의 규칙을 따릅니다.
+3. `susp`, `flag`, `tag`에는 `after`, `pe`, `day`, `off`를 쓰지 않습니다.
+4. `sched`에는 `day`와 `off`를 쓰지 않습니다.
+5. `extend`에는 `after`와 `pe`를 쓰지 않습니다.
+6. `pe`는 값이 null이어도 `sched`가 아니면 거부합니다.
+7. `val`이 객체이면 위 op 표의 `val` 열에 적은 키만 정확히 가져야 합니다. 빠지거나 남는 키는 거부합니다.
+8. 새 버전을 읽는 쪽(14.2절)은 위 표에 없는 키를 버립니다. 필수 키는 그때도 요구합니다.
 
 - `extend`는 누적 총량이라 last-writer로 병합됩니다. 더하기는 두 장치에서 한쪽을 잃습니다(X4).
 - 두 장치가 같은 날 동시에 `extend`하면 한쪽이 집니다. 수용합니다.
@@ -696,18 +920,31 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | `tgt` | int | 예 | 취소할 줄의 `seq` |
-| `td` | str | 아니오 | 대상 장치 id. import 장치(`i-`)일 때만 허용합니다. 생략하면 이 장치입니다. |
+| `td` | str | 아니오 | 대상 장치 id입니다. import 장치(`i-`)나 같은 학습자의 일반 장치(`d-`)입니다. 생략하면 이 장치입니다. |
 | `to` | int | 아니오 | 범위의 끝 `seq`(포함). `td`가 있을 때만 허용합니다. |
 
 규칙입니다.
 
 1. `undo`는 보상 이벤트입니다. 이미 쓴 줄은 지우지 않습니다(V1 규칙 7, M1).
 2. 대상은 `rev` 또는 `ovr`입니다. `undo`와 `cfg`는 취소할 수 없습니다.
-3. 대상은 같은 장치의 `seq`가 더 작은 줄입니다. 예외는 import 장치입니다. 같은 학습자의 어느 장치든 범위로 되돌릴 수 있습니다.
-4. 대상 하나에 undo는 하나입니다. 서버는 두 번째를 거부합니다. 읽는 쪽은 경고만 남깁니다.
+3. `td`가 없으면 대상은 같은 장치의 `seq`가 더 작은 줄입니다. `td`가 있으면 대상은 그 장치의 줄이고 범위로 되돌릴 수 있습니다.
+   - `td`는 대상 장치를 가리키며 쓰는 장치를 가리키지 않습니다.
+   - 같은 학습자의 어느 장치든 `td`로 그 학습자의 어느 장치의 줄이든 되돌릴 수 있습니다.
+   - 일반 장치를 가리키는 `td`는 갈림 처리(9.6절)가 옮긴 undo를 위한 것입니다.
+   - `td`가 장치 id 형식이 아니면 서버는 `E_SCHEMA`로 거부합니다.
+4. 대상 하나에 undo는 하나입니다. 서버(V09)는 한 장치의 줄 흐름 안에서 같은 대상의 두 번째 undo를 거부합니다.
+   - 줄 흐름은 part 파일을 이은 것입니다.
+   - 다른 장치가 쓴 겹치는 undo는 거부하지 않습니다. 도착 순서가 결과를 바꾸면 안 되기 때문입니다.
+   - 읽는 쪽은 `double_undo` 경고만 남깁니다. 정렬 키가 나중인 undo가 두 번째입니다.
+   - 취소 집합은 합집합이라 도착 순서와 무관하게 같습니다.
 5. undo의 undo(redo)는 없습니다. 다시 하려면 새 `rev` 또는 `ovr`를 씁니다.
 6. 취소는 집합 연산입니다. 줄의 도착 순서와 무관합니다.
-7. 대상이 로그에 없으면 읽는 쪽이 무시하고 `dangling_undo`를 표시합니다.
+7. 대상이 로그에 없으면 읽는 쪽이 무시하고 `dangling_undo`를 표시합니다. 검증기는 다르게 다룹니다.
+   - `td`가 없는 undo는 같은 장치에 `seq`가 더 작은 `rev`나 `ovr` 줄이 있어야 합니다.
+   - `td`가 있는 undo는 범위(`tgt`부터 `to`까지)에 그 장치의 `rev`나 `ovr` 줄이 하나라도 있어야 합니다.
+   - 어긴 줄은 `E_SCHEMA`로 거부합니다. 로컬 L1도 같습니다.
+   - 추정입니다: 서버 V09도 같은 규칙입니다. 서버 검증기 구현이 아직 없어 확인하지 못했습니다.
+   - 대상 장치 파일이 아직 없는 폴더에서는 거짓 오류가 날 수 있습니다. 그래서 L1은 동기화(9.4절)를 마친 폴더에서 실행합니다.
 8. `cfg`는 취소하지 않습니다. 새 `cfg`로 덮어씁니다.
 
 ### 6.7 `cfg` 이벤트 (학습자 설정)
@@ -716,7 +953,7 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 |---|---|---|---|
 | `key` | str | 예 | 아래 표의 키 |
 | `scope` | str | 예 | `all`, `d:<deck_id>`, `p:<preset_id>` 중 하나입니다. |
-| `val` | 값 | 예 | 아래 표의 타입. null이면 키를 지웁니다. |
+| `val` | 값 | 예 | 아래 표의 타입 또는 null입니다. null은 모든 키에서 허용하며 키를 지웁니다. `scope` 규칙은 null에도 적용합니다. `app`의 null은 쓴 장치의 항목만 지웁니다. |
 
 | key | 허용 scope | val 타입 |
 |---|---|---|
@@ -734,20 +971,20 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 
 ### 6.8 예시 JSONL
 
-장치 `d-k3q7x2m9a4tb`의 `learners/1234567/events/d-k3q7x2m9a4tb/2026-12.jsonl` 예시입니다. 한 줄이 한 이벤트입니다.
+장치 `d-k3q7x2m6a4tb`의 `learners/1234567/events/d-k3q7x2m6a4tb/2026-12.jsonl` 예시입니다. 한 줄이 한 이벤트입니다.
 FSRS 수치(`s`, `d`)는 설명용이고 미검증입니다. `fac`와 `left`는 6.4절 규칙을 따릅니다.
 
 ```jsonl
 {"v":1,"seq":1,"ts":1797471000000,"k":"cfg","key":"rollover","scope":"all","val":4}
 {"v":1,"seq":2,"ts":1797471000001,"k":"cfg","key":"app","scope":"all","val":"0.1.0"}
 {"v":1,"seq":3,"ts":1797471123456,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":0,"fq":"new","did":"m5xk2r7tq3ab","ms":8421,"ivl":-600,"lastivl":0,"fac":224,"day":"2026-12-17","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","bs":["t5d0e77b2"],"pe":null,"after":{"ty":1,"qu":1,"due":1797471723,"ivl":0,"fac":0,"left":1,"s":2.3065,"d":2.1175,"lrt":1797471123}}
-{"v":1,"seq":4,"ts":1797471730000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":0,"fq":"learn","did":"m5xk2r7tq3ab","ms":5100,"ivl":1,"lastivl":-600,"fac":224,"day":"2026-12-17","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-k3q7x2m9a4tb:3","after":{"ty":2,"qu":2,"due":"2026-12-18","ivl":1,"fac":2500,"left":0,"s":2.3065,"d":2.1175,"lrt":1797471730}}
+{"v":1,"seq":4,"ts":1797471730000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":0,"fq":"learn","did":"m5xk2r7tq3ab","ms":5100,"ivl":1,"lastivl":-600,"fac":224,"day":"2026-12-17","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-k3q7x2m6a4tb:3","after":{"ty":2,"qu":2,"due":"2026-12-18","ivl":1,"fac":2500,"left":0,"s":2.3065,"d":2.1175,"lrt":1797471730}}
 {"v":1,"seq":5,"ts":1797471800000,"k":"ovr","op":"tag","tgt":"e4ajq7ngxz5k2mrw","val":{"n":"marked","on":true}}
 {"v":1,"seq":6,"ts":1797471860000,"k":"undo","tgt":5}
 {"v":1,"seq":7,"ts":1797471900000,"k":"ovr","op":"bury","tgt":"e4ajq7ngxz5k2mrw-t5d0e77b2","val":true,"day":"2026-12-17","off":540}
 {"v":1,"seq":8,"ts":1797472000000,"k":"ovr","op":"extend","tgt":"m5xk2r7tq3ab","val":{"new":5,"rev":0},"day":"2026-12-17","off":540}
-{"v":1,"seq":9,"ts":1797558000000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":1,"rk":1,"fq":"review","did":"m5xk2r7tq3ab","ms":12090,"ivl":-600,"lastivl":1,"fac":444,"rr":0.84,"day":"2026-12-18","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","lk":1,"pe":"d-k3q7x2m9a4tb:4","after":{"ty":3,"qu":1,"due":1797558600,"ivl":1,"fac":2300,"left":1,"s":0.9,"d":4.1,"lrt":1797558000}}
-{"v":1,"seq":10,"ts":1797558100000,"k":"ovr","op":"sched","tgt":"e4ajq7ngxz5k2mrw-t9f3a1c07","val":{"why":"forget","rc":true},"pe":"d-k3q7x2m9a4tb:9","after":{"ty":0,"qu":0,"due":1024,"ivl":0,"fac":0,"left":0,"s":null,"d":null}}
+{"v":1,"seq":9,"ts":1797558000000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":1,"rk":1,"fq":"review","did":"m5xk2r7tq3ab","ms":12090,"ivl":-600,"lastivl":1,"fac":444,"rr":0.84,"day":"2026-12-18","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","lk":1,"pe":"d-k3q7x2m6a4tb:4","after":{"ty":3,"qu":1,"due":1797558600,"ivl":1,"fac":2300,"left":1,"s":0.9,"d":4.1,"lrt":1797558000}}
+{"v":1,"seq":10,"ts":1797558100000,"k":"ovr","op":"sched","tgt":"e4ajq7ngxz5k2mrw-t9f3a1c07","val":{"why":"forget","rc":true},"pe":"d-k3q7x2m6a4tb:9","after":{"ty":0,"qu":0,"due":1024,"ivl":0,"fac":0,"left":0,"s":null,"d":null}}
 {"v":1,"seq":11,"ts":1797558200000,"k":"ovr","op":"susp","tgt":"e4ajq7ngxz5k2mrw-t5d0e77b2","val":true}
 ```
 
@@ -768,10 +1005,10 @@ FSRS 수치(`s`, `d`)는 설명용이고 미검증입니다. `fac`와 `left`는 
 |---|---|---|
 | 파일 이름 | `<YYYY-MM>.jsonl`, 이어서 `<YYYY-MM>.p2.jsonl`, `.p3.jsonl` | R-git-11 |
 | 월 기준 | 이벤트 `ts`의 UTC 월 | 결정 |
-| 롤오버 | 파일이 524,288 byte(512 KiB)에 닿기 전에 다음 part를 엽니다. | R-git-11 (약 512 KB shard 권고) |
-| part 번호 | 2-99. 한 달 최대 99개 | 결정 |
+| 롤오버 | 다음 줄을 더하면 크기가 `limits.part_bytes`(기본 524,288 byte, 512 KiB) 이상이 될 때 다음 part를 엽니다. 그래서 writer가 쓴 part는 기본값에서 524,288 byte 미만입니다. 빈 part에는 항상 씁니다. | R-git-11 (약 512 KB shard 권고) |
+| part 번호 | 첫 파일은 번호가 없고 이어서 2-99입니다. 한 달 최대 99개입니다. 번호가 빠지면 `E_PATH`입니다. 99번이 찼으면 writer는 `E_SIZE`를 내고 아무것도 쓰지 않습니다. `ts`가 다음 달로 넘어가면 다시 씁니다. | 결정 |
 | seq 연속 | part 경계를 넘어 `seq`가 1씩 늘어야 합니다. | M7 |
-| 한 줄 최대 | 4,096 byte | 결정 |
+| 한 줄 최대 | 4,096 byte(LF 포함) | 결정 |
 
 - GA-f25의 시뮬레이션은 하루 300회, 이벤트당 약 156 byte를 가정했습니다. 월 파일이 1.4 MB가 되어 object 1 MB 권고를 넘었습니다.
 - 이 계약의 줄은 더 큽니다. 크기 모델은 11.7절에 있습니다.
@@ -818,10 +1055,10 @@ FSRS 수치(`s`, `d`)는 설명용이고 미검증입니다. `fac`와 `left`는 
 | `susp` | card | `ovr susp`, `rev.lk=2` | bool |
 | `bury` | card | `ovr bury`, `rev.bs` | `{day, src}` 또는 없음. `src`는 `user` 또는 `sched` |
 | `flag` | card | `ovr flag` | int |
-| `tag` | (note, 태그 이름) | `ovr tag`, `rev.lk` | bool |
+| `tag` | (해석한 note_id, 태그 이름) | `ovr tag`, `rev.lk` | bool |
 | `ext` | (deck, 날짜) | `ovr extend` | `{new, rev}` 누적 총량 |
 | `cfg` | (key, scope) | `cfg` | JSON 값. null이면 삭제 |
-| `app` | 장치 id | `cfg app` | 문자열 |
+| `app` | 장치 id | `cfg app` | 문자열. null이면 그 장치 항목을 지웁니다. |
 
 - 초기값은 덱 저장소에서 옵니다. 카드의 초기 `sched`는 type 0, queue 0, `due`는 노트의 `pos`입니다.
 - `bury`는 사용자 bury와 형제 bury를 한 레지스터에 둡니다. 마지막 쓰기가 이깁니다. `ovr bury false`가 둘 다 지웁니다.
@@ -881,19 +1118,26 @@ def fold(files, aliases):
                 note_sched_writer(S, c, e, cancelled)
                 S.sched[c] = e.after
             S.hist.setdefault(c, []).append(e)  # reps와 lapses의 원천
-            for s in e.bs or []:
-                S.bury[resolve(n + "-" + s, aliases)] = Bury(day=e.day, src="sched")
+            # import 장치 줄은 (*) 필드가 없을 수 있습니다. bs는 day가 있을 때만 씁니다.
+            # counter와 ms는 fq, did, day가 모두 있을 때만 씁니다. lk와 sched와 이력은 그대로 씁니다.
+            if e.day is not None:
+                for s in e.bs or []:
+                    S.bury[resolve(n + "-" + s, aliases)] = Bury(day=e.day, src="sched")
             if e.lk:
                 S.tag[(n, "leech")] = True
                 if e.lk == 2:
                     S.susp[c] = True
-            S.cnt[(e.did, e.day, bucket(e.fq))] += 1
-            S.ms[(e.did, e.day)] += e.ms
+            if e.fq is not None and e.did is not None and e.day is not None:
+                S.cnt[(e.did, e.day, bucket(e.fq))] += 1
+                S.ms[(e.did, e.day)] += e.ms
         elif e.k == "ovr":
             apply_ovr(S, e, aliases, cancelled)
         else:  # cfg
             if e.key == "app":
-                S.app[e.dev] = e.val
+                if e.val is None:
+                    S.app.pop(e.dev, None)  # 쓴 장치의 항목만 지웁니다
+                else:
+                    S.app[e.dev] = e.val
             elif e.val is None:
                 S.cfg.pop((e.key, e.scope), None)
             else:
@@ -903,7 +1147,9 @@ def fold(files, aliases):
 
 def apply_ovr(S, e, aliases, cancelled):
     if e.op == "tag":
-        S.tag[(e.tgt, e.val["n"])] = e.val["on"]
+        # aliases의 notes 항목만 따릅니다(4.4절). rev의 leech 태그와 같은 note_id입니다.
+        n = resolve_note(e.tgt, aliases)
+        S.tag[(n, e.val["n"])] = e.val["on"]
         return
     if e.op == "extend":
         S.ext[(e.tgt, e.day)] = e.val  # 누적 총량. 덮어씁니다
@@ -971,7 +1217,7 @@ def limit_extension(S, deck, day):
     return S.ext.get((deck, day), {"new": 0, "rev": 0})
 ```
 
-- `bucket(fq)`는 `new`는 `new`, `day`와 `review`는 `review`, `learn`은 `learn`입니다. `learn`은 `ms`만 더합니다. Anki가 intraday learning을 세지 않기 때문입니다(gap 3).
+- `learn` 줄도 `cnt`에 `learn` 버킷으로 세지만 한도에는 들어가지 않습니다. `bucket(fq)`는 `new`는 `new`, `day`와 `review`는 `review`, `learn`은 `learn`입니다. `new_studied`와 `review_studied`는 `learn` 버킷을 읽지 않습니다. Anki가 intraday learning을 한도에 세지 않기 때문입니다(gap 3). `ms`는 `fq`, `did`, `day`가 있는 모든 줄이 더합니다. `deck_day`의 digest에는 `learn` 행이 들어갑니다.
 - `lapses`의 규칙은 추측입니다: Anki의 lapse 규칙을 이벤트 필드로 옮긴 것입니다. 미검증입니다(O04).
 - filtered deck의 집계는 S02의 `update_deck_stats` 이식이 정합니다. 이벤트에 `did`와 `odid`가 모두 있습니다(H3).
 - 취소된 `rev`는 `sched`, `reps`, counter, `bs`, `lk`에서 모두 빠집니다. 별도 복원 코드가 없습니다(M1).
@@ -1009,7 +1255,7 @@ def limit_extension(S, deck, day):
 
 - `new_studied(D, X)`는 `day=X`, `fq=new`, `did`가 D 또는 D의 자손인 유효 `rev`의 수입니다.
 - `review_studied(D, X)`는 `fq`가 `day` 또는 `review`인 유효 `rev`의 수입니다.
-- `fq=learn` 줄은 `ms`만 더합니다. 그 카드의 첫 답변이 이미 `new`로 세어졌습니다(V1:1421의 설명).
+- `fq=learn` 줄은 `learn` 버킷에 세지만 한도에는 들어가지 않습니다. 그 카드의 첫 답변이 이미 `new`로 세어졌습니다(V1:1421의 설명).
 - 부모 덱 전파는 덱 트리에서 계산합니다. 이벤트는 `did`만 담습니다(H3).
 - 한도 증가는 `ext[D, X]`의 `new`와 `rev`를 더합니다.
 - 오프라인 장치는 다른 장치의 오늘 복습 수를 모릅니다. 한도를 넘을 수 있습니다. 영향 크기는 미검증입니다.
@@ -1123,9 +1369,44 @@ flowchart TD
 
 digest 정의입니다.
 
-- 입력은 카드별 `{sched, susp, bury, flag, reps, lapses}`, 노트별 태그, `cfg`, `ext`, `deck_day`의 canonical dump입니다.
-- 줄은 정렬 키 순으로 모아 `sha256`을 구합니다.
+- 입력은 일곱 종류 레코드의 canonical dump입니다. 카드별 `{sched, susp, bury, flag, reps, lapses}`, 노트별 태그, `cfg`, `app`, `ext`, `deck_day`, `deck_ms`입니다.
+- `bury`는 레지스터 값 `{day, src}`를 그대로 넣습니다. 오늘에 따라 바뀌는 유효 bury는 넣지 않습니다.
+- `deck_day`는 덱, 날짜, 구간(`new`, `review`, `learn`)별 답변 수입니다. `deck_ms`는 덱, 날짜별 `ms` 합계입니다.
+- 7.3절 의사코드는 `learn` 구간 수도 셉니다. 그 수도 digest에 들어갑니다. 한도 계산에는 쓰지 않습니다. 7.3절과 7.5절의 "`ms`만 더합니다"는 한도 계산 기준의 말입니다.
+- 캐시 표에서 읽은 digest와 접기 결과의 digest는 갱신마다 같아야 합니다(B9). 다르면 전체 재구축입니다.
+- 각 레코드는 JSON 배열 한 줄입니다. 객체 키는 정렬하고 공백을 두지 않습니다.
+- 문자열은 UTF-8 그대로 씁니다. ASCII 밖 문자는 이스케이프하지 않습니다. 따옴표, 역슬래시, 제어 문자는 JSON 규칙으로 이스케이프합니다.
+- 부동소수는 소수점 아래 6자리로 반올림합니다. 끝의 0은 지우고, 지수 표기를 쓰지 않으며, 항상 `.`을 붙입니다. `-0.0`은 `0.0`입니다. 예: `2.5`, `3.0`. 이 규칙은 6.1절 규칙 8과 같습니다.
+- `after`의 `s`, `d`, `dr`, `dec`는 파일에 정수로 적혀 있어도 부동소수로 씁니다.
+- `after` 객체는 `ty`, `qu`, `due`, `ivl`, `fac`, `left`, `s`, `d`를 항상 씁니다. `dr`, `dec`, `lrt`, `pos`, `odue`는 값이 있을 때만 씁니다.
+- 줄을 문자열 순서(코드포인트 순서)로 정렬합니다. 이 순서는 UTF-8 바이트 순서와 같습니다.
+- 줄마다 UTF-8 바이트 뒤에 LF 한 바이트를 붙여 `sha256`에 차례로 넣습니다. 마지막 줄 뒤에도 LF가 있습니다. 결과는 소문자 hex 64자입니다.
+- 레코드가 없으면 빈 입력의 `sha256`입니다.
+- 카드 키는 `aliases.json`을 적용한 값입니다. 덱에만 있고 이벤트가 닿지 않은 카드는 넣지 않습니다.
+- fork 목록과 진단(integrity, 두 번째 undo, 건너뛴 수)은 digest에 넣지 않습니다.
 - "오늘"에 따라 달라지는 값(유효 bury, 오늘의 한도)은 digest에서 뺍니다. `today`를 인자로 받은 별도 dump로 비교합니다.
+
+레코드 모양입니다.
+
+```text
+["card",<card_key>,{"bury":null|{"day":<날짜>,"src":"user"|"sched"},"flag":null|<int>,"lapses":<int>,"reps":<int>,"sched":null|<after>,"susp":null|<bool>}]
+["tag",<note_id>,<태그 이름>,<bool>]
+["cfg",<key>,<scope>,<값>]
+["app",<장치 id>,<문자열>]
+["ext",<deck_id>,<날짜>,{"new":<int>,"rev":<int>}]
+["deck_day",<deck_id>,<날짜>,<구간>,<int>]
+["deck_ms",<deck_id>,<날짜>,<int>]
+```
+
+오늘 dump는 같은 직렬화 규칙을 쓰고 digest에 넣지 않습니다. 줄 종류는 셋입니다.
+
+```text
+["queue",<card_key>,<큐>]
+["limit",<deck_id>,{"new":<int>,"rev":<int>}]
+["studied",<deck_id>,<구간>,<int>]
+```
+
+`queue`의 값은 `qu` 정수, `"suspended"`, `"buried-user"`, `"buried-sched"` 중 하나입니다. `limit`과 `studied`는 `today`와 같은 날짜의 값만 넣습니다.
 
 L3의 허용 오차는 정하지 않았습니다. 모르겠습니다. oracle 측정 뒤에 수치로 정합니다(S13, 13절의 O09).
 L3가 불일치를 내는 정상 사례가 둘 있습니다. 두 장치가 끼어든 카드와 파라미터를 바꾼 뒤의 카드입니다. L3는 그 경우를 건너뜁니다.
@@ -1257,12 +1538,19 @@ flowchart TD
 
 1. 내 파일과 서버 파일의 가장 긴 공통 줄 prefix를 찾습니다.
 2. 공통 prefix 뒤의 내 줄이 "미전송 줄"입니다.
-3. 새 장치 id를 만듭니다. 미전송 줄을 새 장치 폴더로 옮깁니다. `seq`를 1부터 다시 매깁니다. `ts`는 그대로입니다.
-4. 옮긴 줄 안의 `undo.tgt`와 `pe`는 새 `seq`로 고칩니다. 옮기지 않은 줄을 가리키는 `undo`는 대상 줄도 함께 옮깁니다.
-5. 옛 장치 파일은 서버 상태와 같은 내용으로 되돌립니다. 서버의 줄은 다른 설치가 쓴 것입니다.
-6. 이후 새 장치 id로 계속 씁니다.
+3. 새 장치 id를 만듭니다. 갈림 파일이 하나라도 있으면 모든 월 파일의 미전송 줄을 새 장치 폴더로 옮깁니다. `seq`를 1부터 다시 매깁니다. `ts`는 그대로입니다. 새 줄은 `ts`로 월 파일을 고릅니다.
+4. 옮긴 줄 안의 `undo.tgt`와 `pe`는 새 `seq`로 고칩니다. 옮긴 줄이 가리키는 대상은 두 갈래입니다.
+   - 이미 전송한 줄을 가리키는 `pe`는 그대로 둡니다.
+   - 대상이 `rev`나 `ovr`가 아닌 미전송 `undo`는 효과가 없으므로 버립니다.
+   - 이미 전송한 `rev`나 `ovr`를 취소하는 미전송 `undo`는 옛 장치 줄을 `td`로 가리킵니다(6.6절 규칙 3). 대상 줄을 복사하지 않습니다.
+   - 서버에 이미 같은 대상의 `undo`가 있으면 옮길 `undo`를 버립니다. 6.6절 규칙 4와 어긋나지 않게 하기 위해서입니다.
+5. 새 줄을 쓴 뒤에 옛 장치 파일을 서버 파일과 같은 바이트로 되돌립니다. 서버에 없는 옛 파일은 지웁니다. 서버의 줄은 다른 설치가 쓴 것입니다. 되돌리기는 임시 파일, flush, rename 순서입니다.
+6. 이후 새 장치 id로 계속 씁니다. 옛 장치 id에는 다시 쓰지 않습니다. 앱은 새 장치 id를 기억합니다. 저장 위치는 `sync-state.json` 밖입니다. 그 파일은 버릴 수 있기 때문입니다. 정확한 위치는 아직 정하지 않았습니다.
 
-이 절차는 제안입니다. 시험하지 않았습니다. 미검증입니다(F7, K7).
+갈림 처리는 writer를 닫은 뒤 잠금을 새로 쥐고 합니다. 9.4절 1단계에서 잠금을 쥔 writer를 먼저 닫아야 합니다.
+새 줄을 먼저 디스크에 쓰므로 중단되어도 줄을 잃지 않는 것이 설계 의도입니다. 같은 새 장치 id로 다시 실행하면 빠진 부분만 채웁니다.
+갈림 감지는 9.4절 4단계, 처리는 이 절입니다. 단위 시험(T13)은 있으나 두 설치의 실제 동기화 시험과 중단 시험은 없습니다.
+이 절차의 끝에서 끝까지 동작은 미검증입니다(F7, K7).
 서버 쪽 검증기도 같은 사고를 막습니다. append-only와 `seq` 연속 규칙이 어긋난 파일을 거부하기 때문입니다(V06, V07).
 초안 C의 `token_sha256`은 쓰지 않습니다. prefix 비교로 같은 감지를 하며 비밀 보관이 필요 없습니다.
 
@@ -1520,16 +1808,16 @@ merge commit을 쓰는 이유입니다.
 | V01 | 변경 경로가 아래 정규식 둘 중 하나와 일치합니다. 소문자화 중복, `..`, 학습자 폴더 밖(roster, course, `.github/**`, `tools/**`)을 거부합니다. | `E_PATH` | 결정 3, VA-C7 |
 | V02 | 경로의 id가 작성자 숫자 id와 같습니다. R은 `GET /user`의 id, P는 PR의 `user.id`와 `head.repo.owner.id`가 같은 값입니다. ghost 사용자는 거부합니다. | `E_AUTHOR` | H8, VA-C11, AP-m1 |
 | V03 | 파일 모드는 100644뿐입니다. 삭제, 이름 변경, 심볼릭 링크(120000), 서브모듈(160000)을 거부합니다. | `E_PATH` | VA-C29 |
-| V04 | UTF-8, BOM 없음, CR 없음, LF로 끝남, 줄 4,096 byte 이하 | `E_SCHEMA` | 6.1절 |
+| V04 | UTF-8, BOM 없음, CR 없음(CRLF와 홀로 있는 CR 모두), LF로 끝남. 줄 크기는 V10이 봅니다. | `E_SCHEMA` | 6.1절 |
 | V05 | 줄이 6절 스키마를 통과합니다. 알 수 없는 키, 열거값 밖의 값, `cfg` 표 밖의 키를 거부합니다. | `E_SCHEMA` | 6절, 결정 2.2 |
 | V06 | 기존 파일은 기준 바이트의 prefix입니다. 기준 파일은 LF로 끝납니다. | `E_APPEND` | 결정 3.4 |
 | V07 | `seq`가 장치별로 1부터 연속입니다. part 경계를 넘어 이어집니다. 구멍을 허용하지 않습니다. | `E_SEQ` | M7 |
 | V08 | `ts`가 장치별 엄격 증가이고 하한과 상한(수신 + 10분) 안입니다. | `E_TS` | 6.2절 |
-| V09 | `undo`의 대상이 규칙(6.6절)을 지킵니다. 대상 하나에 undo 하나입니다. | `E_SCHEMA` | M1 |
+| V09 | `undo`의 대상이 규칙(6.6절)을 지킵니다. 대상이 없는 undo도 거부합니다(규칙 7). 한 장치의 줄 흐름 안에서 대상 하나에 undo 하나입니다. 다른 장치와의 겹침은 거부하지 않습니다. | `E_SCHEMA` | M1 |
 | V10 | 한도 표(11.3절)를 지킵니다. | `E_SIZE` | R-git-11, AP-c23 |
-| V11 | `profile.json`이 스키마를 통과합니다. `github_id` 일치, `rev` 증가, `sync.epoch`는 같거나 끈 뒤 켤 때만 +1입니다. | `E_SCHEMA` | 5.3절 |
+| V11 | `profile.json`이 스키마를 통과하고 `github_id`가 폴더 id와 같습니다. `rev`는 저장된 값보다 커야 합니다. `sync.epoch`는 5.3절 규칙을 지킵니다. 검사 순서는 `github_id`, `rev`, `sync.epoch`입니다. | `E_SCHEMA`. `rev`가 크지 않으면 `E_STALE` | 5.3절 |
 | V12 | roster `active`이면 자동 병합합니다. 목록에 없으면 `enrollment_mode`를 따릅니다. `paused`와 `erased`는 거부합니다. | `E_ROSTER`, `E_ERASED` | 결정 3.3 |
-| V13 | 새 이벤트는 서버의 `profile`(또는 같은 제출의 `profile`)이 `consent.version >= min_consent`이고 `sync.enabled`가 true일 때만 받습니다. 새 학습자의 첫 제출에는 동의가 담긴 `profile.json`이 있어야 합니다. | `E_CONSENT`, `E_SYNC_OFF` | 결정 2.1 |
+| V13 | 새 이벤트는 서버의 `profile`(또는 같은 제출의 `profile`)이 아래 네 검사를 차례로 통과할 때만 받습니다. 첫째, `profile`이 없으면 `E_CONSENT`입니다. 둘째, `sync.enabled`가 false이면 `E_SYNC_OFF`입니다. 셋째, `consent.version`이 `min_consent`보다 낮으면 `E_CONSENT`입니다. 넷째, `consent.items`가 아홉 항목을 모두 담지 않으면 `E_CONSENT`입니다. 새 학습자의 첫 제출에는 동의가 담긴 `profile.json`이 있어야 합니다. | `E_CONSENT`, `E_SYNC_OFF` | 결정 2.1 |
 | V14 | `v`가 `course.json`의 `v_max` 이하이고 `format_version`이 같습니다. | `E_FORMAT` | 14절 |
 | V15 | 한 제출에 학습자 id가 하나입니다. | `E_AUTHOR` | 초안 B의 V17 |
 | V16 | 표시만 합니다. 비정상 패턴을 보고서에 적습니다. 거부하지 않습니다. | (표시) | 결정 3.5 |
@@ -1594,13 +1882,14 @@ flowchart TD
 
 | 한도 | 기본값 | 근거 |
 |---|---|---|
-| 줄 | 4,096 byte | 6.1절 |
-| 이벤트 part 파일 | 524,288 byte와 마지막 줄 하나 | R-git-11 |
+| 줄 | 4,096 byte(LF 포함) | 6.1절 |
+| 이벤트 part 파일 | 크기가 `limits.part_bytes + limits.line_bytes`(기본 524,288 + 4,096 = 528,384 byte) 이상이면 `E_SIZE`입니다. writer는 기본값에서 524,288 byte 미만으로 씁니다(6.9절). | R-git-11 |
 | `profile.json` | 4,096 byte | 5.3절 |
 | 학습자당 장치 수 | 32 | 9.2절 |
 | 한 번의 제출 | 10,000줄, 4 MiB | 결정 |
 | 학습자 폴더 총량 | 134,217,728 byte(128 MiB) | 11.7절. 약 4.7년치입니다. |
 | 승인 대기 학습자의 브랜치 | 262,144 byte(256 KiB) | 스팸 방지용 임의값 |
+| `ts` 상한 | 수신 시각 + 600,000 ms(10분) | 6.2절, V08 |
 
 PR 한도 근거입니다. PR files API는 최대 3,000개 파일을 줍니다(VA-C17). 이 계약의 제출은 장치 폴더 몇 개와 `profile.json`뿐이라 한도에 닿지 않습니다.
 
@@ -1615,7 +1904,7 @@ PR 한도 근거입니다. PR files API는 최대 3,000개 파일을 줍니다(V
 | `E_SCHEMA`, `E_SEQ`, `E_TS`, `E_SIZE`, `E_APPEND` | 내용이 규칙에 어긋납니다. 줄 번호와 필드를 알려줍니다. | 422 |
 | `E_CONSENT`, `E_FORMAT` | 동의 버전이나 형식 버전이 맞지 않습니다. | 426 |
 | `E_SYNC_OFF` | 학습자가 동기화를 껐습니다. | 403 |
-| `E_STALE` | 서버 상태가 앞서 나갔습니다. 다시 조회하면 됩니다. | 409 |
+| `E_STALE` | 서버 상태가 앞서 나갔습니다. `profile.json`의 `rev`가 저장된 값보다 크지 않을 때도 씁니다. 다시 조회하면 됩니다. | 409 |
 | `E_BUSY` | 서버가 바쁘거나 한도에 걸렸습니다. | 429, 503 |
 
 ### 11.4 프로필 R: 비공개 운영자 리포와 GitHub App 릴레이 (확정, 2026-12-17)
@@ -1650,7 +1939,7 @@ PR 한도 근거입니다. PR files API는 최대 3,000개 파일을 줍니다(V
   "format_version": 1,
   "files": [
     {
-      "path": "events/d-k3q7x2m9a4tb/2026-12.jsonl",
+      "path": "events/d-k3q7x2m6a4tb/2026-12.jsonl",
       "base": {"size": 1520, "sha256": "<base 바이트의 sha256 hex 64자>"},
       "append": "<LF로 끝나는 JSONL 조각>"
     }
@@ -1662,13 +1951,13 @@ PR 한도 근거입니다. PR files API는 최대 3,000개 파일을 줍니다(V
 성공 응답입니다. `merged`는 `done`, `queued`, `pending` 중 하나입니다.
 
 ```json
-{"accepted": {"events/d-k3q7x2m9a4tb/2026-12.jsonl": {"size": 4890}}, "merged": "queued"}
+{"accepted": {"events/d-k3q7x2m6a4tb/2026-12.jsonl": {"size": 4890}}, "merged": "queued"}
 ```
 
 거부 응답입니다.
 
 ```json
-{"code": "E_SCHEMA", "path": "events/d-k3q7x2m9a4tb/2026-12.jsonl", "line": 12, "detail": "unknown key"}
+{"code": "E_SCHEMA", "path": "events/d-k3q7x2m6a4tb/2026-12.jsonl", "line": 12, "detail": "unknown key"}
 ```
 
 처리 순서입니다.
@@ -2079,7 +2368,22 @@ Critique 12번은 oracle wheel이 핵심인데 검증되지 않았다고 지적�
 5. 새 앱은 `course.json`의 `v_max`를 넘는 `v`로 쓰지 않습니다.
 6. 한 파일 안에 서로 다른 `v`의 줄이 섞여도 됩니다.
 
-검증기는 줄 단위로 `v`를 확인합니다. 알 수 없는 키는 거부하므로(V05) 작은 변경은 반드시 검증기를 먼저 배포합니다.
+알 수 없는 키를 다루는 방식은 읽는 쪽에 따라 둘입니다. 같은 파서가 `strict` 인자로 둘을 지원합니다.
+
+| 모드 | 읽는 쪽 | 알 수 없는 키 |
+|---|---|---|
+| 엄격(`strict=True`, 파서의 기본값) | 검증기와 `verify` | 거부합니다(`E_SCHEMA`). V05와 V11이 이 모드입니다. |
+| 관대(`strict=False`) | 앱 | 무시하고 버립니다. 알려진 `v`의 줄에서 알 수 없는 `ovr` op, `cfg` 키, `k`는 건너뛰고 개수를 보고합니다. |
+
+- 두 모드에서 같은 것입니다. 필수 키 누락, 타입, 열거값, 정규식, `E_FORMAT` 검사입니다.
+- 새 `v`나 새 `format_version`은 관대 모드에서도 `E_FORMAT`입니다.
+- 이 구분은 이벤트 줄, `profile.json`, `course.json`, 노트 JSON에 적용합니다.
+- `roster.yml`에는 관대 모드가 없습니다. 모르는 키는 항상 오류입니다(5.2절).
+- 앱의 읽기 경로는 관대 모드를 명시해서 고릅니다. 검증기 쪽 읽기는 기본값을 씁니다.
+- 관대 모드로 읽은 `profile.json`을 앱이 다시 쓰면 알 수 없는 키가 사라집니다.
+- 이벤트 줄은 추가만 하므로 원문이 남습니다.
+
+알 수 없는 키는 엄격 모드가 거부하므로(V05) 작은 변경은 반드시 검증기를 먼저 배포합니다.
 
 ### 14.3 동결
 
