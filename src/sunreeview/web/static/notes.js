@@ -2,7 +2,7 @@
  *
  * Plain JavaScript, no build step, no library. Every server string goes into the page with
  * textContent. Note fields are HTML written by the user; they are edited as plain text in a
- * textarea and shown only inside a sandboxed iframe (no allow-same-origin), like a study card.
+ * textarea and shown only inside a sandboxed iframe with an opaque origin, like a study card.
  * The CSP forbids inline scripts and style attributes, so all looks come from notes.css.
  */
 "use strict";
