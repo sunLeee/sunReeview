@@ -14,16 +14,8 @@
 <body class="notes-page">
   <a class="skip-link" href="#main" data-n="skip">본문으로 건너뛰기</a>
 
-  <header class="topbar">
-    <a class="brand" href="/" aria-label="sunReeview">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">sunReeview</span>
-    </a>
-    <nav class="topbar-actions">
-      <a class="btn ghost" href="/" data-n="nav.decks">덱</a>
-      <a class="btn ghost" href="/stats" data-n="nav.stats">통계</a>
-      <button type="button" class="btn ghost" id="lang-toggle" aria-label="Language">EN</button>
-    </nav>
+  <header class="topbar" id="topbar" data-chrome="notes">
+    <button type="button" class="btn ghost" id="lang-toggle" aria-label="Language">EN</button>
   </header>
 
   <main id="main" tabindex="-1">
@@ -220,6 +212,7 @@
     </form>
   </dialog>
 
+  <script src="/static/chrome.js"></script>
   <script src="/static/vendor/katex/katex.min.js"></script>
   <script src="/static/vendor/katex/contrib/mhchem.min.js"></script>
   <script src="/static/vendor/katex/contrib/auto-render.min.js"></script>

@@ -627,7 +627,6 @@
     document.documentElement.lang = lang;
     document.title = t("title") + " - sunReeview";
     $("skip-link").textContent = t("skip");
-    $("nav-decks").textContent = t("nav.decks");
     $("lang-toggle").textContent = t("lang.other");
   }
 

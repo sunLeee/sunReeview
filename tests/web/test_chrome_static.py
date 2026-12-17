@@ -1,0 +1,35 @@
+"""Scenario checks of the shared page chrome: style tokens and the public favicon."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+STATIC = Path(__file__).resolve().parents[2] / "src" / "sunreeview" / "web" / "static"
+
+
+def test_every_css_variable_in_use_is_defined() -> None:
+    """A var(--x) with no fallback must have a definition in some style sheet."""
+    sheets = [p for p in STATIC.rglob("*.css") if "vendor" not in p.parts]
+    defined: set[str] = set()
+    used: dict[str, str] = {}
+    for sheet in sheets:
+        text = sheet.read_text(encoding="utf-8")
+        defined |= set(re.findall(r"(--[\w-]+)\s*:", text))
+        for name, comma in re.findall(r"var\(\s*(--[\w-]+)\s*(,)?", text):
+            if not comma:
+                used.setdefault(name, sheet.name)
+    missing = {name: sheet for name, sheet in used.items() if name not in defined}
+    assert missing == {}
+
+
+def test_only_the_favicon_is_public(anon: TestClient) -> None:
+    """The page icon is fetched without a cookie; every other static file still needs one."""
+    icon = anon.get("/static/favicon.svg")
+    assert icon.status_code == 200
+    assert icon.headers["content-type"].startswith("image/svg+xml")
+    for path in ("/static/style.css", "/static/chrome.js", "/static/notes.html"):
+        assert anon.get(path).status_code == 401
+    assert anon.post("/static/favicon.svg").status_code in (401, 403, 405)

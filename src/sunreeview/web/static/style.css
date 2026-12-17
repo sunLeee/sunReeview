@@ -73,6 +73,13 @@
   --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 32px; --s6: 48px;
   --r-btn: 12px; --r-card: 24px; --r-dialog: 24px; --r-sm: 6px;
 
+  /* Short names that the page style sheets (notes, stats, ops, options, sync, decks_manage,
+     editor) use. They point at the tokens above, so they follow light and dark. */
+  --bg: var(--surface-0);
+  --surface: var(--surface-1);
+  --shadow: var(--shadow-sm);
+  --radius: var(--r-btn);
+
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Apple SD Gothic Neo", "Malgun Gothic",
     "Noto Sans KR", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -290,9 +297,13 @@ main:focus, dialog h2:focus { outline: none; box-shadow: none; }
   transition: opacity var(--dur-2) var(--ease-out); }
 .brand-mark { width: 26px; height: 26px; display: block; }
 .topbar-actions { display: flex; align-items: center; gap: var(--s1); }
+.topbar-in { gap: var(--s3); }
+.topbar-in .brand { flex: none; }
+.topbar-actions a.btn { text-decoration: none; }
+.topbar-actions .btn[aria-current="page"] { background: var(--accent-soft); color: var(--text); }
 
 /* The streak chip counts days studied on this device. */
-.streak { display: inline-flex; align-items: center; gap: 6px; margin-right: var(--s2);
+.streak { display: inline-flex; align-items: center; gap: 6px; margin: 0 var(--s2) 0 var(--s3);
   padding: 4px 12px 4px 10px; border-radius: 999px; background: var(--accent-soft);
   border: 1px solid var(--border); font-size: var(--fs-sm); font-weight: 700;
   font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }

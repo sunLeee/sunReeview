@@ -1,35 +1,23 @@
 /* sunReeview note editor. Uses the app colors (--surface, --text ...) with its own fallbacks. */
 
 .sr-ed {
-  --ed-bg: var(--surface, #ffffff);
-  --ed-bg-2: var(--surface-2, #f0f2f8);
-  --ed-fg: var(--text, #1b1f2a);
-  --ed-muted: var(--muted, #5f6b7e);
-  --ed-border: var(--border, #cfd5e3);
-  --ed-accent: var(--accent, #4f46e5);
+  /* Fallbacks use light-dark(), so they follow the color-scheme of the page (the app theme). */
+  --ed-bg: var(--surface, light-dark(#ffffff, #181b24));
+  --ed-bg-2: var(--surface-2, light-dark(#f0f2f8, #20242f));
+  --ed-fg: var(--text, light-dark(#1b1f2a, #e8eaf0));
+  --ed-muted: var(--muted, light-dark(#5f6b7e, #9aa5b8));
+  --ed-border: var(--border, light-dark(#cfd5e3, #2a2f3c));
+  --ed-accent: var(--accent, light-dark(#4f46e5, #6366f1));
   --ed-accent-fg: var(--accent-fg, #ffffff);
-  --ed-focus: var(--focus, #4f46e5);
-  --ed-danger: var(--error-fg, #b91c1c);
-  --ed-shadow: var(--shadow, 0 8px 24px rgba(16, 24, 40, 0.18));
+  --ed-focus: var(--focus, light-dark(#4f46e5, #a5b4fc));
+  --ed-danger: var(--error-fg, light-dark(#b91c1c, #fca5a5));
+  --ed-shadow: var(--shadow-md, 0 8px 24px rgba(16, 24, 40, 0.18));
   position: relative;
   border: 1px solid var(--ed-border);
   border-radius: 10px;
   background: var(--ed-bg);
   color: var(--ed-fg);
   font: 15px/1.5 var(--font, system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);
-}
-
-@media (prefers-color-scheme: dark) {
-  .sr-ed {
-    --ed-bg: var(--surface, #181b24);
-    --ed-bg-2: var(--surface-2, #20242f);
-    --ed-fg: var(--text, #e8eaf0);
-    --ed-muted: var(--muted, #9aa5b8);
-    --ed-border: var(--border, #2a2f3c);
-    --ed-accent: var(--accent, #6366f1);
-    --ed-focus: var(--focus, #a5b4fc);
-    --ed-danger: var(--error-fg, #fca5a5);
-  }
 }
 
 .sr-ed:focus-within { border-color: var(--ed-focus); box-shadow: 0 0 0 1px var(--ed-focus); }

@@ -1432,7 +1432,7 @@
 
   function resetImport() {
     $("import-start").hidden = false;
-    $("import-working").hidden = true;
+    hideImportWorking();
     $("import-error").hidden = true;
     $("import-result").hidden = true;
     $("import-file").value = "";
@@ -1449,15 +1449,23 @@
 
   // While the file goes up, the box keeps the height of the start area, so the dialog does
   // not shrink. The file name and size come in as text.
+  function hideImportWorking() {
+    $("import-working").hidden = true;
+    $("import-working").style.minHeight = "";
+    $("import-working-text").textContent = "";
+    $("import-file-name").textContent = "";
+  }
+
   function setImportBusy(busy, name, size) {
     importBusy = busy;
     var working = $("import-working");
     if (busy) {
+      $("import-working-text").textContent = t("import.working");
       working.style.minHeight = $("import-start").offsetHeight + "px";
       $("import-file-name").textContent = size === null || size === undefined
         ? name : name + " (" + formatSize(size) + ")";
     } else {
-      working.style.minHeight = "";
+      hideImportWorking();
     }
     $("import-start").hidden = busy;
     working.hidden = !busy;
@@ -1469,8 +1477,7 @@
 
   function showImportError(error, message) {
     importBusy = false;
-    $("import-working").hidden = true;
-    $("import-working").style.minHeight = "";
+    hideImportWorking();
     $("import-start").hidden = false;
     $("import-close").disabled = false;
     $("import-x").disabled = false;
@@ -1503,8 +1510,7 @@
 
   function showImportResult(result) {
     importBusy = false;
-    $("import-working").hidden = true;
-    $("import-working").style.minHeight = "";
+    hideImportWorking();
     $("import-close").disabled = false;
     $("import-x").disabled = false;
     $("import-start").hidden = true;
@@ -1733,4 +1739,9 @@
   syncTopbar();
   window.addEventListener("hashchange", route);
   route();
+  // The top bar of the other pages links to "/#/settings": open the dialog, keep the deck list.
+  if (window.location.hash === "#/settings") {
+    window.history.replaceState(null, "", "/#/");
+    openSettingsDialog();
+  }
 })();

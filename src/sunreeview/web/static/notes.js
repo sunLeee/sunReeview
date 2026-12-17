@@ -476,11 +476,28 @@
     return cell;
   }
 
+  /* "2026-12-17T20:10" or "2026-12-17" in local time, written for the app language. */
+  function formatDue(text) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(text));
+    if (!m) { return String(text); }
+    var when = new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0);
+    if (isNaN(when.getTime())) { return String(text); }
+    var locale = lang === "ko" ? "ko-KR" : "en-GB";
+    var out;
+    try {
+      out = when.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
+      if (m[4]) {
+        out += " " + when.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
+      }
+    } catch (e) { return String(text); }
+    return out;
+  }
+
   function dueText(note) {
     var dues = (note.cards || []).map(function (c) { return c.due; }).filter(function (d) { return d; });
     if (!dues.length) { return t("due.none"); }
     dues.sort();
-    return dues[0];
+    return formatDue(dues[0]);
   }
 
   function ivlText(note) {

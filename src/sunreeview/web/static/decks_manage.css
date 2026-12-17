@@ -7,8 +7,8 @@
 
 /* The menu opens below the button, so the table must not clip it. */
 .deck-table { overflow: visible; }
-.deck-head { border-radius: var(--radius) var(--radius) 0 0; }
-.deck-list .deck-row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.deck-head { border-radius: var(--r-card) var(--r-card) 0 0; }
+.deck-list .deck-row:last-child { border-radius: 0 0 var(--r-card) var(--r-card); }
 
 .deck-action { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 @media (max-width: 640px) {
@@ -20,8 +20,8 @@
 
 .dm-menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px;
-  display: grid; padding: 6px; background: var(--surface); color: var(--text);
-  border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
+  display: grid; padding: 6px; background: var(--surface-3); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--r-btn); box-shadow: var(--shadow-lg);
 }
 .dm-item {
   font: inherit; text-align: left; color: inherit; background: transparent; border: 0;

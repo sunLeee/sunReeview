@@ -80,6 +80,10 @@ CARD_ASSET_DIRECTIVES = ("script-src", "style-src", "font-src")
 # page has seen, and the route serves image files of the media folder only (see study_api.py).
 CARD_FRAME_MEDIA = re.compile(r"^/card/frame/[A-Za-z0-9_-]{1,64}/media/[^/]{1,255}$")
 
+# Public static files. A browser fetches the page icon without the session cookie, so only this
+# one file is served without a token. Every other file under /static/ still needs the cookie.
+PUBLIC_STATIC_PATHS = frozenset({"/static/favicon.svg"})
+
 
 def card_csp_with_assets(origin: str) -> str:
     """``CARD_CSP`` plus the asset path of ``origin`` in script-src, style-src and font-src."""
@@ -277,6 +281,15 @@ class SecurityMiddleware:
 
         # /health asks for the Host check only.
         if path == "/health" and method in SAFE_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        # Page icon: no token, GET and HEAD only.
+        if (
+            path in PUBLIC_STATIC_PATHS
+            and method in SAFE_METHODS
+            and b"launch=" not in scope["query_string"]
+        ):
             await self.app(scope, receive, send)
             return
 
