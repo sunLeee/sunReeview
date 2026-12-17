@@ -60,10 +60,12 @@ uv run python scripts/check_spike_report.py docs/spike/github-contract.md
 
 모든 임시 파일은 저장소 밖의 새 디렉터리 하나에 둡니다. 시험이 끝나면 통째로 지웁니다.
 
+`/tmp`는 재부팅하면 지워질 수 있으므로 홈 디렉터리 아래에 둡니다. 개인 키를 잃으면 다시 발급해야 합니다.
+
 ```bash
-export SPIKE_DIR="$(mktemp -d /tmp/sunreeview-spike.XXXXXX)"
-chmod 700 "$SPIKE_DIR"
-umask 077            # 이 셸에서 만드는 파일은 모두 소유자만 읽습니다
+export SPIKE_DIR="$HOME/.sunreeview-spike"
+mkdir -m 700 "$SPIKE_DIR"      # 이미 있으면 그대로 씁니다
+umask 077                      # 이 셸에서 만드는 파일은 모두 소유자만 읽습니다
 ```
 
 **비밀값 규칙. 시험 중 항상 지킵니다.**

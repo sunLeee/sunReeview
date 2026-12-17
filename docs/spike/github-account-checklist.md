@@ -44,7 +44,7 @@
 
 `github-contract.md`의 1절을 따릅니다. 순서는 아래와 같습니다.
 
-1. 1.2절: `SPIKE_DIR`를 만듭니다.
+1. 1.2절: `SPIKE_DIR`를 `~/.sunreeview-spike`로 만듭니다. `/tmp`가 아닙니다.
 2. 1.3절: `OPS`로 GitHub App을 등록하고 개인 키를 받습니다.
 3. 1.4절: 임시 비공개 리포를 만들고 합성 데이터를 넣습니다. 리포 이름은 `sunreeview-spike`로 시작해야 합니다.
 4. App을 `OPS` 계정에 설치합니다. 리포는 임시 리포 하나만 고릅니다.

@@ -1,6 +1,6 @@
 # 기존 Anki의 텍스트 가져오기 동작
 
-2026-12-17에 Anki 소스(commit `d0d3522`, 읽기 전용)에서 직접 확인했습니다. 파일은 `rslib/src/import_export/text/csv/metadata.rs`와 `proto/anki/import_export.proto`입니다. 새 가져오기 도구(`ioport/tabular`)의 기준으로 씁니다.
+2026-12-17에 Anki 소스(commit `d0d3522`, 읽기 전용)에서 직접 확인했습니다. 파일은 `rslib/src/import_export/text/csv/metadata.rs`와 `proto/anki/import_export.proto`입니다. 새 가져오기 도구(`ioport/tabular`)의 기준으로 씁니다. 마크다운과 Excel 가져오기는 2026-12-17에 범위에서 빠졌습니다(`decisions.md`). 해당 행은 나중에 다시 넣을 때의 참고입니다.
 
 ## 결론
 
