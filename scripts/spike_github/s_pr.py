@@ -13,7 +13,8 @@ Items (``all`` runs them in this order):
 * S8  device flow, ``GET /user``, fork and wait, Git Data commits with ``force=false`` (a
   non-fast-forward update must be refused), a pull request that a later push updates, the merge
   by OPS, a new pull request from the same branch (VA-C35), the recovery that moves the branch
-  to the tip of ``main`` and ``merge-upstream``.
+  to the tip of ``main`` and ``merge-upstream``. With ``--s8-probe-refresh`` the refresh grant is
+  sent once with ``client_id`` only and a placeholder value; only status and error code are kept.
 * K2  a ruleset that forbids force-push and deletion of ``main``; the merge still works.
 * K1  merge with the head ``sha`` pinned (a stale ``sha`` must answer 409), then the validator:
   the files of ``sunreeview ops init-records-repo`` go to the repository through the Contents
@@ -88,6 +89,12 @@ def add_arguments(parser: Any) -> None:
         type=float,
         default=None,
         help="S8: stop waiting for the browser approval after this many seconds",
+    )
+    parser.add_argument(
+        "--s8-probe-refresh",
+        dest="s8_probe_refresh",
+        action="store_true",
+        help="S8: send the refresh grant once (client_id only) and record status and error code",
     )
     parser.add_argument(
         "--k1-max-wait",
@@ -407,20 +414,45 @@ def _push(
 
 
 def _fresh_branch(actors: _Actors, branch: str) -> str:
-    """Make ``branch`` of the fork point at the tip of the operator's ``main``. Returns the sha."""
+    """Make ``branch`` of the fork point at the tip of the operator's ``main``. Returns its tip.
+
+    A fork that is behind the operator's ``main`` refuses a ref at the operator's sha (422,
+    seen on real GitHub). Then the branch starts at the fork's own ``main`` tip and
+    ``merge-upstream`` catches it up, as the app does.
+    """
     main = _tip(actors, actors.repo, "main", learner=False)
     if main is None:
         raise _Stop("the operator repository has no main branch tip")
-    if _tip(actors, actors.fork, branch) is None:
-        made = actors.learner_call(
+    exists = _tip(actors, actors.fork, branch) is not None
+    if exists:  # an earlier run left it behind: this fork exists only for the spike
+        response = _move_ref(actors, branch, main, force=True)
+    else:
+        response = actors.learner_call(
             "POST",
             f"/repos/{actors.fork}/git/refs",
             json_body={"ref": f"refs/heads/{branch}", "sha": main},
         )
-        actors.need(made, (201,), f"create branch {branch}")
-    else:  # an earlier run left it behind: this fork exists only for the spike
-        actors.need(_move_ref(actors, branch, main, force=True), (200,), f"reset {branch}")
-    return main
+    if response.status in (200, 201):
+        return main
+    if response.status != 422:
+        actors.need(response, (200, 201), f"create or reset branch {branch}")
+    fork_tip = _tip(actors, actors.fork, "main")
+    if fork_tip is None:
+        raise _Stop("the fork has no main branch tip")
+    if exists:
+        actors.need(_move_ref(actors, branch, fork_tip, force=True), (200,), f"reset {branch}")
+    else:
+        made = actors.learner_call(
+            "POST",
+            f"/repos/{actors.fork}/git/refs",
+            json_body={"ref": f"refs/heads/{branch}", "sha": fork_tip},
+        )
+        actors.need(made, (201,), f"create branch {branch} at the fork tip")
+    caught_up = actors.learner_call(
+        "POST", f"/repos/{actors.fork}/merge-upstream", json_body={"branch": branch}
+    )
+    actors.need(caught_up, (200,), f"merge-upstream for {branch}")
+    return _tip(actors, actors.fork, branch) or main
 
 
 def _open_pr(actors: _Actors, branch: str, title: str) -> HttpResponse:
@@ -601,7 +633,8 @@ def describe_s8() -> str:
         "브랜치를 main tip으로 되돌린 뒤 새 PR이 열리는지 봅니다.\n"
         "  8. GET /rate_limit로 한도 헤더만 관찰합니다(한도를 건드리지 않음).\n"
         "필요: --client-id(OAuth App), --repo, SPIKE_DIR, ops-token. 선택: learner-token, "
-        "--s8-max-wait."
+        "--s8-max-wait, --s8-probe-refresh(refresh grant를 client_id만으로 한 번 보내 상태와 "
+        "오류 코드만 기록)."
     )
 
 
@@ -723,6 +756,42 @@ def _device_flow(cfg: SpikeConfig, ctx: RunContext, result: EvidenceResult) -> s
     return token
 
 
+REFRESH_PROBE_VALUE = "spike-refresh-probe-not-a-token"
+ERROR_CODE_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+
+def _probe_refresh(cfg: SpikeConfig, ctx: RunContext, result: EvidenceResult) -> None:
+    """Send ``grant_type=refresh_token`` once with ``client_id`` only (no client secret).
+
+    The refresh value is a fixed placeholder, never a real token, so nothing can rotate or leak.
+    The answer says whether GitHub takes the grant without a secret: ``bad_refresh_token`` means
+    the grant itself was accepted, ``incorrect_client_credentials`` means a secret is needed.
+    Only the HTTP status and the error code are recorded, never a body.
+    """
+    if not cfg.client_id:
+        raise _Stop("the OAuth App client id is not set (--client-id or SPIKE_CLIENT_ID)")
+    response = ctx.web_client().request(
+        "POST",
+        "/login/oauth/access_token",
+        form={
+            "client_id": cfg.client_id,
+            "grant_type": "refresh_token",
+            "refresh_token": REFRESH_PROBE_VALUE,
+        },
+    )
+    body = _obj(response)
+    error = body.get("error")
+    code = error if isinstance(error, str) and ERROR_CODE_RE.match(error) else None
+    result.add_response(
+        "Send the refresh grant once with client_id only (placeholder value, no secret)",
+        response,
+        method="POST",
+        observed={"error_code": code, "has_access_token": "access_token" in body},
+        expected={"status": "200 with an error code that names the refresh value"},
+        ok=None,
+    )
+
+
 def _s8(cfg: SpikeConfig, ctx: RunContext, result: EvidenceResult) -> None:
     given = _secret_or_none(ctx, LEARNER_SECRET)
     if given:
@@ -736,6 +805,8 @@ def _s8(cfg: SpikeConfig, ctx: RunContext, result: EvidenceResult) -> None:
         token = given
     else:
         token = _device_flow(cfg, ctx, result)
+    if cfg.options.get("s8_probe_refresh"):
+        _probe_refresh(cfg, ctx, result)
     a = _open_actors(cfg, ctx, result, learner=token)
     # (b) fork, wait, second POST
     _ensure_fork(a, record_second_post=True)

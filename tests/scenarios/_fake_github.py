@@ -335,6 +335,10 @@ class FakeGitHubState:
     fail_once: dict[str, list[str]] = field(default_factory=dict)
     fork_pending_polls: int = 0
     oauth_app: bool = False  # device flow answers like an OAuth App (gho_, scope, no refresh)
+    # A fork whose branches lack the operator's newer commits answers 422 "Reference update
+    # failed" to POST git/refs at such a commit, and merge-upstream of a branch that the upstream
+    # lacks merges the upstream default branch (both seen on real GitHub). Off by default.
+    stale_fork_refuses_ref: bool = False
     run_polls: int = 1  # reads of a workflow run that still show it as in progress
     workflow_runner: object = None  # callable(state, full_name) played as the workflow job
     gh: _Hub = field(default_factory=_Hub)
@@ -805,6 +809,8 @@ class _RestMixin:
             raise _ApiError(422, "Validation Failed")
         up = hub.repos[fork.parent.lower()]
         theirs, mine = up.refs.get(branch), fork.refs.get(branch)
+        if theirs is None and self.state.stale_fork_refuses_ref:
+            theirs = up.refs.get(up.default_branch)  # real GitHub merges the upstream default
         if theirs is None or mine is None:
             raise _ApiError(422, "Validation Failed", {"errors": [{"message": "no such branch"}]})
         if hub.is_ancestor(theirs, mine):
@@ -848,6 +854,12 @@ class _RestMixin:
             raise _ApiError(422, "Reference already exists")
         if hub.kind(sha) != "commit":
             raise _ApiError(422, "Object does not exist")
+        if (
+            self.state.stale_fork_refuses_ref
+            and repo.parent is not None
+            and not any(hub.is_ancestor(sha, tip) for tip in repo.refs.values())
+        ):
+            raise _ApiError(422, "Reference update failed")
         repo.refs[branch] = sha
         self._ok(201, self._ref_doc(hub.full_name(repo), branch, sha))
 

@@ -142,6 +142,28 @@ def test_p4_deleted_fork_is_made_again_and_stale_branch_is_reset(world):
     assert me.remote_file(REPO, "main") == me.local() and me.local().count(b"\n") == 4
 
 
+def test_p6_first_sync_from_a_stale_fork_still_reaches_a_pr(world):
+    base, state, me, verifier = world
+    state.stale_fork_refuses_ref = True
+    # The fork is made, then the operator moves main on (a roster file, a merged PR).
+    forked = call(base, state.issue_user_token(ADA), "POST", f"/repos/{REPO}/forks", {})
+    assert forked.status == 202
+    ahead = commit_files(base, state.issue_user_token(OP), REPO, "main", {"roster.yml": "ada\n"})
+    assert ahead.status == 200
+    assert state.branch_sha("ada/records") != state.branch_sha(REPO)
+    me.login()
+    me.study(1, 2)
+    me.consent()
+    first = me.mgr.sync_now()
+    assert first["ok"] and first["committed"] and first["sent_lines"] == 2
+    assert [p.number for p in state.pulls(REPO)] == [1]
+    assert me.remote_file("ada/records", BRANCH) == me.local()
+    # The branch was caught up with the operator's main by merge-upstream.
+    assert state.files_at("ada/records", BRANCH)["roster.yml"] == b"ada\n"
+    verifier.sweep()
+    assert me.remote_file(REPO, "main") == me.local()
+
+
 def test_p5_no_request_reaches_github_before_consent(world):
     base, state, me, verifier = world
     me.login()  # the device flow and GET /user are the only calls

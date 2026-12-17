@@ -61,9 +61,25 @@ spike 도구(`python -m scripts.spike_github`)는 S8, K1, K2, K3을 돌립니다
 | 계약 위치 | 계약 11.5절 쓰기 경로와 미검증 표, 18.2절 S8과 "추가". 계획 v2 7.13절. |
 | 기대 결과 | (가) fork가 202로 만들어지고 몇 초 안에 읽힙니다. blob, tree, commit, ref 호출이 성공합니다. (나) PR이 열리고 열린 PR이 있는 동안 push가 PR을 갱신합니다. (다) 새 PR이 열리거나, 실패하면 복구가 같은 결과를 냅니다. (라) 기존 fork는 `GET`으로 확인해야 합니다. `public_repo`로 부족하면 `repo` 범위가 필요하다고 기록합니다. |
 
-- 결과: 미확인
-- 대안: (불일치일 때만 적습니다)
-- 증거: (아직 없음)
+- 결과: 불일치(대안 기록)
+- 대안: 계약 본문은 고치지 않습니다. 앱과 하네스에 아래 네 가지를 반영합니다.
+  1. 토큰이 8시간 뒤 만료된 것은 앱 등록 때 만료 옵션이 켜져 있었기 때문입니다. 결정 기록에 따라 옵션을 끄고 다시 등록합니다. refresh가 client secret 없이 되는지는 `s8 --s8-probe-refresh`로 확인합니다.
+  2. 병합 직전에 PR의 head를 다시 읽고, 그 sha로 고정해 병합합니다.
+  3. fork가 운영자 `main`보다 뒤처지면 운영자 sha로 브랜치를 만들 때 422가 납니다. fork 자신의 `main` tip에서 브랜치를 만든 뒤 merge-upstream으로 따라잡습니다.
+  4. merge-upstream이 거부되면 기존 복구 경로(브랜치를 `main` tip으로 옮김)를 씁니다.
+- 증거: 실제 GitHub 관찰입니다(증거 파일은 소유자의 로컬 `evidence` 폴더에 있습니다).
+  - 장치 코드 흐름은 200이었습니다. 승인까지 33회 폴링했습니다. 범위는 `public_repo`뿐이었습니다.
+  - 토큰에 refresh token이 있고 `expires_in`은 28800초(8시간)였습니다. 계약의 가정(만료 없음)과 다릅니다.
+  - `GET /user`가 숫자 id를 돌려줬습니다. 운영자 저장소의 공개 조회는 200이었습니다.
+  - `POST /forks`(`default_branch_only`)는 202였고 fork는 1회 폴링 뒤 읽혔습니다.
+  - 같은 `POST /forks`를 다시 보내도 오류 없이 202와 같은 fork 이름이 왔습니다. 그래서 기존 fork는 `GET`으로 확인해야 합니다.
+  - Git Data API로 blob, tree, commit이 201이었고 `force=false` ref 갱신이 200이었습니다.
+  - 빨리 감기가 아닌 갱신은 422 `Update is not a fast forward`였습니다. PR 열기는 201이었습니다.
+  - 두 번째 커밋 뒤 방금 읽은 PR의 head가 아직 새 커밋이 아니었습니다(전파 지연). 그 뒤 sha를 고정한 병합은 200이었습니다.
+  - 운영자의 `merge_method=merge` sha 고정 병합은 200이었습니다.
+  - 병합 뒤 같은 브랜치에서 새 커밋을 올리고 새 PR을 열면 201이었습니다(VA-C35 확인).
+  - fork의 `merge-upstream`은 200, `merge_type`은 `merge`였습니다. 이미 만든 브랜치를 운영자 `main`으로 따라잡았습니다.
+  - 운영자 `main`이 fork 이후 앞서 나가면(roster.yml 추가와 PR 병합) fork에 운영자 `main`의 sha로 ref를 만드는 `POST /git/refs`가 422 `Reference update failed`였습니다. fork가 뒤처지지 않았을 때는 같은 호출이 201이었습니다.
 
 ### S12. askpass와 Keychain
 
@@ -87,7 +103,10 @@ spike 도구(`python -m scripts.spike_github`)는 S8, K1, K2, K3을 돌립니다
 
 - 결과: 미확인
 - 대안: (불일치일 때만 적습니다)
-- 증거: (아직 없음)
+- 증거: 부분 관찰입니다. 판정은 다시 실행한 뒤에 합니다.
+  - 검증기 파일 업로드(Contents API)는 `workflow` 범위의 gh OAuth 토큰으로 가능했습니다.
+  - 브랜치 만들기 단계가 위 S8의 422로 멈춰서 sha 고정 병합과 workflow 시험은 하지 못했습니다.
+  - 하네스의 브랜치 만들기를 고쳤으므로 실제 GitHub에서 다시 실행합니다.
 
 ### K2. 공개 저장소 ruleset과 `GITHUB_TOKEN` 우회
 
@@ -97,9 +116,13 @@ spike 도구(`python -m scripts.spike_github`)는 S8, K1, K2, K3을 돌립니다
 | 계약 위치 | 계약 11.5절 성질, 18.2절 K2. |
 | 기대 결과 | force-push와 삭제는 막힙니다. 병합 API는 통과합니다. 우회 목록이 필요하면 그 방법을 기록합니다. ASSUMPTION: 이 두 규칙은 병합 commit(빨리 감기 갱신)을 막지 않을 것으로 가정합니다. 가짜 서버가 그렇게 동작할 뿐이며 실제 GitHub의 응답은 보지 못했습니다. |
 
-- 결과: 미확인
+- 결과: 확인
 - 대안: (불일치일 때만 적습니다)
-- 증거: (아직 없음)
+- 증거: 실제 GitHub 관찰입니다.
+  - ruleset(`deletion`, `non_fast_forward`) 생성은 201이었습니다.
+  - 운영자 `main`의 강제 푸시는 422 `Cannot force-push to this branch`였습니다.
+  - `main` 삭제는 422 `Cannot delete the default branch`였습니다.
+  - 규칙이 있는 상태에서도 운영자의 PR 병합은 200이었습니다.
 
 ### K3. `schedule` workflow의 지연과 60일 비활성화
 
@@ -111,7 +134,9 @@ spike 도구(`python -m scripts.spike_github`)는 S8, K1, K2, K3을 돌립니다
 
 - 결과: 미확인
 - 대안: (불일치일 때만 적습니다)
-- 증거: (아직 없음)
+- 증거: 부분 관찰입니다. 실행 간격은 아직 알 수 없습니다.
+  - workflow의 트리거는 `schedule`과 `workflow_dispatch`뿐이고 상태는 active였습니다.
+  - `schedule` 실행이 1회뿐이라 지연과 누락의 분포는 확인하지 못했습니다.
 
 ## 종합
 

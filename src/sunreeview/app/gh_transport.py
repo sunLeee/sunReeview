@@ -26,6 +26,11 @@ ASSUMPTION(S8) marks what is not verified against real GitHub; all of it is in t
 * S8-e: ``POST /repos/{fork}/merge-upstream`` with the learner branch may be refused. Then the
   branch is moved to the tip of ``main`` (fast-forward after a merge commit), or deleted and
   made again. Own files are overwritten by the next commit (VA-C35).
+* S8-h: a fork that is behind the operator's ``main`` answers 422 "Reference update failed" when a
+  branch is made at the operator's sha. The branch is then made at the tip of the fork's own
+  ``main`` and caught up with merge-upstream (S8-e). The operator's sha is still tried first: it
+  is one call and gives the exact tip when the fork is current. Always starting at the fork tip
+  would add a call and a merge commit to every first sync, and would rely on merge-upstream.
 * S8-f: the head filter of ``GET /pulls`` is ``<fork owner login>:<branch>``.
 * S8-g: the verifier writes its codes (``E_SEQ``, ...) into comments of the pull request.
 
@@ -330,16 +335,33 @@ class ForkPrTransport:
         self._create_branch(self.main_tip())
         return True
 
-    def _create_branch(self, sha: str) -> None:
+    def _create_branch(self, sha: str, *, catch_up: bool = True) -> None:
+        """Make the branch at ``sha``. On a stale fork (422) start from the fork's own tip."""
+        fork = self.fork_name()
         response = self._call(
-            "POST",
-            f"/repos/{self.fork_name()}/git/refs",
-            {"ref": f"refs/heads/{self.branch}", "sha": sha},
+            "POST", f"/repos/{fork}/git/refs", {"ref": f"refs/heads/{self.branch}", "sha": sha}
         )
-        if response.status == 422 and self._branch_ref() is not None:
-            return  # made by another device in the meantime
-        if response.status != 201:
+        if response.status == 201:
+            return
+        if response.status != 422:
             raise self._fail(response, "create branch")
+        if self._branch_ref() is not None:
+            return  # made by another device in the meantime
+        if not catch_up:
+            raise self._fail(response, "create branch")
+        # ASSUMPTION(S8-h): a fork that is behind the operator's ``main`` refuses a ref made at
+        # the operator's sha (422 "Reference update failed", seen on real GitHub). Start at the
+        # fork's own tip, then let merge-upstream (or the recovery path) catch up.
+        tip_response = self._call("GET", f"/repos/{fork}/git/ref/heads/{_q(self.default_branch())}")
+        fork_tip = _ref_sha(tip_response)
+        if fork_tip is None:
+            raise self._fail(tip_response, "fork main ref")
+        retry = self._call(
+            "POST", f"/repos/{fork}/git/refs", {"ref": f"refs/heads/{self.branch}", "sha": fork_tip}
+        )
+        if retry.status != 201 and not (retry.status == 422 and self._branch_ref() is not None):
+            raise self._fail(retry, "create branch")
+        self.resync_after_merge()
 
     # ------------------------------------------------------------------ reading (contents API)
 
@@ -626,7 +648,7 @@ class ForkPrTransport:
         if response.status == 200:
             return "recreated"
         if response.status == 404:
-            self._create_branch(tip)
+            self._create_branch(tip, catch_up=False)
             return "recreated"
         # Not a fast-forward (the branch holds commits that main lacks): move it by force.
         # Only this recreate path uses force=true; the commits of a sync never do.

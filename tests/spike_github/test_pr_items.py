@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
+import re
 import stat
 import sys
 from dataclasses import replace
@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "scenarios"))
 
 from _fake_github import start_fake_github  # noqa: E402
+from _p_e2e_helpers import call, commit_files  # noqa: E402
 
 NOW = 1_800_000_000.0
 OPS_ID, LEARNER_ID = 100, 2001
@@ -124,6 +125,13 @@ def _common(world):
     ]
 
 
+def _blank_report(text: str) -> str:
+    """The report with every result, alternative and evidence field back at its placeholder."""
+    blank = "- 결과: 미확인\n- 대안: (불일치일 때만 적습니다)\n- 증거: (아직 없음)\n\n"
+    pattern = re.compile(r"^- 결과:.*?(?=^#{2,3} )", re.MULTILINE | re.DOTALL)
+    return pattern.sub(blank, text)
+
+
 def test_all_runs_the_profile_p_items_to_the_end_on_a_fake_github(world, tmp_path):
     state = world["state"]
     # Before anything runs: the check lists what is missing, and sends only reads.
@@ -159,7 +167,9 @@ def test_all_runs_the_profile_p_items_to_the_end_on_a_fake_github(world, tmp_pat
 
     # The report fills a copy of the P report; the checker knows its kind and its six items.
     copy = tmp_path / "github-contract-p.md"
-    shutil.copy(ROOT / "docs" / "spike" / "github-contract-p.md", copy)
+    copy.write_text(
+        _blank_report((ROOT / "docs" / "spike" / "github-contract-p.md").read_text("utf-8"))
+    )
     code, out, err = _cli(
         world,
         ["report", "--evidence-dir", str(world["spike_dir"] / "evidence"), "--write", str(copy)],
@@ -243,3 +253,48 @@ def test_an_old_fork_of_another_repository_is_never_written_to(world, tmp_path):
     assert "not a fork of the operator repository" in json.dumps(record)
     assert state.repo(mine).refs == before
     assert not [m for m, _n in state.requests if m in ("PATCH", "DELETE")]
+
+
+def test_a_stale_fork_gets_its_branch_at_the_fork_tip_then_merge_upstream(world, tmp_path):
+    state = world["state"]
+    state.stale_fork_refuses_ref = True
+    learner_token = state.issue_user_token(LEARNER_ID, prefix="gho_")
+    fork = "spike-learner/sunreeview-spike"
+    assert call(world["base"], learner_token, "POST", f"/repos/{REPO}/forks", {}).status == 202
+    # The operator moves main on after the fork was made (roster file, merged PR).
+    ahead = commit_files(
+        world["base"], world["tokens"][0], REPO, "main", {"roster.yml": "learner\n"}
+    )
+    assert ahead.status == 200
+    assert state.branch_sha(fork) != state.branch_sha(REPO)
+    token_file = tmp_path / "learner-token"
+    token_file.write_text(learner_token + "\n", encoding="utf-8")
+    token_file.chmod(0o600)
+    code, out, err = _cli(
+        world, ["k2", "--run", *_common(world), "--secret-file", f"learner-token={token_file}"]
+    )
+    record = json.loads((world["spike_dir"] / "evidence" / "k2.json").read_text("utf-8"))
+    bad = [step["name"] for step in record["steps"] if step["ok"] is False]
+    assert not bad, (bad, record["steps"][-3:])
+    assert state.files_at(fork, "spike-k2")["roster.yml"] == b"learner\n"
+
+
+def test_refresh_probe_is_opt_in_and_keeps_only_status_and_error_code(world, tmp_path):
+    state = world["state"]
+    learner_token = state.issue_user_token(LEARNER_ID, prefix="gho_")
+    token_file = tmp_path / "learner-token"
+    token_file.write_text(learner_token + "\n", encoding="utf-8")
+    token_file.chmod(0o600)
+    argv = ["s8", "--run", *_common(world), "--secret-file", f"learner-token={token_file}"]
+    evidence = world["spike_dir"] / "evidence" / "s8.json"
+
+    _cli(world, argv)
+    assert "refresh grant" not in evidence.read_text("utf-8")  # off unless asked for
+
+    _cli(world, [*argv, "--s8-probe-refresh"])
+    text = evidence.read_text("utf-8")
+    step = next(s for s in json.loads(text)["steps"] if "refresh grant" in s["name"])
+    assert step["request"]["status"] == 200
+    assert step["observed"]["error_code"] == "bad_refresh_token"
+    assert step["observed"]["has_access_token"] is False
+    assert s_pr.REFRESH_PROBE_VALUE not in text and learner_token not in text

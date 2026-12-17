@@ -62,11 +62,12 @@
 3. [OPS 브라우저] Homepage URL에 아무 URL(예: `https://example.com`)을 씁니다.
 4. [OPS 브라우저] Authorization callback URL에 `https://example.com`을 씁니다. device flow는 이 주소를 쓰지 않습니다. 비워도 되는지는 확인하지 못했습니다.
 5. [OPS 브라우저] `Enable Device Flow`를 체크합니다.
+   - 등록 화면이나 등록 뒤 앱 설정 화면에 `Expire user access tokens`가 있으면 체크를 **해제**합니다. 결정 기록(`docs/design/decisions.md`)에 따라 토큰이 만료되지 않게 합니다.
 6. [OPS 브라우저] Register application을 누릅니다.
 7. [OPS 브라우저] 화면의 Client ID를 메모합니다. 비밀이 아닙니다.
 8. [OPS 브라우저] Client secret은 만들지 않습니다. 필요 없습니다.
 
-확인: 앱 설정 화면에서 `Enable Device Flow`가 체크되어 있습니다(체크 상자 이름은 확인하지 못했습니다. 등록 화면에 없으면 등록 뒤 앱 설정 화면에서 찾습니다). 앱은 `OPS` 계정 소유입니다.
+확인: 앱 설정 화면에서 `Enable Device Flow`가 체크되어 있고 `Expire user access tokens`는 체크되어 있지 않습니다(체크 상자 이름은 확인하지 못했습니다. 등록 화면에 없으면 등록 뒤 앱 설정 화면에서 찾습니다). 앱은 `OPS` 계정 소유입니다.
 
 ## 5단계. 시험 저장소 준비 (약 10분)
 
