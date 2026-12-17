@@ -329,8 +329,8 @@ def note_id(guid: str, salt: int = 0) -> str:
     raw = b"sunreeview/note/v1\0" + guid.encode("utf-8")
     if salt:
         raw += b"\0" + str(salt).encode("ascii")
-    digest = hashlib.sha256(raw).digest()[:10]           # 10 byte = 80비트
-    return base64.b32encode(digest).decode("ascii").lower()   # 16자, 패딩 없음
+    digest = hashlib.sha256(raw).digest()[:10]  # 10 byte = 80비트
+    return base64.b32encode(digest).decode("ascii").lower()  # 16자, 패딩 없음
 ```
 
 규칙입니다.
@@ -827,8 +827,10 @@ FSRS 수치와 `left` 값은 설명용입니다. 미검증입니다.
 ```python
 INITIAL = {"ty": 0, "qu": 0, "due": None, "ivl": 0, "fac": 0, "left": 0, "s": None, "d": None}
 
-def sort_key(e):                              # e.dev는 파일 경로에서 얻은 문자열
+
+def sort_key(e):  # e.dev는 파일 경로에서 얻은 문자열
     return (e.ts, e.dev.encode("ascii"), e.seq)
+
 
 def fold(files, aliases):
     # files: L0과 L1 검증을 통과한 줄만 들어옵니다. 잘린 줄은 이미 빠졌습니다.
@@ -840,9 +842,10 @@ def fold(files, aliases):
         if key in poisoned:
             continue
         if key in E:
-            if canon(E[key]) != canon(e):          # 같은 키, 다른 내용
-                poisoned.add(key); del E[key]
-                integrity_error(key)               # 두 줄을 모두 제외하고 알립니다
+            if canon(E[key]) != canon(e):  # 같은 키, 다른 내용
+                poisoned.add(key)
+                del E[key]
+                integrity_error(key)  # 두 줄을 모두 제외하고 알립니다
             continue
         E[key] = e
 
@@ -851,25 +854,29 @@ def fold(files, aliases):
     for (dev, seq), e in E.items():
         if e.k == "undo":
             ranges.append((e.td or dev, e.tgt, e.to or e.tgt))
+
     def cancelled(dev, seq):
         return any(d == dev and lo <= seq <= hi for d, lo, hi in ranges)
 
     # 3단계. 유효 이벤트. undo 줄은 접기에 들어가지 않습니다. cfg는 취소할 수 없습니다.
-    eff = [e for (dev, seq), e in E.items()
-           if e.k == "cfg" or (e.k in ("rev", "ovr") and not cancelled(dev, seq))]
+    eff = [
+        e
+        for (dev, seq), e in E.items()
+        if e.k == "cfg" or (e.k in ("rev", "ovr") and not cancelled(dev, seq))
+    ]
     eff.sort(key=sort_key)
 
     # 4단계. 순서대로 적용
-    S = State()                                    # 레지스터와 보조 합계
+    S = State()  # 레지스터와 보조 합계
     for e in eff:
         if e.k == "rev":
             c = resolve(e.card, aliases)
-            n = c.split("-", 1)[0]                 # note_id
+            n = c.split("-", 1)[0]  # note_id
             if e.after is not None:
                 note_sched_writer(S, c, e, cancelled)
                 S.sched[c] = e.after
-            S.hist.setdefault(c, []).append(e)     # reps와 lapses의 원천
-            for s in (e.bs or []):
+            S.hist.setdefault(c, []).append(e)  # reps와 lapses의 원천
+            for s in e.bs or []:
                 S.bury[resolve(n + "-" + s, aliases)] = Bury(day=e.day, src="sched")
             if e.lk:
                 S.tag[(n, "leech")] = True
@@ -879,7 +886,7 @@ def fold(files, aliases):
             S.ms[(e.did, e.day)] += e.ms
         elif e.k == "ovr":
             apply_ovr(S, e, aliases, cancelled)
-        else:                                      # cfg
+        else:  # cfg
             if e.key == "app":
                 S.app[e.dev] = e.val
             elif e.val is None:
@@ -888,44 +895,57 @@ def fold(files, aliases):
                 S.cfg[(e.key, e.scope)] = e.val
     return S
 
+
 def apply_ovr(S, e, aliases, cancelled):
     if e.op == "tag":
         S.tag[(e.tgt, e.val["n"])] = e.val["on"]
         return
     if e.op == "extend":
-        S.ext[(e.tgt, e.day)] = e.val              # 누적 총량. 덮어씁니다
+        S.ext[(e.tgt, e.day)] = e.val  # 누적 총량. 덮어씁니다
         return
     c = resolve(e.tgt, aliases)
     if e.op == "susp":
         S.susp[c] = e.val
     elif e.op == "bury":
-        if e.val: S.bury[c] = Bury(day=e.day, src="user")
-        else:     S.bury.pop(c, None)
+        if e.val:
+            S.bury[c] = Bury(day=e.day, src="user")
+        else:
+            S.bury.pop(c, None)
     elif e.op == "flag":
         S.flag[c] = e.val
     elif e.op == "sched":
         note_sched_writer(S, c, e, cancelled)
         S.sched[c] = e.after
         if e.val["rc"]:
-            S.hist[c] = []                         # 여기서부터 다시 셉니다
+            S.hist[c] = []  # 여기서부터 다시 셉니다
+
 
 def note_sched_writer(S, c, e, cancelled):
-    prev = S.last_writer.get(c)                    # 접기 순서상 직전 sched 쓰기
+    prev = S.last_writer.get(c)  # 접기 순서상 직전 sched 쓰기
     pe_ok = (e.pe == prev) or (e.pe is not None and cancelled(*split_id(e.pe)))
     if prev is not None and not pe_ok:
-        S.forks.append((c, event_id(e), prev))     # 동시 답변의 흔적. 상태는 바꾸지 않습니다
+        S.forks.append((c, event_id(e), prev))  # 동시 답변의 흔적. 상태는 바꾸지 않습니다
     S.last_writer[c] = event_id(e)
 ```
 
 파생 값입니다. 모두 접은 결과에서 계산합니다.
 
 ```python
-def is_cram(h):  return h.rk == 3 and h.fac == 0
-def reps(S, c):   return sum(1 for h in S.hist.get(c, []) if not is_cram(h))
-def lapses(S, c): return sum(1 for h in S.hist.get(c, [])
-                             if not is_cram(h) and h.fq == "review" and h.rating == 1)
+def is_cram(h):
+    return h.rk == 3 and h.fac == 0
 
-def effective_queue(S, c, today):                  # today는 읽는 장치가 정합니다
+
+def reps(S, c):
+    return sum(1 for h in S.hist.get(c, []) if not is_cram(h))
+
+
+def lapses(S, c):
+    return sum(
+        1 for h in S.hist.get(c, []) if not is_cram(h) and h.fq == "review" and h.rating == 1
+    )
+
+
+def effective_queue(S, c, today):  # today는 읽는 장치가 정합니다
     if S.susp.get(c):
         return "suspended"
     b = S.bury.get(c)
@@ -933,10 +953,15 @@ def effective_queue(S, c, today):                  # today는 읽는 장치가 �
         return "buried-" + b.src
     return (S.sched.get(c) or initial_state(c))["qu"]
 
-def new_studied(S, deck, day):                     # 부모 전파는 덱 트리로 계산합니다
+
+def new_studied(S, deck, day):  # 부모 전파는 덱 트리로 계산합니다
     return sum(S.cnt[(d, day, "new")] for d in subtree(deck))
+
+
 def review_studied(S, deck, day):
     return sum(S.cnt[(d, day, "review")] for d in subtree(deck))
+
+
 def limit_extension(S, deck, day):
     return S.ext.get((deck, day), {"new": 0, "rev": 0})
 ```
