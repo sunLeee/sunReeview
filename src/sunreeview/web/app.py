@@ -1,9 +1,9 @@
 """Starlette app factory of the local server (plan v2 section 1.13).
 
-The routes here are the security skeleton only: ``/health``, a placeholder start page, an
-empty sample card inside a sandboxed iframe, the media route (guarded by ``ensure_safe_path``)
-and one JSON probe route that the security tests use for the Origin and size rules. Card
-rendering and the real JSON API come in Phase 3.
+The security skeleton: ``/health``, an empty sample card inside a sandboxed iframe, the media
+route (guarded by ``ensure_safe_path``) and one JSON probe route that the security tests use
+for the Origin and size rules. The study screen (start page, static files, card frames and the
+JSON API of ``docs/spec/impl-interfaces.md`` section 5) is mounted from ``web.study_api``.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from sunreeview.web.backend import StudyBackend
 from sunreeview.web.paths import UnsafePathError, ensure_safe_path
 from sunreeview.web.security import (
     CARD_CSP,
@@ -31,13 +32,10 @@ from sunreeview.web.security import (
     error_response,
     validate_bind_host,
 )
+from sunreeview.web.study_api import DEFAULT_MAX_UPLOAD_BYTES, UPLOAD_PATH, StudyApi
 
 LOGGER_NAME = "sunreeview.web"
 
-_START_PAGE = (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>sunReeview</title>'
-    "</head><body></body></html>"
-)
 # The parent page of a card. No allow-same-origin: the card gets an opaque origin, so its
 # scripts cannot reach this page, its cookies or its storage.
 _CARD_PAGE = (
@@ -59,6 +57,8 @@ def create_app(
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     launch_ttl: float = DEFAULT_LAUNCH_TTL,
     tokens: TokenStore | None = None,
+    backend: StudyBackend | None = None,
+    max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
 ) -> Starlette:
     """Build the app for a server that listens on ``127.0.0.1:<port>``.
 
@@ -66,21 +66,28 @@ def create_app(
     value is refused loudly: anything but ``127.0.0.1`` raises ``ValueError``. The app keeps
     its ``SecurityPolicy`` in ``app.state.policy``; the launcher takes the one-time URL from
     ``app.state.policy.launch_url()``.
+
+    ``backend`` serves the study screen. Without one the API routes answer 503 and ``/media/``
+    serves ``media_dir``. ``max_upload_bytes`` is the cap of the import upload route only; every
+    other body stays under ``max_body_bytes``.
     """
     validate_bind_host(host)
     if not 1 <= port <= 65535:
         raise ValueError(f"port must be 1-65535 (the real listening port), got {port}")
     token_store = tokens or TokenStore(launch_ttl=launch_ttl)
-    policy = SecurityPolicy(port=port, tokens=token_store, max_body_bytes=max_body_bytes)
+    policy = SecurityPolicy(
+        port=port,
+        tokens=token_store,
+        max_body_bytes=max_body_bytes,
+        upload_limits={UPLOAD_PATH: max_upload_bytes},
+    )
+    study = StudyApi(backend, logger=policy.logger, max_upload_bytes=max_upload_bytes)
     _install_log_redaction(policy.logger, token_store)
 
     media_root = media_dir
 
     async def health(request: Request) -> Response:
         return JSONResponse({"status": "ok"})
-
-    async def start_page(request: Request) -> Response:
-        return HTMLResponse(_START_PAGE)
 
     async def card_page(request: Request) -> Response:
         return HTMLResponse(_CARD_PAGE)
@@ -108,12 +115,13 @@ def create_app(
 
     routes = [
         Route("/health", health, methods=["GET"]),
-        Route("/", start_page, methods=["GET"]),
         Route("/card", card_page, methods=["GET"]),
         Route("/card/content/sample", sample_card, methods=["GET"]),
-        Route("/media/{path:path}", media, methods=["GET"]),
         Route("/api/probe", probe, methods=["POST"]),
+        *study.routes(),
     ]
+    if backend is None:
+        routes.append(Route("/media/{path:path}", media, methods=["GET"]))
     app = Starlette(
         routes=routes,
         middleware=[Middleware(SecurityMiddleware, policy=policy)],

@@ -436,6 +436,114 @@ def run_checks(work: Path, report: Report) -> None:
     report.check("instance info is removed on exit", not (data_dir / "instance.json").exists())
 
 
+def run_study_checks(work: Path, report: Report) -> None:
+    """Start ``serve --demo`` in its own data folder and check the study routes over HTTP."""
+    import json
+
+    folder = work / "study"
+    folder.mkdir()
+    launch_file = folder / "launch.txt"
+    out, err = folder / "stdout.txt", folder / "stderr.txt"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env["NO_WINDOW"] = "1"
+    env["SUNREEVIEW_DATA_DIR"] = str(folder / "data")
+    server: subprocess.Popen | None = None
+    try:
+        started = time.monotonic()
+        server = spawn(
+            ["--port", "0", "--print-port", "--demo", "--launch-file", str(launch_file)],
+            folder,
+            env,
+            out,
+            err,
+        )
+        first = wait_for_first_line(out, started + PORT_DEADLINE)
+        match = re.fullmatch(r"PORT=(\d{1,5})", first or "")
+        if not report.check(
+            "study: serve --demo prints PORT=<number>", match is not None, repr(first)
+        ):
+            return
+        port = int(match.group(1))  # type: ignore[union-attr]
+        origin = f"http://127.0.0.1:{port}"
+        launch_url = launch_file.read_text(encoding="utf-8").strip()
+        split = urlsplit(launch_url)
+        status, headers, _ = request(port, "GET", f"{split.path or '/'}?{split.query}")
+        cookie = re.search(rf"{COOKIE_NAME}=([^;]+)", headers.get("set-cookie", ""))
+        if not report.check("study: launch exchange gives a cookie", status == 303 and cookie):
+            return
+        jar = {"Cookie": f"{COOKIE_NAME}={cookie.group(1)}"}  # type: ignore[union-attr]
+
+        for path in ("/api/decks", "/api/study/next"):
+            status, _, _ = request(port, "GET", path)
+            report.check(f"study: no token: GET {path} is 401", status == 401, f"{status}")
+
+        for path, kind in (
+            ("/", b"/static/app.js"),
+            ("/static/app.js", b"sunReeview study screen"),
+            ("/static/style.css", b"--accent"),
+            ("/static/i18n.js", b"srI18n"),
+            ("/static/favicon.svg", b"<svg"),
+            ("/health", b"ok"),
+        ):
+            status, _, body = request(port, "GET", path, headers=jar)
+            report.check(f"study: GET {path} is 200", status == 200 and kind in body, f"{status}")
+        status, _, _ = request(port, "GET", "/static/%2e%2e/server.py", headers=jar)
+        report.check("study: static path escape is refused", status in (403, 404), f"{status}")
+
+        status, _, body = request(port, "GET", "/api/decks", headers=jar)
+        decks = json.loads(body)["decks"] if status == 200 else []
+        report.check("study: GET /api/decks is 200 with 2 decks", status == 200 and len(decks) == 2)
+        status, _, body = request(port, "GET", "/api/study/next", headers=jar)
+        card = json.loads(body).get("card") if status == 200 else None
+        report.check("study: GET /api/study/next gives a card", status == 200 and bool(card))
+        if not card:
+            return
+        status, headers, body = request(port, "GET", card["question_url"], headers=jar)
+        csp = headers.get("content-security-policy", "")
+        report.check(
+            "study: card frame is 200 with the card CSP",
+            status == 200 and "connect-src 'none'" in csp and "sandbox allow-scripts" in csp,
+            f"{status} {csp[:60]}",
+        )
+        answer = json.dumps(
+            {
+                "card_id": card["card_id"],
+                "rating": 3,
+                "ms": 900,
+                "card_token": card["card_token"],
+            }
+        ).encode()
+        post = {**jar, "Origin": origin, "Content-Type": "application/json"}
+        status, _, _ = request(port, "POST", "/api/study/answer", headers=post, body=answer)
+        report.check("study: POST /api/study/answer is 200", status == 200, f"{status}")
+        status, _, _ = request(port, "POST", "/api/study/answer", headers=post, body=answer)
+        report.check("study: a second answer to the same card is 409", status == 409, f"{status}")
+        status, _, _ = request(
+            port,
+            "POST",
+            "/api/study/answer",
+            headers={**jar, "Content-Type": "application/json"},
+            body=answer,
+        )
+        report.check("study: answer without Origin is 403", status == 403, f"{status}")
+
+        upload = {**jar, "Origin": origin, "Content-Type": "application/octet-stream"}
+        status, _, body = request(
+            port, "POST", "/api/import/upload?name=check.csv", headers=upload, body=b"a,b\nc,d\n"
+        )
+        report.check(
+            "study: POST /api/import/upload is 200",
+            status == 200 and json.loads(body).get("notes_added") == 2,
+            f"{status}",
+        )
+        status, _, _ = request(
+            port, "POST", "/api/import/upload?name=x.csv", headers=jar, body=b"a,b\n"
+        )
+        report.check("study: upload without Origin is 403", status == 403, f"{status}")
+    finally:
+        stop(server)
+
+
 def main() -> int:
     report = Report()
     if cli_serve_available():
@@ -448,6 +556,7 @@ def main() -> int:
     work = Path(tempfile.mkdtemp(prefix="sunreeview-check-serve-"))
     try:
         run_checks(work, report)
+        run_study_checks(work, report)
     except Exception as exc:  # a crash of the script is a failure, not a pass
         report.check("script ran to the end", False, f"{type(exc).__name__}: {exc}")
     finally:
