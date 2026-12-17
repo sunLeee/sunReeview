@@ -237,5 +237,7 @@ uv run python -m scripts.spike_github report --evidence-dir "$SPIKE_DIR/evidence
 - S8의 병합 뒤 새 PR(VA-C35)은 어느 쪽 결과가 나와도 오류가 아닙니다. 직접 열리면 그대로 기록하고, 안 열리면 복구 경로를 시험합니다. 복구 단계만 판정에 들어갑니다.
 - 브랜치를 되돌리는 `force=true`는 LEARNER의 fork에만 보냅니다. 운영자 저장소에는 K2의 시험(거절되어야 하는 force-push) 외에 force 갱신이 없습니다.
 - K1은 `spike-k1a`, `spike-k1b`, `spike-k1c`, K2는 `spike-k2` 브랜치를 fork에 만듭니다. 다시 돌리면 그 브랜치를 fork에서 `main` tip으로 되돌립니다.
+- K1은 workflow 파일을 올린 직후 `workflow_dispatch`를 보냅니다. 실제 GitHub가 새 workflow를 인식하기까지 몇 초가 걸려 404를 줄 수 있다는 것은 가정이며 재시도하지 않습니다. 404면 1분 뒤 `k1 --run`을 다시 돌립니다(올리기 단계는 이미 있는 파일을 그대로 둡니다).
+- OPS 토큰은 저장소 소유자 계정의 것이어야 합니다(`--ops-login`을 주면 그 이름과도 같아야 합니다). 이미 있는 LEARNER fork가 운영자 저장소의 fork가 아니면 S8, K1, K2는 쓰기 전에 멈춥니다.
 - K3의 `schedule` 지연 관찰은 workflow가 올라간 뒤 시간이 지나야 의미가 있습니다. 7일 관찰, 60일 비활성화, `pull_request_target` 정책(VA-C33)은 도구가 보지 않습니다.
 - 검증기 파일을 만들 때 `sunreeview` 패키지를 부르므로 `uv run`으로 돌립니다.

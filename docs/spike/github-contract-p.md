@@ -83,7 +83,7 @@ spike 도구(`python -m scripts.spike_github`)는 S8, K1, K2, K3을 돌립니다
 |---|---|
 | 확인할 것 | (가) `PUT /repos/{o}/{r}/pulls/{n}/merge`에 `merge_method=merge`와 검증한 head `sha`를 주면, head가 바뀐 PR이 409로 거부되는지. (나) `schedule` 폴러가 `GITHUB_TOKEN`(contents 쓰기, pull-requests 쓰기)으로 fork PR을 병합할 수 있는지(CG-C37). 안 되면 필요한 토큰의 종류. (다) 비동기 병합 API(`merge-async`)를 쓸지. |
 | 계약 위치 | 계약 11.5절 검증기 7항, 18.2절 K1. |
-| 기대 결과 | (가) head가 바뀌면 409입니다. 같으면 병합됩니다. (나) 병합됩니다. 아니면 운영자 PAT나 App 토큰이 필요하다고 기록합니다. (다) 동기 API로 충분한지 기록합니다. |
+| 기대 결과 | (가) head가 바뀌면 409입니다. 같으면 병합됩니다. (나) 병합됩니다. 아니면 운영자 PAT나 App 토큰이 필요하다고 기록합니다. ASSUMPTION: 도구는 `schedule` 대신 `workflow_dispatch`로 workflow를 돌립니다. 두 이벤트에서 `GITHUB_TOKEN` 권한이 같다는 것은 가정이며, `schedule`에서의 병합은 K3의 관찰이 쌓인 뒤 소유자가 실행 기록으로 확인합니다(CG-C37). (다) 동기 API로 충분한지 기록합니다. |
 
 - 결과: 미확인
 - 대안: (불일치일 때만 적습니다)
@@ -93,9 +93,9 @@ spike 도구(`python -m scripts.spike_github`)는 S8, K1, K2, K3을 돌립니다
 
 | 칸 | 내용 |
 |---|---|
-| 확인할 것 | 공개 저장소의 Free 플랜 ruleset으로 `main`의 force-push와 삭제를 막으면서, 병합 주체(`GITHUB_TOKEN`)가 PR 병합은 할 수 있는지. 우회 목록에 `GITHUB_TOKEN`이 들어가는지. |
+| 확인할 것 | 공개 저장소의 Free 플랜 ruleset으로 `main`의 force-push와 삭제를 막으면서, 병합 주체(`GITHUB_TOKEN`)가 PR 병합은 할 수 있는지. 우회 목록에 `GITHUB_TOKEN`이 들어가는지. 도구의 K2는 우회 목록이 빈 ruleset(`deletion`, `non_fast_forward`) 아래에서 OPS 토큰의 병합만 시험합니다. `GITHUB_TOKEN`의 병합은 K1의 workflow 단계가 같은 ruleset 아래에서 보여 줍니다. |
 | 계약 위치 | 계약 11.5절 성질, 18.2절 K2. |
-| 기대 결과 | force-push와 삭제는 막힙니다. 병합 API는 통과합니다. 우회 목록이 필요하면 그 방법을 기록합니다. |
+| 기대 결과 | force-push와 삭제는 막힙니다. 병합 API는 통과합니다. 우회 목록이 필요하면 그 방법을 기록합니다. ASSUMPTION: 이 두 규칙은 병합 commit(빨리 감기 갱신)을 막지 않을 것으로 가정합니다. 가짜 서버가 그렇게 동작할 뿐이며 실제 GitHub의 응답은 보지 못했습니다. |
 
 - 결과: 미확인
 - 대안: (불일치일 때만 적습니다)
@@ -105,7 +105,7 @@ spike 도구(`python -m scripts.spike_github`)는 S8, K1, K2, K3을 돌립니다
 
 | 칸 | 내용 |
 |---|---|
-| 확인할 것 | 5분 간격 `schedule`의 실제 지연과 누락. 60일 비활성화가 병합 같은 저장소 활동으로 미뤄지는지. `pull_request_target` 허용 정책을 Free 플랜에서 만들 수 있는지(VA-C33). |
+| 확인할 것 | 10분 간격(검증기 템플릿의 `*/10 * * * *`; 계약은 최소 5분) `schedule`의 실제 지연과 누락. 60일 비활성화가 병합 같은 저장소 활동으로 미뤄지는지. `pull_request_target` 허용 정책을 Free 플랜에서 만들 수 있는지(VA-C33). |
 | 계약 위치 | 계약 11.5절 검증기 1-3항, 18.2절 K3. |
 | 기대 결과 | 7일 관찰에서 지연의 분포를 기록합니다. 누락이 있어도 검증기는 멱등이라 결과가 같습니다. 60일 규칙은 문서 확인으로 갈음하고, 관찰은 1주일만 합니다. |
 

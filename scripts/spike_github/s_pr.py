@@ -270,9 +270,10 @@ def _open_actors(
         ) from exc
     actors = _Actors(cfg, ctx, result, ctx.api_client(), owner, name, ops)
     _, actors.ops_login = _identify(actors, "OPS", ops)
-    expected_ops = cfg.ops_login or owner
-    if actors.ops_login.lower() not in (owner.lower(), expected_ops.lower()):
+    if actors.ops_login.lower() != owner.lower():
         raise _Stop("the OPS token does not belong to the owner of the repository")
+    if cfg.ops_login and cfg.ops_login.lower() != actors.ops_login.lower():
+        raise _Stop("the OPS token does not belong to --ops-login")
     if learner is not None:
         token = learner or _secret_or_none(ctx, LEARNER_SECRET) or _stored_learner_token(cfg, ctx)
         if not token:
@@ -490,6 +491,17 @@ def _ensure_fork(actors: _Actors, *, record_second_post: bool = False) -> bool:
         parent = data.get("parent")
         parent_name = parent.get("full_name") if isinstance(parent, dict) else None
         if ready.status == 200 and data.get("fork") is True:
+            if str(parent_name).lower() != actors.repo.lower():
+                # An older fork of some other repository under the same name: never write to it.
+                actors.step(
+                    "The existing fork is not a fork of the operator repository",
+                    ready,
+                    "GET",
+                    ok=False,
+                    observed={"parent": parent_name},
+                    expected={"fork": True, "parent": actors.repo},
+                )
+                raise _Stop(f"{actors.fork} is a fork of {parent_name}, not of {actors.repo}")
             main = actors.learner_call("GET", f"/repos/{actors.fork}/git/ref/heads/main")
             if main.status == 200:
                 actors.step(

@@ -222,3 +222,24 @@ def test_no_item_runs_without_the_guards(world, tmp_path):
     code, _, err = _cli(world, ["s8", "--run", "--learner-token", "x"])
     assert code == cli.EXIT_REFUSED and "secrets are never passed" in err
     assert state.requests == []
+
+
+def test_an_old_fork_of_another_repository_is_never_written_to(world, tmp_path):
+    state = world["state"]
+    other = state.create_repo(OPS_ID, "elsewhere", {"README.md": b"x\n"})
+    mine = state.create_repo(LEARNER_ID, "sunreeview-spike", {"README.md": b"x\n"})
+    state.repo(mine).parent = other  # a fork of something else, under the same name
+    token_file = tmp_path / "learner-token"
+    token_file.write_text(
+        state.issue_user_token(LEARNER_ID, prefix="gho_") + "\n", encoding="utf-8"
+    )
+    token_file.chmod(0o600)
+    before = dict(state.repo(mine).refs)
+    code, out, _ = _cli(
+        world, ["s8", "--run", *_common(world), "--secret-file", f"learner-token={token_file}"]
+    )
+    assert code == cli.EXIT_NOT_CONFIRMED, out
+    record = json.loads((world["spike_dir"] / "evidence" / "s8.json").read_text("utf-8"))
+    assert "not a fork of the operator repository" in json.dumps(record)
+    assert state.repo(mine).refs == before
+    assert not [m for m, _n in state.requests if m in ("PATCH", "DELETE")]
