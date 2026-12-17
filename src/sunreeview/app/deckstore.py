@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -205,9 +207,43 @@ class DeckStore:
                 deck_id, meta["slug"], tuple(reversed(parts)), str(meta.get("description") or "")
             )
 
+    def _note_files(self) -> Iterator[tuple[str, str, Path]]:
+        """``(slug, rel, path)`` of every note file. Links and odd names are left out.
+
+        ``RepoRoot.resolve`` compares every folder entry for case collisions, which costs
+        milliseconds per file in a big shard folder. This folder is written only by this app,
+        so a plain scan that skips symbolic links is enough.
+        """
+        root = self.repo.root
+        for slug in self.repo.list_dir("decks"):
+            notes_dir = root / "decks" / slug / "notes"
+            if not notes_dir.is_dir() or notes_dir.is_symlink():
+                continue
+            with os.scandir(notes_dir) as shards:
+                shard_list = sorted(shards, key=lambda e: e.name)
+            for shard in shard_list:
+                if shard.is_symlink() or not shard.is_dir():
+                    continue
+                with os.scandir(shard.path) as files:
+                    for entry in sorted(files, key=lambda e: e.name):
+                        if entry.is_file(follow_symlinks=False):
+                            yield (
+                                slug,
+                                f"decks/{slug}/notes/{shard.name}/{entry.name}",
+                                Path(entry.path),
+                            )
+
     def _load_notes(self) -> None:
         by_slug = {d.slug: d for d in self.decks.values()}
-        for slug, rel, note in self.repo._walk_notes(self._problem):
+        for slug, rel, path in self._note_files():
+            try:
+                parsed_slug, nid = cr.parse_note_relpath(rel)
+                note = cr.Note.loads(path.read_bytes())
+                if note.note_id != nid or parsed_slug != slug:
+                    raise cr.RepoFormatError("note_id differs from the file name")
+            except (OSError, ValueError, ids.IdError) as e:
+                self._problem(f"{rel}: {e}", e)
+                continue
             deck = by_slug.get(slug)
             if deck is None or note.notetype not in self.notetypes:
                 self._problem(f"{rel}: unknown deck or notetype")
@@ -219,6 +255,18 @@ class DeckStore:
             self._index.records[note.note_id] = ids.NoteRecord(note.anki_guid, note.notetype)
             self._index.paths[note.note_id] = rel
             self._next_pos = max(self._next_pos, note.pos + 1)
+
+    def _write_note_file(self, rel: str, data: bytes) -> None:
+        """Write a note file atomically. ``rel`` was built by ``contentrepo.note_relpath``."""
+        cr.check_relpath(rel)
+        path = self.repo.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
+        try:
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     # ----- cards ----------------------------------------------------------------------
 
@@ -352,41 +400,34 @@ class DeckStore:
         assert info is not None
         return info
 
-    def put_note(self, imp: ImportedNote, ntid: str, deck: DeckInfo) -> str:
-        """Store one note. Return ``added``, ``updated`` or ``skipped``."""
+    def put_note(self, imp: ImportedNote, ntid: str, deck: DeckInfo) -> tuple[str, bool]:
+        """Store one note. Return (``added``, ``updated`` or ``skipped``, guid was replaced).
+
+        The note_id comes from the guid (contract 4.3), so the same note is found again.
+        """
         nt = self.notetypes[ntid]
         values = imp.field_map(nt.field_names)
         fields = {f.field_id: values.get(f.name, "") for f in nt.fields if f.field_id}
         tags = _clean_tags(imp.tags)
         try:
-            res = self.repo.put_note(
-                deck.slug,
-                guid=imp.guid,
-                notetype=ntid,
-                fields=fields,
-                tags=tags,
-                pos=self._next_pos,
-                index=self._index,
-            )
-            if res.created:
-                self.notes[res.note_id] = NoteEntry(
-                    self.repo.read_note(res.relpath), deck.deck_id, res.relpath
-                )
+            guid, replaced = ids.sanitize_guid(imp.guid)
+            nid, _salt = ids.allocate_note_id(guid, ntid, self._index.records)
+            old = self.notes.get(nid)
+            if old is None:
+                note = cr.Note(nid, guid, ntid, self._next_pos, fields, tags)
+                rel = cr.note_relpath(deck.slug, nid)
+                self._write_note_file(rel, note.dumps().encode("utf-8"))
+                self.notes[nid] = NoteEntry(cr.Note.loads(note.dumps()), deck.deck_id, rel)
+                self._index.records[nid] = ids.NoteRecord(guid, ntid)
+                self._index.paths[nid] = rel
                 self._next_pos += 1
-                return "added"
-            old = self.notes.get(res.note_id)
-            if old is None or (
-                dict(old.note.fields) == fields and old.note.tags == tuple(sorted(set(tags)))
-            ):
-                return "skipped"
-            res = self.repo.put_note(
-                deck.slug, guid=res.guid, notetype=ntid, fields=fields, tags=tags,
-                pos=old.note.pos, update=True, index=self._index,
-            )  # fmt: skip
-            self.notes[res.note_id] = NoteEntry(
-                self.repo.read_note(res.relpath), old.deck_id, res.relpath
-            )
-            return "updated"
+                return "added", replaced
+            if dict(old.note.fields) == fields and old.note.tags == tuple(sorted(set(tags))):
+                return "skipped", replaced
+            note = cr.Note(nid, guid, ntid, old.note.pos, fields, tags)
+            self._write_note_file(old.rel, note.dumps().encode("utf-8"))
+            old.note = cr.Note.loads(note.dumps())
+            return "updated", replaced
         except (cr.RepoFormatError, cr.RepoPathError, ids.IdError) as e:
             raise DeckStoreError(str(e)) from e
 

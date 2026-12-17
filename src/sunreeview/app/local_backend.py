@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -126,7 +127,7 @@ class LocalBackend:
         self._writer = EventLogWriter(
             self.layout, self.device_id, clock=lambda: int(self._now() * 1000)
         ).open()
-        self._conn = ca.connect(self.layout.cache_path)
+        self._conn = _connect(self.layout.cache_path)
         self._broken: set[str] = set()
         self._study_root: str | None = None
         self._refresh_universe()
@@ -341,9 +342,8 @@ class LocalBackend:
             counts = QueueCounts(
                 new=queue.counts.new, learn=queue.counts.learn, review=queue.counts.review
             )
-            total = sum(
-                1 for c in snap.cards.values() if c.deck_id in self._subtree(snap, info.deck_id)
-            )
+            keep = self._subtree(snap, info.deck_id)
+            total = sum(1 for c in snap.cards.values() if c.deck_id in keep)
             left = counts.new + counts.learn + counts.review
             result.append(
                 DeckSummary(
@@ -547,10 +547,14 @@ class LocalBackend:
         return outcome
 
     def _write_package(self, package: ImportedPackage) -> ImportOutcome:
-        warnings = [ImportNoticeInfo(w.code, w.message, w.source_ref) for w in package.warnings]
-        notice = lambda code, msg, ref=None: warnings.append(  # noqa: E731
-            ImportNoticeInfo(code, msg, ref)
-        )
+        warnings = [
+            ImportNoticeInfo(code=w.code, message=w.message, source_ref=w.source_ref)
+            for w in package.warnings
+        ]
+
+        def notice(code: str, message: str, ref: str | None = None) -> None:
+            warnings.append(ImportNoticeInfo(code=code, message=message, source_ref=ref))
+
         added = skipped = updated = media_added = 0
         for item in package.media:
             try:
@@ -575,7 +579,9 @@ class LocalBackend:
                 path = deck_path_of(imp.deck_path)
                 deck = deck_names.get(path) or self.store.ensure_deck(path)
                 deck_names[deck.path] = deck
-                outcome = self.store.put_note(imp, ntid, deck)
+                outcome, replaced = self.store.put_note(imp, ntid, deck)
+                if replaced:
+                    notice("W_GUID_REPLACED", "the note had no usable guid", imp.source_ref)
             except (DeckStoreError, PackageImportError) as exc:
                 skipped += 1
                 notice("W_NOTE_SKIPPED", f"note skipped: {exc}", imp.source_ref)
@@ -748,6 +754,19 @@ class LocalBackend:
             "tags": list(note.tags),
             "history": history,
         }
+
+
+def _connect(path: Path) -> sqlite3.Connection:
+    """Open the cache like ``store.cache.connect`` but usable from the server's worker threads.
+
+    The server calls the backend from a thread pool, one call at a time, so one connection
+    may move between threads as long as two calls never overlap.
+    """
+    conn = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.create_function("sr_note_of", 1, ca._sql_note_of, deterministic=True)
+    conn.create_function("sr_seed", 2, ca._sql_seed, deterministic=True)
+    return conn
 
 
 def _short(text: str) -> str:
