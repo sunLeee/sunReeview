@@ -103,3 +103,5 @@ svg.chart .grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3;
 .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
 .loading, .empty { color: var(--muted); padding: 24px 0; }
 .reason { white-space: normal; max-width: 520px; color: var(--muted); }
+.ops-banner .records { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ops-banner .records .notice { margin: 0; padding: 4px 10px; }

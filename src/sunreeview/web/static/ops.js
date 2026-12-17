@@ -70,7 +70,15 @@
       "c.noinactive": "비활동 경고가 없습니다.",
       "m.title": "복습 지표 28개", "m.note": "계획 4.4절. 가능, 부분, 불가를 구분합니다.",
       "m.ok": "가능", "m.partial": "부분", "m.unavailable": "불가", "sync.mixed": "sm2와 fsrs6은 섞지 않습니다.",
-      "weekday": "월,화,수,목,금,토,일"
+            "weekday": "월,화,수,목,금,토,일",
+      "rec.merge": "마지막 병합 {when}", "rec.nomerge": "병합 기록 없음", "rec.fetched": "마지막 가져오기 {when}",
+      "rec.never": "아직 가져오지 못했습니다.", "rec.stale": "기록이 낡았습니다. 주기({n}분)보다 오래 가져오지 못했습니다.",
+      "rec.refresh": "지금 가져오기", "rec.busy": "가져오는 중...", "rec.changed": "바뀐 학습자 {n}명",
+      "err.history_changed": "저장소 이력이 바뀌었습니다(강제 푸시). 가져오기를 멈추고 마지막 정상 기록을 보여 줍니다.",
+      "err.git_failed": "git으로 가져오지 못했습니다.", "err.network": "GitHub에 연결하지 못했습니다.",
+      "err.rate_limited": "GitHub 요청 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요.",
+      "err.bad_archive": "받은 파일이 안전하지 않아 버렸습니다.", "err.too_large": "받은 파일이 한도보다 커서 버렸습니다.",
+      "err.bad_folder": "기록 폴더를 갱신하지 못했습니다."
     },
     en: {
       skip: "Skip to content", tag: "Operator", theme: "Theme",
@@ -132,7 +140,15 @@
       "c.noinactive": "No inactivity warnings.",
       "m.title": "The 28 review metrics", "m.note": "Plan 4.4. Available, partial or unavailable.",
       "m.ok": "Available", "m.partial": "Partial", "m.unavailable": "Unavailable", "sync.mixed": "sm2 and fsrs6 are never mixed.",
-      "weekday": "Mon,Tue,Wed,Thu,Fri,Sat,Sun"
+            "weekday": "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
+      "rec.merge": "Last merge {when}", "rec.nomerge": "No merge on record", "rec.fetched": "Last fetch {when}",
+      "rec.never": "Nothing fetched yet.", "rec.stale": "The records are stale: no fetch for longer than the period ({n} min).",
+      "rec.refresh": "Fetch now", "rec.busy": "Fetching...", "rec.changed": "{n} learners changed",
+      "err.history_changed": "The repository history changed (force push). Fetching stopped; the last good records are shown.",
+      "err.git_failed": "Fetching with git failed.", "err.network": "Could not reach GitHub.",
+      "err.rate_limited": "GitHub rate limit reached. Try again later.",
+      "err.bad_archive": "The downloaded file was unsafe and was dropped.", "err.too_large": "The downloaded file was over the limit and was dropped.",
+      "err.bad_folder": "Could not update the records folder."
     }
   };
 
@@ -313,9 +329,39 @@
 
   /* ---------- views ---------- */
 
-  function setBanner(today, asof) {
+  var lastRec = null;
+  function setBanner(today, asof, rec) {
+    if (rec !== undefined) { lastRec = rec; }
+    rec = lastRec;
     var b = document.getElementById("banner");
-    b.textContent = asof ? t("banner", { asof: asof, today: today }) : t("banner.none", { today: today });
+    var text = asof ? t("banner", { asof: asof, today: today }) : t("banner.none", { today: today });
+    b.replaceChildren(h("div", {}, text), recordsBlock(rec));
+  }
+
+  function when(ms) { return ms ? new Date(ms).toLocaleString(lang === "en" ? "en-US" : "ko-KR") : "-"; }
+
+  var recTimer = null;
+  function recordsBlock(rec) {
+    if (recTimer) { clearTimeout(recTimer); recTimer = null; }
+    if (!rec) { return h("span", {}); }
+    var box = h("div", { class: "records", id: "records" });
+    var line = [rec.last_merge_at ? t("rec.merge", { when: when(rec.last_merge_at) }) : t("rec.nomerge"),
+      rec.fetched_at ? t("rec.fetched", { when: when(rec.fetched_at) }) : t("rec.never")];
+    if (rec.changed_learners && rec.changed_learners.length) { line.push(t("rec.changed", { n: rec.changed_learners.length })); }
+    box.append(h("div", {}, line.join(" · ")));
+    if (rec.error) { box.append(h("div", { class: "notice error", role: "alert" }, h("p", {}, t("err." + rec.error.code)))); }
+    if (rec.stale && rec.fetched_at) { box.append(h("div", { class: "notice warn", role: "status" }, h("p", {}, t("rec.stale", { n: rec.interval_minutes })))); }
+    var btn = h("button", { type: "button", class: "btn ghost", id: "records-refresh" }, rec.refreshing ? t("rec.busy") : t("rec.refresh"));
+    btn.disabled = !!rec.refreshing;
+    btn.addEventListener("click", function () {
+      btn.disabled = true;
+      fetch("/api/ops/records/refresh", { method: "POST", credentials: "same-origin" }).then(function () {
+        recTimer = setTimeout(function () { location.reload(); }, 1500);
+      });
+    });
+    box.append(btn);
+    if (rec.refreshing) { recTimer = setTimeout(function () { location.reload(); }, 2000); }
+    return box;
   }
 
   function loading() { main.replaceChildren(h("p", { class: "loading" }, t("loading"))); }
@@ -330,7 +376,7 @@
   function viewList() {
     loading();
     get("/api/ops/learners").then(function (data) {
-      setBanner(data.today, data.as_of);
+      setBanner(data.today, data.as_of, data.records);
       var tiles = Object.keys(data.counts).map(function (k) { return tile(String(data.counts[k]), t("state." + k)); });
       var rows = data.learners.map(function (l) {
         var go = function () { location.hash = "#/learner/" + l.id; };
@@ -516,7 +562,7 @@
   function viewCohort() {
     loading();
     get("/api/ops/cohort").then(function (c) {
-      setBanner(c.today, null);
+      setBanner(c.today, null, c.records);
       decksInfo = {};
       var hiddenN = Object.keys(c.hidden).reduce(function (a, k) { return a + c.hidden[k]; }, 0);
       var actBars = c.activity.map(function (a) { return { total: a.learners, top: 0, label: a.bucket, tick: a.bucket }; });

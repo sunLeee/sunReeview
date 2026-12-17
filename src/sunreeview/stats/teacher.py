@@ -19,7 +19,7 @@ import json
 import sqlite3
 import time
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -96,6 +96,19 @@ class OpsReader:
         self._now_ms = now_ms or (lambda: int(time.time() * 1000))
         self._today = today or (lambda: datetime.fromtimestamp(self._now_ms() / 1000).date())
         self._cache: dict[int, tuple[Any, _Analysis]] = {}
+        self._events_cache: dict[int, tuple[Any, tuple[_Events | None, str]]] = {}
+        self.event_reads = 0
+        """How many times a learner's event files were read (a test and a debug aid)."""
+
+    def invalidate(self, ids: Iterable[int] | None = None) -> None:
+        """Forget the cached result of these learners (all when ``ids`` is ``None``)."""
+        if ids is None:
+            self._cache.clear()
+            self._events_cache.clear()
+            return
+        for gid in ids:
+            self._cache.pop(gid, None)
+            self._events_cache.pop(gid, None)
 
     # ----- configuration -----------------------------------------------------------------
 
@@ -250,14 +263,9 @@ class OpsReader:
 
     # ----- one learner -------------------------------------------------------------------
 
-    def _signature(self, gid: int, entry: RosterEntry | None, stale: int, min_consent: str) -> Any:
-        parts: list[Any] = [
-            entry,
-            stale,
-            min_consent,
-            self._today(),
-            self._now_ms() // 60_000,
-        ]
+    def _files_signature(self, gid: int) -> Any:
+        """Size and mtime of the files of one learner: changes only when a fetch changed them."""
+        parts: list[Any] = []
         try:
             base = self.repo.resolve(learner_relpath(gid))
             files = [base / "profile.json"]
@@ -273,6 +281,16 @@ class OpsReader:
         except (RepoPathError, OSError):
             parts.append("unreadable")
         return tuple(parts)
+
+    def _signature(self, gid: int, entry: RosterEntry | None, stale: int, min_consent: str) -> Any:
+        return (
+            entry,
+            stale,
+            min_consent,
+            self._today(),
+            self._now_ms() // 60_000,
+            self._files_signature(gid),
+        )
 
     def _analyze(self, gid: int, stale: int, min_consent: str, roster: Roster) -> _Analysis:
         entry = roster.get(gid)
@@ -381,14 +399,25 @@ class OpsReader:
         return {"flag": days >= INACTIVE_WARN_DAYS, "days": max(days, 0), "never": last_day is None}
 
     def _read_events(self, gid: int) -> tuple[_Events | None, str]:
-        """Read one learner's events. ``(None, "error")`` when nothing could be read."""
+        """Read one learner's events. ``(None, "error")`` when nothing could be read.
+
+        The result is kept while the files of that learner stay as they are, so a fetch that
+        changed one learner only costs a re-read of that one.
+        """
+        sig = self._files_signature(gid)
+        cached = self._events_cache.get(gid)
+        if cached is not None and cached[0] == sig:
+            return cached[1]
+        self.event_reads += 1
         try:
             root = self.repo.resolve(f"{learner_relpath(gid)}/events")
-            return self._read_events_at(root)
+            out = self._read_events_at(root)
         except rb.AppUpdateNeeded:
-            return None, "app_update_needed"
+            out = (None, "app_update_needed")
         except Exception:  # one damaged folder must not stop the list
-            return None, "error"
+            out = (None, "error")
+        self._events_cache[gid] = (sig, out)
+        return out
 
     @staticmethod
     def _read_events_at(root: Path) -> tuple[_Events, str]:
