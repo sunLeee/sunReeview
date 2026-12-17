@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from sunreeview import events as ev
-from sunreeview.app import trash
+from sunreeview.app import adopt, trash
 from sunreeview.app.deckstore import (
     DECK_SEP,
     DeckInfo,
@@ -43,6 +43,7 @@ from sunreeview.app.deckstore import (
     deck_path_of,
 )
 from sunreeview.app.notes import NotesMixin
+from sunreeview.app.syncstate import DeviceInfo
 from sunreeview.ids import new_device_id
 from sunreeview.ioport.apkg.reader import ApkgReader
 from sunreeview.ioport.model import (
@@ -126,12 +127,13 @@ class LocalBackend(NotesMixin):
         self._tz_offset = tz_offset_minutes
         self._limits = import_limits
         local = Path(data_dir) / "local"
-        self.layout = LocalLayout(local / "learners" / LOCAL_LEARNER_ID)
+        self.layout = adopt.learner_layout(Path(data_dir))  # local/learners/1 or the id folder
         self.layout.data_dir.mkdir(parents=True, exist_ok=True)
         self.store = DeckStore(local / "deck", local / "media")
         self.trash_root = local / "trash"
         devices = [d for d in list_devices(self.layout.events_root) if d.startswith("d-")]
-        self.device_id = devices[0] if devices else new_device_id()
+        chosen = DeviceInfo.load(self.layout.data_dir / "device.json").device_id  # sync's choice
+        self.device_id = chosen or (devices[0] if devices else new_device_id())
         self._writer = EventLogWriter(
             self.layout, self.device_id, clock=lambda: int(self._now() * 1000)
         ).open()
@@ -146,6 +148,24 @@ class LocalBackend(NotesMixin):
     def close(self) -> None:
         self._writer.close()
         self._conn.close()
+
+    def detach(self) -> None:
+        """Let go of the learner folder so that it can move (first consent, sync manager)."""
+        self.close()
+
+    def attach(self, layout: LocalLayout, device_id: str | None) -> None:
+        """Open the learner folder again, maybe moved, and write on ``device_id`` from now on."""
+        self.layout = layout
+        self.layout.data_dir.mkdir(parents=True, exist_ok=True)
+        if device_id is None:
+            devices = [d for d in list_devices(self.layout.events_root) if d.startswith("d-")]
+            device_id = devices[0] if devices else new_device_id()
+        self.device_id = device_id
+        self._writer = EventLogWriter(
+            self.layout, self.device_id, clock=lambda: int(self._now() * 1000)
+        ).open()
+        self._conn = _connect(self.layout.cache_path)
+        self._sync_cache()
 
     def __enter__(self) -> LocalBackend:
         return self

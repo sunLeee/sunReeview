@@ -22,6 +22,7 @@ from starlette.routing import Route
 
 from sunreeview import catalog
 from sunreeview.app import paths
+from sunreeview.app.sync_boot import wire_sync
 from sunreeview.web import server
 from sunreeview.web.backend import StudyBackend
 from sunreeview.web.security import SecurityPolicy
@@ -134,6 +135,7 @@ def run_serve(args: argparse.Namespace) -> int:
         backend_factory=make_backend_factory(state),
         extra_routes=state_routes(state),
         window_runner=run_window,
+        sync_wiring=lambda backend: wire_sync(data_dir, backend),
     )
 
 

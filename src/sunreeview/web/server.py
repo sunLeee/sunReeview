@@ -42,6 +42,8 @@ SHUTDOWN_TIMEOUT = 5.0
 
 
 WindowRunner = Callable[[SecurityPolicy, Path, threading.Event, threading.Thread], None]
+SyncWiring = Callable[[Any], "tuple[Any, Callable[[], None] | None]"]
+"""Gets the study backend; returns the sync backend of the screen and the final-sync callback."""
 
 
 def no_window_requested() -> bool:
@@ -185,6 +187,7 @@ def serve(
     backend_factory: Callable[[], StudyBackend | None] | None = None,
     extra_routes: Sequence[Route] = (),
     window_runner: WindowRunner | None = None,
+    sync_wiring: SyncWiring | None = None,
     records: Path | None = None,
     demo_ops: bool = False,
     repo: str | None = None,
@@ -197,6 +200,8 @@ def serve(
     ``backend_factory`` builds the backend after the single-instance lock is held, so a
     second app never opens the same data folder. ``extra_routes`` are added to the app
     and ``window_runner`` replaces the default window (the shell passes its own).
+    ``sync_wiring(backend)`` builds the sync backend of the screen and a final-sync callback
+    that runs when the window has closed, before the server stops (2026-12-17 decision).
     ``records`` serves the operator dashboard of that records folder; ``demo_ops`` builds a
     synthetic one in a temporary folder first (removed when the server stops). ``repo`` keeps
     the folder under the data folder up to date from the public records repository (no
@@ -241,6 +246,7 @@ def serve(
             backend_factory=backend_factory,
             extra_routes=extra_routes,
             window_runner=window_runner,
+            sync_wiring=sync_wiring,
             ops=ops,
             ops_mirror=mirror_loop,
         )
@@ -259,10 +265,12 @@ def _serve(
     backend_factory: Callable[[], StudyBackend | None] | None,
     extra_routes: Sequence[Route],
     window_runner: WindowRunner | None,
+    sync_wiring: SyncWiring | None,
     ops: OpsReader | None,
     ops_mirror: Any = None,
 ) -> int:
     sync_backend = None
+    on_stop: Callable[[], None] | None = None
     if demo and backend is None:
         from sunreeview.web.demo_settings import DemoSettingsBackend
         from sunreeview.web.demo_sync import DemoSyncBackend
@@ -289,6 +297,8 @@ def _serve(
         real_port = sock.getsockname()[1]
         if backend_factory is not None and backend is None:
             backend = backend_factory()
+        if sync_wiring is not None:
+            sync_backend, on_stop = sync_wiring(backend)
         app = create_app(
             port=real_port,
             media_dir=media_dir,
@@ -341,6 +351,9 @@ def _serve(
             (window_runner or _run_window)(policy, data_dir, stop, thread)
         return EXIT_OK
     finally:
+        if on_stop is not None:  # the final sync (time limited); a failure never blocks the exit
+            with contextlib.suppress(Exception):
+                on_stop()
         if server is not None:
             server.should_exit = True
         if thread is not None:
