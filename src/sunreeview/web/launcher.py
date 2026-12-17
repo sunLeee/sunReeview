@@ -15,6 +15,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 
+from sunreeview.app.shell import run_serve
 from sunreeview.web import register
 
 EXIT_USAGE = 2
@@ -24,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sunreeview", description="sunReeview")
     sub = parser.add_subparsers(dest="command", required=True)
     register(sub)
+    sub.choices["serve"].set_defaults(handler=run_serve)  # real collection, window
     return parser
 
 

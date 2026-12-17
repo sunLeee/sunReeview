@@ -1,5 +1,8 @@
 """Command line of sunReeview. Subcommands: ``verify`` (contract 8.4) and ``serve``.
 
+With no arguments, or with only ``serve`` options, ``serve`` runs: the app opens on the local
+data folder (the double-click start).
+
     sunreeview verify [--level L0|L1|L2|L3] [--cache CACHE.sqlite] [--repair] RECORDS
     sunreeview serve [--port N] [--print-port] [--data-dir DIR] ...
 
@@ -17,6 +20,7 @@ from pathlib import Path
 
 from sunreeview import verify as verify_mod
 from sunreeview import web
+from sunreeview.app import shell
 
 EXIT_OK = 0
 EXIT_VIOLATION = 1
@@ -47,7 +51,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     v.add_argument("records", type=Path, help="records folder (holds events/<device id>/)")
     web.register(sub)  # adds the ``serve`` subcommand (handler stored in args.handler)
+    sub.choices["serve"].set_defaults(handler=shell.run_serve)  # real collection, window
     return parser
+
+
+def normalize(argv: Sequence[str]) -> list[str]:
+    """Insert the implicit ``serve`` for a bare start or a leading option (not ``-h``)."""
+    args = list(argv)
+    if not args or (args[0].startswith("-") and args[0] not in {"-h", "--help"}):
+        return ["serve", *args]
+    return args
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
@@ -64,7 +77,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line. Returns the process exit code."""
     parser = build_parser()
     try:
-        args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
+        args = parser.parse_args(normalize(sys.argv[1:] if argv is None else argv))
     except SystemExit as exc:  # argparse exits with 2 on a usage error and 0 on --help
         return int(exc.code) if isinstance(exc.code, int) else EXIT_USAGE
     handler = getattr(args, "handler", None)

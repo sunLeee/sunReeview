@@ -1,0 +1,158 @@
+"""The app shell: start the local server on the real collection and open the window.
+
+``sunreeview`` with no arguments (a double click on the frozen app) lands here through the
+``serve`` handler. The shell makes the data folder, builds the ``LocalBackend`` once the
+single-instance lock is held, adds the ``/api/state`` routes (first-run hint) and opens the
+window. The window is pywebview when it works, else the system browser (plan 1.14). When the
+window closes, the server stops. ``NO_WINDOW=1`` opens nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+from sunreeview import catalog
+from sunreeview.app import paths
+from sunreeview.web import server
+from sunreeview.web.backend import StudyBackend
+from sunreeview.web.security import SecurityPolicy
+
+EXIT_ERROR = 1
+LOCAL_BACKEND_MODULE = "sunreeview.app.local_backend"
+WINDOW_TITLE = "sunReeview"
+
+
+@dataclass(slots=True)
+class ShellState:
+    """What ``/api/state`` reports. ``backend`` is ``local`` or ``demo``."""
+
+    data_dir: Path
+    backend: str = "local"
+    notice: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        first_run = paths.first_run_pending(self.data_dir)
+        shown = paths.display_path(self.data_dir)
+        return {
+            "first_run": first_run,
+            "highlight_import": first_run,
+            "hint": catalog.get("shell.first_run", data_dir=shown) if first_run else None,
+            "data_dir": shown,
+            "backend": self.backend,
+            "notice": self.notice,
+        }
+
+
+def state_routes(state: ShellState) -> list[Route]:
+    """``GET /api/state`` and ``POST /api/state/first-run-done`` (token and Origin rules apply)."""
+
+    async def get_state(request: Request) -> Response:
+        return JSONResponse(state.to_dict())
+
+    async def first_run_done(request: Request) -> Response:
+        paths.mark_first_run_done(state.data_dir)
+        return JSONResponse(state.to_dict())
+
+    return [
+        Route("/api/state", get_state, methods=["GET"]),
+        Route("/api/state/first-run-done", first_run_done, methods=["POST"]),
+    ]
+
+
+def make_backend_factory(state: ShellState):  # noqa: ANN201 - returns a zero-argument callable
+    """Return a function that builds the real backend, or the demo one if there is none yet."""
+
+    def factory() -> StudyBackend:
+        try:
+            from sunreeview.app.local_backend import LocalBackend
+        except ModuleNotFoundError as exc:
+            if exc.name != LOCAL_BACKEND_MODULE:
+                raise
+            from sunreeview.web.demo_backend import DemoBackend
+
+            state.backend = "demo"
+            state.notice = catalog.get("shell.demo_fallback")
+            print(state.notice, file=sys.stderr)
+            return DemoBackend()
+        try:
+            return LocalBackend(state.data_dir)
+        except Exception as exc:  # report once, readable; the process exits with an error
+            print(catalog.get("shell.backend_failed", reason=str(exc)), file=sys.stderr)
+            raise SystemExit(EXIT_ERROR) from exc
+
+    return factory
+
+
+def run_serve(args: argparse.Namespace) -> int:
+    """Handler of ``serve`` and of the bare start. ``--demo`` keeps the in-memory decks."""
+    if not 0 <= args.port <= 65535:
+        print(catalog.get("serve.port_range", port=args.port), file=sys.stderr)
+        return EXIT_ERROR
+    data_dir = paths.resolve_data_dir(args.data_dir)
+    demo = getattr(args, "demo", False)
+    common: dict[str, Any] = {
+        "port": args.port,
+        "data_dir": data_dir,
+        "print_port": args.print_port,
+        "launch_file": args.launch_file,
+        "no_window": server.no_window_requested(),
+        "media_dir": args.media_dir,
+        "demo": demo,
+    }
+    if demo:
+        return server.serve(**common)
+    paths.ensure_data_dir(data_dir)
+    state = ShellState(data_dir=data_dir)
+    return server.serve(
+        **common,
+        backend_factory=make_backend_factory(state),
+        extra_routes=state_routes(state),
+        window_runner=run_window,
+    )
+
+
+def run_window(
+    policy: SecurityPolicy, data_dir: Path, stop: threading.Event, thread: threading.Thread
+) -> None:
+    """Show the app in a pywebview window; fall back to the system browser.
+
+    The window is shown on the main thread. Closing it ends this function and so the server.
+    A stop signal or a dead server closes the window.
+    """
+    try:
+        import webview  # type: ignore[import-not-found]
+    except ImportError:
+        server._run_browser(policy, data_dir, stop, thread)
+        return
+    try:
+        window = webview.create_window(WINDOW_TITLE, policy.launch_url(), width=1100, height=780)
+        done = threading.Event()
+
+        def watch() -> None:
+            while not done.is_set() and not stop.is_set() and thread.is_alive():
+                done.wait(0.2)
+            if not done.is_set():
+                try:
+                    window.destroy()
+                except Exception:  # the window may be gone already
+                    pass
+
+        threading.Thread(target=watch, name="sunreeview-window-watch", daemon=True).start()
+        try:
+            webview.start()
+        finally:
+            done.set()
+    except Exception:
+        # No GUI backend (for example a missing system library). The launch value may be
+        # spent; the browser path asks the policy again and fails only if it is expired.
+        print(catalog.get("shell.window_fallback"), file=sys.stderr)
+        server._run_browser(policy, data_dir, stop, thread)

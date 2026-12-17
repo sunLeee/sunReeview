@@ -68,6 +68,13 @@ _MESSAGES: dict[str, dict[str, str]] = {
             "sunReeview is already running (pid {pid}) at {url}. Use that window. Exiting."
         ),
         "serve.already_starting": "sunReeview is already running (it is still starting). Exiting.",
+        "shell.demo_fallback": (
+            "The study collection is not available in this build yet. "
+            "Showing sample decks held in memory; nothing is saved."
+        ),
+        "shell.backend_failed": "error: the data folder could not be opened: {reason}",
+        "shell.window_fallback": "No app window is available. Opening your web browser instead.",
+        "shell.first_run": "Your data lives in {data_dir}. Press Import to add your first deck.",
         "error.host_not_allowed": "This host name is not allowed",
         "error.launch_value_invalid": "The launch link was already used or is invalid",
         "error.token_required": "Authentication is required",
@@ -105,6 +112,13 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "serve.already_starting": (
             "sunReeview가 이미 실행 중입니다 (아직 시작하는 중입니다). 종료합니다."
         ),
+        "shell.demo_fallback": (
+            "이 빌드에는 아직 학습 컬렉션이 없습니다. 메모리에 둔 예시 덱을 보여 줍니다. "
+            "저장되지 않습니다."
+        ),
+        "shell.backend_failed": "오류: 데이터 폴더를 열 수 없습니다: {reason}",
+        "shell.window_fallback": "앱 창을 열 수 없습니다. 대신 웹 브라우저를 엽니다.",
+        "shell.first_run": "데이터는 {data_dir}에 저장됩니다. 가져오기로 첫 덱을 추가하십시오.",
         "error.host_not_allowed": "허용되지 않은 호스트 이름입니다",
         "error.launch_value_invalid": "실행 링크가 이미 쓰였거나 올바르지 않습니다",
         "error.token_required": "인증이 필요합니다",
