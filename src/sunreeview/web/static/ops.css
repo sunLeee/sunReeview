@@ -105,3 +105,8 @@ svg.chart .grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3;
 .reason { white-space: normal; max-width: 520px; color: var(--muted); }
 .ops-banner .records { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ops-banner .records .notice { margin: 0; padding: 4px 10px; }
+.ops-dispatch { max-width: 1120px; margin: 0 auto 8px; padding: 0 20px; font-size: 0.875rem; }
+.ops-dispatch .dispatch-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.ops-dispatch .dispatch-status { color: var(--text); }
+.ops-dispatch .dispatch-status.warn { color: var(--warn-fg); }
+.ops-dispatch .dispatch-note { color: var(--muted); margin-top: 4px; }

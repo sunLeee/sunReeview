@@ -500,6 +500,7 @@ _ROUTES: list[tuple[str, str, str, str]] = [
     ("GET", _REPO + r"/actions/workflows/(?P<wf>[^/]+)", "workflow", "_r_workflow"),
     ("POST", _REPO + r"/actions/workflows/(?P<wf>[^/]+)/dispatches", "dispatch", "_r_dispatch"),
     ("GET", _REPO + "/actions/runs", "runs", "_r_runs"),
+    ("GET", _REPO + r"/actions/workflows/(?P<wf>[^/]+)/runs", "runs", "_r_runs"),
 ]
 
 
@@ -1378,7 +1379,10 @@ class _RestMixin:
                 run["_polls"] -= 1
                 run["status"] = "in_progress"
             shown.append({k: v for k, v in run.items() if not k.startswith("_")})
-        self._ok(200, {"total_count": len(shown), "workflow_runs": list(reversed(shown))})
+        newest_first = list(reversed(shown))
+        if q.get("per_page"):
+            newest_first = newest_first[: max(int(q["per_page"]), 1)]
+        self._ok(200, {"total_count": len(shown), "workflow_runs": newest_first})
 
 
 class _Handler(_RestMixin, BaseHTTPRequestHandler):

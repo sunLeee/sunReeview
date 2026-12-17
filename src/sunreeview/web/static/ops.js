@@ -1,8 +1,9 @@
 /* sunReeview operator dashboard: learner list, one learner, cohort, the 28 metrics.
  *
- * Read-only. No framework, no build step, no inline style. Every text from the server (names,
- * deck names, card keys) is put in the page with textContent, never as HTML. Charts are
- * inline SVG built with createElementNS; colours come from CSS classes.
+ * Read-only except two buttons (fetch the records now, run the validator now). No framework,
+ * no build step, no inline style. Every text from the server (names, deck names, card keys)
+ * is put in the page with textContent, never as HTML. Charts are inline SVG built with
+ * createElementNS; colours come from CSS classes.
  */
 "use strict";
 
@@ -78,7 +79,26 @@
       "err.git_failed": "git으로 가져오지 못했습니다.", "err.network": "GitHub에 연결하지 못했습니다.",
       "err.rate_limited": "GitHub 요청 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요.",
       "err.bad_archive": "받은 파일이 안전하지 않아 버렸습니다.", "err.too_large": "받은 파일이 한도보다 커서 버렸습니다.",
-      "err.bad_folder": "기록 폴더를 갱신하지 못했습니다."
+      "err.bad_folder": "기록 폴더를 갱신하지 못했습니다.",
+      "dispatch.button": "지금 검증 실행", "dispatch.busy": "실행 중...",
+      "dispatch.note": "자동 실행은 GitHub 사정으로 40분 이상 늦을 수 있습니다 (2026-12-17 관찰).",
+      "dispatch.no_token": "운영자 토큰(SUNREEVIEW_GITHUB_TOKEN)이 없어 검증을 실행할 수 없습니다.",
+      "dispatch.no_repo": "기록 저장소 이름을 알 수 없어 검증을 실행할 수 없습니다.",
+      "dispatch.starting": "실행을 요청하는 중입니다.",
+      "dispatch.waiting": "요청했습니다. 실행이 시작되기를 기다립니다.",
+      "dispatch.queued": "대기 중입니다. 곧 시작합니다.",
+      "dispatch.in_progress": "검증이 실행 중입니다.",
+      "dispatch.success": "검증이 성공했습니다. 대시보드를 새로 읽었습니다.",
+      "dispatch.failure": "검증이 실패했습니다. GitHub Actions에서 로그를 확인하세요.",
+      "dispatch.other": "검증이 끝났습니다. 결과: {c}. 대시보드를 새로 읽었습니다.",
+      "dispatch.timeout": "2분 안에 끝나지 않았습니다. GitHub Actions에서 확인하세요.",
+      "dispatch.cooldown": "방금 실행을 요청했습니다. {n}초 뒤에 다시 누를 수 있습니다.",
+      "dispatch.ops_dispatch_cooldown": "방금 실행을 요청했습니다. 잠시 뒤에 다시 누르세요.",
+      "dispatch.ops_dispatch_rejected": "GitHub가 토큰을 받아들이지 않았습니다. repo와 workflow 권한을 확인하세요.",
+      "dispatch.ops_dispatch_not_found": "기록 저장소나 검증 워크플로를 찾지 못했습니다.",
+      "dispatch.ops_dispatch_rate_limited": "GitHub 요청 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요.",
+      "dispatch.ops_dispatch_network": "GitHub에 연결하지 못했습니다.",
+      "dispatch.failed": "검증 실행을 요청하지 못했습니다."
     },
     en: {
       skip: "Skip to content", tag: "Operator", theme: "Theme",
@@ -148,7 +168,26 @@
       "err.git_failed": "Fetching with git failed.", "err.network": "Could not reach GitHub.",
       "err.rate_limited": "GitHub rate limit reached. Try again later.",
       "err.bad_archive": "The downloaded file was unsafe and was dropped.", "err.too_large": "The downloaded file was over the limit and was dropped.",
-      "err.bad_folder": "Could not update the records folder."
+      "err.bad_folder": "Could not update the records folder.",
+      "dispatch.button": "Run validation now", "dispatch.busy": "Running...",
+      "dispatch.note": "The scheduled run can be 40 minutes or more late because of GitHub (seen 2026-12-17).",
+      "dispatch.no_token": "The operator token (SUNREEVIEW_GITHUB_TOKEN) is missing, so validation cannot run.",
+      "dispatch.no_repo": "The records repository name is unknown, so validation cannot run.",
+      "dispatch.starting": "Requesting a run.",
+      "dispatch.waiting": "Requested. Waiting for the run to start.",
+      "dispatch.queued": "Queued. It starts soon.",
+      "dispatch.in_progress": "Validation is running.",
+      "dispatch.success": "Validation succeeded. The dashboard was read again.",
+      "dispatch.failure": "Validation failed. Check the log in GitHub Actions.",
+      "dispatch.other": "Validation ended. Result: {c}. The dashboard was read again.",
+      "dispatch.timeout": "It did not finish within 2 minutes. Check GitHub Actions.",
+      "dispatch.cooldown": "A run was just requested. You can press again in {n} s.",
+      "dispatch.ops_dispatch_cooldown": "A run was just requested. Try again shortly.",
+      "dispatch.ops_dispatch_rejected": "GitHub did not accept the token. Check the repo and workflow scopes.",
+      "dispatch.ops_dispatch_not_found": "The records repository or the validation workflow was not found.",
+      "dispatch.ops_dispatch_rate_limited": "GitHub rate limit reached. Try again later.",
+      "dispatch.ops_dispatch_network": "Could not reach GitHub.",
+      "dispatch.failed": "Could not request a validation run."
     }
   };
 
@@ -621,6 +660,105 @@
     }).catch(failed);
   }
 
+  /* ---------- run the validator now ---------- */
+
+  var POLL_MS = 5000, POLL_LIMIT_MS = 120000;
+  var dispatch = { info: null, phase: "idle", run: null, code: null, cooldown: 0, tick: null, poll: null, until: 0 };
+
+  function dispatchText() {
+    var d = dispatch;
+    if (d.info && !d.info.available) { return t("dispatch." + d.info.reason); }
+    if (d.cooldown > 0 && d.phase === "idle") { return t("dispatch.cooldown", { n: d.cooldown }); }
+    if (d.phase === "starting") { return t("dispatch.starting"); }
+    if (d.phase === "polling") {
+      if (!d.run) { return t("dispatch.waiting"); }
+      return t(d.run.status === "queued" ? "dispatch.queued" : "dispatch.in_progress");
+    }
+    if (d.phase === "timeout") { return t("dispatch.timeout"); }
+    if (d.phase === "error") { return t(DICT.ko["dispatch." + d.code] ? "dispatch." + d.code : "dispatch.failed"); }
+    if (d.phase === "done") {
+      if (d.run.conclusion === "success") { return t("dispatch.success"); }
+      if (d.run.conclusion === "failure") { return t("dispatch.failure"); }
+      return t("dispatch.other", { c: d.run.conclusion || d.run.status });
+    }
+    return "";
+  }
+
+  function renderDispatch() {
+    var box = document.getElementById("dispatch");
+    var d = dispatch;
+    if (!d.info) { box.replaceChildren(); return; }
+    var busy = d.phase === "starting" || d.phase === "polling";
+    var btn = h("button", { type: "button", class: "btn", id: "dispatch-run" }, busy ? t("dispatch.busy") : t("dispatch.button"));
+    btn.disabled = !d.info.available || busy || d.cooldown > 0;
+    btn.addEventListener("click", startDispatch);
+    var failed = d.phase === "error" || (d.phase === "done" && d.run.conclusion !== "success") || d.phase === "timeout";
+    var status = h("span", { class: "dispatch-status" + (failed || !d.info.available ? " warn" : ""), id: "dispatch-status", role: "status" }, dispatchText());
+    box.replaceChildren(h("div", { class: "dispatch-row" }, btn, status), h("div", { class: "dispatch-note" }, t("dispatch.note")));
+  }
+
+  function stopTimers() {
+    if (dispatch.poll) { clearTimeout(dispatch.poll); dispatch.poll = null; }
+  }
+
+  function startCooldown(seconds) {
+    dispatch.cooldown = seconds;
+    if (dispatch.tick) { clearInterval(dispatch.tick); dispatch.tick = null; }
+    if (seconds <= 0) { return; }
+    dispatch.tick = setInterval(function () {
+      dispatch.cooldown -= 1;
+      if (dispatch.cooldown <= 0) { clearInterval(dispatch.tick); dispatch.tick = null; dispatch.cooldown = 0; }
+      renderDispatch();
+    }, 1000);
+  }
+
+  function loadDispatch() {
+    get("/api/ops/dispatch").then(function (info) {
+      dispatch.info = info;
+      startCooldown(info.cooldown_seconds || 0);
+      renderDispatch();
+    }).catch(function () { dispatch.info = null; renderDispatch(); });
+  }
+
+  function startDispatch() {
+    stopTimers();
+    dispatch.phase = "starting"; dispatch.run = null; dispatch.code = null;
+    renderDispatch();
+    fetch("/api/ops/dispatch", { method: "POST", credentials: "same-origin" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (body) { return { ok: r.ok, body: body }; });
+    }).then(function (res) {
+      if (!res.ok) {
+        var detail = res.body.detail || {};
+        dispatch.phase = "error"; dispatch.code = res.body.error || "failed";
+        if (detail.retry_after) { dispatch.phase = "idle"; startCooldown(detail.retry_after); }
+        if (res.body.error === "ops_dispatch_unavailable") { loadDispatch(); }
+        renderDispatch();
+        return;
+      }
+      startCooldown(60);
+      dispatch.phase = "polling"; dispatch.until = Date.now() + POLL_LIMIT_MS;
+      renderDispatch();
+      dispatch.poll = setTimeout(pollRun, POLL_MS);
+    }).catch(function () { dispatch.phase = "error"; dispatch.code = "ops_dispatch_network"; renderDispatch(); });
+  }
+
+  function pollRun() {
+    get("/api/ops/dispatch/run").then(function (body) {
+      dispatch.run = body.fresh ? body.run : null;
+      if (body.fresh && body.run.status === "completed") {
+        dispatch.phase = "done";
+        renderDispatch();
+        route(); // read the dashboard again
+        return;
+      }
+      if (Date.now() >= dispatch.until) { dispatch.phase = "timeout"; renderDispatch(); return; }
+      renderDispatch();
+      dispatch.poll = setTimeout(pollRun, POLL_MS);
+    }).catch(function () {
+      dispatch.phase = "error"; dispatch.code = "ops_dispatch_network"; renderDispatch();
+    });
+  }
+
   /* ---------- router and settings ---------- */
 
   function route() {
@@ -652,6 +790,7 @@
     lang = lang === "ko" ? "en" : "ko";
     storageSet("sunreeview.lang", lang);
     applyStaticText();
+    renderDispatch();
     route();
   });
   document.getElementById("toggle-theme").addEventListener("click", function () {
@@ -663,5 +802,6 @@
   window.addEventListener("hashchange", route);
   applyTheme();
   applyStaticText();
+  loadDispatch();
   route();
 })();
