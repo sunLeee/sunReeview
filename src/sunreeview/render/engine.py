@@ -14,7 +14,9 @@ from __future__ import annotations
 import html
 import re
 import secrets
+from pathlib import Path
 
+from sunreeview.render import latex
 from sunreeview.render.cloze import (
     MAX_CLOZE_NUMBER,
     cloze_numbers_in_string,
@@ -51,7 +53,6 @@ from sunreeview.render.types import (
 
 DEFAULT_DECK_NAME = "(Deck)"
 _LINEBREAKS = re.compile(r"(?:\n|<br\s?/?>|</?div>)+", re.IGNORECASE)
-_LATEX = re.compile(r"\[latex\]|\[\$\]|\[\$\$\]", re.IGNORECASE)
 _BAD_BASE = re.compile(r"[\s\"'<>\\\x00-\x1f]")
 MAX_MEDIA_BASE = 200
 
@@ -136,6 +137,7 @@ class CardRenderer:
         *,
         media_base: str = DEFAULT_MEDIA_BASE,
         deck_name: str | None = None,
+        latex_media_dir: Path | None = None,
     ) -> RenderedCard:
         base = _check_media_base(media_base)
         template = _pick_template(notetype, card_ord)
@@ -179,8 +181,9 @@ class CardRenderer:
         budget.emit(len(front) * raw_answer.count(marker))
         raw_answer = raw_answer.replace(marker, front)
 
-        if _LATEX.search(raw_question) or _LATEX.search(raw_answer):
-            warnings.setdefault("latex_not_rendered")
+        # Anki LaTeX tags become KaTeX delimiters (or images when a media folder is given).
+        raw_question = self._latex(raw_question, warnings, latex_media_dir)
+        raw_answer = self._latex(raw_answer, warnings, latex_media_dir)
 
         media = MediaRewriter(base, lambda code: warnings.setdefault(code), budget.emit)
         typing = _TypeAnswer(note, notetype, card_ord, warnings, budget)
@@ -195,6 +198,15 @@ class CardRenderer:
             card_ord=card_ord,
             warnings=tuple(warnings),
         )
+
+    @staticmethod
+    def _latex(text: str, warnings: dict[str, None], media_dir: Path | None) -> str:
+        if media_dir is not None:
+            text = latex.render_images(text, media_dir).text
+        result = latex.convert(text)
+        for code in result.warnings:
+            warnings.setdefault(code)
+        return result.text
 
     @staticmethod
     def _parse(template: str, side: str):
@@ -263,6 +275,14 @@ def render_card(
     *,
     media_base: str = DEFAULT_MEDIA_BASE,
     deck_name: str | None = None,
+    latex_media_dir: Path | None = None,
 ) -> RenderedCard:
     """Render one card with a shared ``CardRenderer``."""
-    return _DEFAULT.render(note, notetype, card_ord, media_base=media_base, deck_name=deck_name)
+    return _DEFAULT.render(
+        note,
+        notetype,
+        card_ord,
+        media_base=media_base,
+        deck_name=deck_name,
+        latex_media_dir=latex_media_dir,
+    )

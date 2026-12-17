@@ -65,6 +65,26 @@ CARD_CSP = (
     "connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; "
     "base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts"
 )
+# Public, read-only math assets for the card frames (KaTeX, its fonts, mathrender.js). A card
+# frame has an opaque origin, so the browser does not send the session cookie with its
+# sub-requests; these paths therefore skip the token check (Host check and GET/HEAD still apply).
+# They hold open-source files only: no secret, no user data.
+CARD_ASSET_PREFIX = "/card/assets/"
+# A card frame that holds math may load scripts, styles and fonts from CARD_ASSET_PREFIX of its
+# own origin and from nowhere else (no 'self', no wildcard, no eval).
+CARD_ASSET_DIRECTIVES = ("script-src", "style-src", "font-src")
+
+
+def card_csp_with_assets(origin: str) -> str:
+    """``CARD_CSP`` plus the asset path of ``origin`` in script-src, style-src and font-src."""
+    source = f"{origin}{CARD_ASSET_PREFIX}"
+    parts = []
+    for directive in CARD_CSP.split("; "):
+        name = directive.split(" ", 1)[0]
+        parts.append(f"{directive} {source}" if name in CARD_ASSET_DIRECTIVES else directive)
+    return "; ".join(parts)
+
+
 # Files served from the media folder must never run as pages of the app origin.
 MEDIA_CSP = "default-src 'none'; sandbox"
 
@@ -247,6 +267,15 @@ class SecurityMiddleware:
 
         # /health asks for the Host check only.
         if path == "/health" and method in SAFE_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        # Card math assets: no token (the card frame cannot send the cookie), GET and HEAD only.
+        if (
+            path.startswith(CARD_ASSET_PREFIX)
+            and method in SAFE_METHODS
+            and b"launch=" not in scope["query_string"]
+        ):
             await self.app(scope, receive, send)
             return
 
