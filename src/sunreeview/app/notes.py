@@ -582,54 +582,32 @@ class NotesMixin:
     ) -> dict[str, Any]:
         check_listing_args(sort, direction, limit, offset)
         store: DeckStore = self.store
-        keep: set[str] | None = None
-        if deck is not None:
-            if deck not in store.decks:
-                raise NotFoundError("There is no such deck.")
-            path = store.decks[deck].path
-            keep = {d.deck_id for d in store.decks.values() if d.path[: len(path)] == path}
-        match = type(self).note_matcher(q) if q.strip() else None
+        if deck is not None and deck not in store.decks:
+            raise NotFoundError("There is no such deck.")
+        # The search engine filters and sorts. A bad expression raises SearchError, which
+        # the web layer answers as 422 E_SEARCH.
+        from sunreeview.web.search_api import engine_for, search_notes
+
+        engine = getattr(self, "_search_engine", None)
+        if engine is None:
+            engine = self._search_engine = engine_for(self)
+        found = search_notes(
+            engine, q, deck=deck, sort=sort, direction=direction, limit=limit, offset=offset
+        )
+        total, page = found.total, found.note_ids
         snap = self._snapshot()
         by_note = self._cards_by_note()
         offset_min = self._offset_minutes(snap.now_epoch)
-        rows: list[dict[str, Any]] = []
-        for nid, entry in store.notes.items():
-            if keep is not None and entry.deck_id not in keep:
-                continue
-            rnote, nt = store.render_note(entry)
-            if match is not None and not match([rnote.fields.get(f.name, "") for f in nt.fields]):
-                continue
-            states = [
-                snap.cards[c.card_key].state
-                for c in by_note.get(nid, ())
-                if c.card_key in snap.cards
-            ]
-            dues = [d for s in states if (d := due_text(s, offset_min)) is not None]
-            rows.append(
-                {
-                    "_note": nid,
-                    "_sort": {
-                        "pos": entry.note.pos,
-                        "created": entry.note.pos,
-                        "field": sort_field_text(nt, rnote.fields).casefold(),
-                        "due": min(dues) if dues else None,
-                        "ivl": max((s.ivl for s in states), default=None) if states else None,
-                    },
-                }
-            )
-        total, page = apply_listing(
-            rows, sort=sort, direction=direction, limit=limit, offset=offset
-        )
         register = self._tag_register()
         items = [
             self._note_json(
-                store.notes[r["_note"]],
+                store.notes[nid],
                 snap,
-                by_note.get(r["_note"], []),
-                register.get(r["_note"], {}),
+                by_note.get(nid, []),
+                register.get(nid, {}),
                 offset_min,
             )  # fmt: skip
-            for r in page
+            for nid in page
         ]
         return {"total": total, "items": items}
 

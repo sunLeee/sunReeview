@@ -95,6 +95,9 @@ class LocalSource:
         return Clock(now, today, cfg.next_day_start_epoch(today))
 
     def created(self, note_id: str, entry: NoteEntry) -> float:
+        created = getattr(self._b, "_created_epoch", None)  # notes lane: notemeta.json first
+        if created is not None:
+            return float(created(entry))
         try:
             return (self._b.store.repo.root / entry.rel).stat().st_mtime
         except OSError:

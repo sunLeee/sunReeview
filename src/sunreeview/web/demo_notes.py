@@ -7,17 +7,24 @@ written to disk. The cards are all new: the demo study queue has its own toy sch
 
 from __future__ import annotations
 
+import datetime as dt
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from sunreeview import ids
 from sunreeview.app import notes as nt_mod
+from sunreeview.app.deckstore import DECK_SEP, CardInfo, DeckInfo, NoteEntry
 from sunreeview.render.engine import render_card
 from sunreeview.render.types import Note as RenderNote
 from sunreeview.render.types import Notetype, RenderError
+from sunreeview.search import SearchEngine
+from sunreeview.search.evaluator import Clock
+from sunreeview.store import contentrepo as cr
 from sunreeview.web.backend import NotFoundError
 from sunreeview.web.demo_backend import _BASIC_NOTES, _CLOZE_NOTES, DemoBackend, _new_note_id
+from sunreeview.web.search_api import search_notes
 
 
 @dataclass(slots=True)
@@ -32,6 +39,63 @@ class _DemoNote:
     guid: str = ""
 
 
+class _DemoSource:
+    """``SearchSource`` over the demo notes. Every card is new, nothing was answered."""
+
+    def __init__(self, demo_notes: DemoNotes) -> None:
+        self._d = demo_notes
+        self._entries: dict[str, tuple[tuple[Any, ...], NoteEntry]] = {}
+
+    def notes(self) -> Mapping[str, NoteEntry]:
+        d, out = self._d, {}
+        for nid, note in d.notes.items():
+            nt = d.notetypes_by_id[note.notetype_id]
+            sig = (tuple(note.values.items()), note.tags, note.deck_id, note.pos)
+            hit = self._entries.get(nid)
+            if hit is None or hit[0] != sig:
+                stored = {f.field_id or f.name: note.values.get(f.name, "") for f in nt.fields}
+                made = cr.Note(nid, note.guid or nid, nt.id_key, note.pos, stored, note.tags)
+                hit = self._entries[nid] = (sig, NoteEntry(made, note.deck_id, ""))
+            out[nid] = hit[1]
+        for gone in set(self._entries) - set(out):
+            del self._entries[gone]
+        return out
+
+    def notetypes(self) -> Mapping[str, Notetype]:
+        return self._d.notetypes_by_id
+
+    def decks(self) -> Mapping[str, DeckInfo]:
+        return {
+            k: DeckInfo(k, k, tuple(v.name.split(DECK_SEP))) for k, v in self._d.demo._decks.items()
+        }
+
+    def card_infos(self) -> Mapping[str, CardInfo]:
+        return {
+            key: CardInfo(key, n.note_id, n.deck_id, ord_)
+            for n in self._d.notes.values()
+            for key, ord_ in self._d._cards(n)
+        }
+
+    def card_rows(self) -> Mapping[str, tuple[Any, ...]]:
+        return {k: (None, int(k in self._d.suspended), 0, 0, 0, 0) for k in self.card_infos()}
+
+    def tag_overlay(self) -> Mapping[str, Mapping[str, bool]]:
+        return {}
+
+    def rated_cards(self, since_ms: int, rating: int | None) -> set[str]:
+        return set()
+
+    def clock(self) -> Clock:
+        now = int(time.time())
+        today = dt.date.fromtimestamp(now)
+        tomorrow = dt.datetime.combine(today + dt.timedelta(days=1), dt.time())
+        return Clock(now, today, int(tomorrow.timestamp()))
+
+    def created(self, note_id: str, entry: NoteEntry) -> float:
+        note = self._d.notes.get(note_id)
+        return float(note.created) if note else 0.0
+
+
 @dataclass(slots=True)
 class DemoNotes:
     """The notes of the demo collection."""
@@ -41,6 +105,7 @@ class DemoNotes:
     notes: dict[str, _DemoNote] = field(default_factory=dict)
     suspended: set[str] = field(default_factory=set)
     next_pos: int = 0
+    engine: SearchEngine | None = None
 
     def __post_init__(self) -> None:
         for imp in nt_mod.BUILTIN_NOTETYPES:
@@ -145,30 +210,12 @@ class DemoNotes:
         nt_mod.check_listing_args(sort, direction, limit, offset)
         if deck is not None and deck not in self.demo._decks:
             raise NotFoundError("There is no such deck.")
-        match = nt_mod.plain_matcher(q) if q.strip() else None
-        rows = []
-        for note in self.notes.values():
-            if deck is not None and note.deck_id != deck:
-                continue
-            nt = self.notetypes_by_id[note.notetype_id]
-            if match is not None and not match([note.values.get(f.name, "") for f in nt.fields]):
-                continue
-            rows.append(
-                {
-                    "_note": note.note_id,
-                    "_sort": {
-                        "pos": note.pos,
-                        "created": note.pos,
-                        "field": nt_mod.sort_field_text(nt, note.values).casefold(),
-                        "due": None,
-                        "ivl": None,
-                    },
-                }
-            )
-        total, page = nt_mod.apply_listing(
-            rows, sort=sort, direction=direction, limit=limit, offset=offset
+        if self.engine is None:
+            self.engine = SearchEngine(_DemoSource(self))
+        found = search_notes(
+            self.engine, q, deck=deck, sort=sort, direction=direction, limit=limit, offset=offset
         )
-        return {"total": total, "items": [self._json(self.notes[r["_note"]]) for r in page]}
+        return {"total": found.total, "items": [self._json(self.notes[n]) for n in found.note_ids]}
 
     def add_note(
         self, deck_id: str, notetype_id: str, fields: Any, tags: Any = None

@@ -31,7 +31,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from sunreeview.search import SearchError
 from sunreeview.web.backend import BackendError, BadRequestError
+from sunreeview.web.search_api import search_error_response
 from sunreeview.web.security import BodyTooLargeError
 from sunreeview.web.study_api import (
     INTERNAL_ERROR_TEXT,
@@ -168,6 +170,8 @@ class NotesApi:
                 return await handler(request, backend)
             except BackendError as exc:
                 return notes_error(exc)
+            except SearchError as exc:
+                return search_error_response(exc)
             except BodyTooLargeError:
                 raise  # the security middleware turns this into the 413 answer
             except Exception:
