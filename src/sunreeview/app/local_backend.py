@@ -1,0 +1,754 @@
+"""The real study backend of local mode (no GitHub): files on disk, SM-2 or FSRS-6.
+
+Layout below ``<data_dir>/local/``::
+
+    deck/                      deck folder (notes, notetypes, decks; see ``deckstore``)
+    media/                     media files by normalized name
+    learners/1/                the learner folder of ``store.eventlog.LocalLayout``
+        records/events/<device>/<YYYY-MM>[.pN].jsonl    the event log (source of truth)
+        cache.sqlite, lock                              disposable cache, writer lock
+
+The learner id is ``1``: local mode has no GitHub id, the contract's id pattern
+(``[1-9][0-9]{0,15}``) needs a positive number, and ``1`` is the smallest one. Event lines do
+not hold the id, so a later move to ``learners/<real id>/`` changes no byte of the log.
+
+Every change of learner state is an event line (``rev``, ``ovr``, ``undo``, ``cfg``) written
+with ``store.append`` (line first, then the cache). Nothing else is state: after the cache
+file is deleted, the next start rebuilds the same state from the lines.
+
+The backend is not thread safe. The server calls it one call at a time.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from sunreeview import events as ev
+from sunreeview.app.deckstore import (
+    DeckInfo,
+    DeckStore,
+    DeckStoreError,
+    deck_path_of,
+)
+from sunreeview.ids import new_device_id
+from sunreeview.ioport.apkg.reader import ApkgReader
+from sunreeview.ioport.model import (
+    DEFAULT_LIMITS,
+    ImportedPackage,
+    ImportLimits,
+    PackageImportError,
+    PackageReader,
+)
+from sunreeview.ioport.tabular import detect
+from sunreeview.ioport.tabular.csv_text import TextTableReader
+from sunreeview.ioport.tabular.folder import FolderReader
+from sunreeview.ioport.tabular.json_deck import JsonDeckReader
+from sunreeview.render.engine import render_card
+from sunreeview.render.types import RenderError
+from sunreeview.sched import daycount
+from sunreeview.sched.fsrs6 import Fsrs6Scheduler
+from sunreeview.sched.labels import interval_label
+from sunreeview.sched.queue import (
+    QueueCard,
+    QueueDeck,
+    QueueResult,
+    build_queue,
+    siblings_to_bury,
+)
+from sunreeview.sched.sm2 import SM2
+from sunreeview.sched.types import CardState, CardType, Queue, Rating, SchedConfig, Scheduler
+from sunreeview.store import append, rebuild
+from sunreeview.store import cache as ca
+from sunreeview.store import contentrepo as cr
+from sunreeview.store.eventlog import EventLogWriter, LocalLayout, list_devices
+from sunreeview.web.backend import (
+    MS_MAX,
+    AnswerOutcome,
+    BadRequestError,
+    DeckSummary,
+    ImportFailedError,
+    ImportNoticeInfo,
+    ImportOutcome,
+    NotFoundError,
+    QueueCounts,
+    StaleCardError,
+    StudyCard,
+    StudyState,
+)
+from sunreeview.web.paths import UnsafePathError, ensure_safe_path
+
+LOCAL_LEARNER_ID = "1"
+FSRS6 = Fsrs6Scheduler()
+_DAY_SECS = 86_400
+_WARNING_LIMIT = 50
+
+
+@dataclass(frozen=True, slots=True)
+class _Snapshot:
+    """Everything one call needs, read once: the clock, the settings and the card states."""
+
+    now_epoch: int
+    today: dt.date
+    cfg_values: dict[tuple[str, str], Any]
+    decks: dict[str, QueueDeck]
+    cards: dict[str, QueueCard]
+    flags: dict[str, int]
+    tokens: dict[str, str]
+
+
+class LocalBackend:
+    """``StudyBackend`` on real files, plus the actions of the study screen."""
+
+    def __init__(
+        self,
+        data_dir: Path,
+        *,
+        now: Callable[[], float] = time.time,
+        tz_offset_minutes: int | None = None,
+        import_limits: ImportLimits = DEFAULT_LIMITS,
+    ) -> None:
+        self._now = now
+        self._tz_offset = tz_offset_minutes
+        self._limits = import_limits
+        local = Path(data_dir) / "local"
+        self.layout = LocalLayout(local / "learners" / LOCAL_LEARNER_ID)
+        self.layout.data_dir.mkdir(parents=True, exist_ok=True)
+        self.store = DeckStore(local / "deck", local / "media")
+        devices = [d for d in list_devices(self.layout.events_root) if d.startswith("d-")]
+        self.device_id = devices[0] if devices else new_device_id()
+        self._writer = EventLogWriter(
+            self.layout, self.device_id, clock=lambda: int(self._now() * 1000)
+        ).open()
+        self._conn = ca.connect(self.layout.cache_path)
+        self._broken: set[str] = set()
+        self._study_root: str | None = None
+        self._refresh_universe()
+        self._sync_cache()
+
+    # ----- lifecycle and cache --------------------------------------------------------
+
+    def close(self) -> None:
+        self._writer.close()
+        self._conn.close()
+
+    def __enter__(self) -> LocalBackend:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _refresh_universe(self) -> None:
+        self._cards = self.store.cards()
+        self._by_deck: dict[str, list[str]] = {}
+        for info in self._cards.values():
+            self._by_deck.setdefault(info.deck_id, []).append(info.card_key)
+        self._version = self.store.deck_version()
+        self._broken.clear()
+
+    def _sync_cache(self, *, full: bool = False) -> None:
+        rebuild.update_cache(
+            self._conn,
+            self.layout.events_root,
+            aliases=self.store.repo.aliases(),
+            deck_cards=self._cards,
+            full=full,
+        )
+
+    def rebuild_cache(self) -> None:
+        """Throw the cache away and fold the event files again."""
+        self._sync_cache(full=True)
+
+    def cache_digest(self) -> str:
+        return ca.cache_digest(self._conn)
+
+    def _write(self, build: Callable[[int, int], ev.Event]) -> int:
+        """Append one line, then update the cache (contract 6.10 rule 5). Return its seq."""
+        max_ts = self._conn.execute("SELECT max(ts) FROM events").fetchone()[0]
+        out = append.append_new_and_update_cache(
+            self._writer,
+            build,
+            self._conn,
+            max_cached_ts=max_ts,
+            aliases=self.store.repo.aliases(),
+            deck_cards=self._cards,
+        )
+        if out.cache_error is not None:
+            self._sync_cache()  # the line is safe in its file; catch the cache up (or raise)
+        return out.appended.seq
+
+    # ----- time and settings ----------------------------------------------------------
+
+    def _offset_minutes(self, now_epoch: int) -> int:
+        if self._tz_offset is not None:
+            return self._tz_offset
+        moment = dt.datetime.fromtimestamp(now_epoch).astimezone()
+        offset = moment.utcoffset()
+        return int(offset.total_seconds() // 60) if offset is not None else 0
+
+    def _cfg_values(self) -> dict[tuple[str, str], Any]:
+        return {
+            (key, scope): json.loads(val)
+            for key, scope, val in self._conn.execute("SELECT key, scope, val FROM cfg")
+        }
+
+    @staticmethod
+    def _pick(values: dict[tuple[str, str], Any], key: str, deck_id: str | None, default: Any):
+        for scope in (f"d:{deck_id}" if deck_id else "", "all"):
+            if scope and (key, scope) in values:
+                return values[(key, scope)]
+        return default
+
+    def _sched_cfg(
+        self,
+        values: dict[tuple[str, str], Any],
+        offset: int,
+        deck_id: str | None,
+        extend: tuple[int, int] = (0, 0),
+    ) -> SchedConfig:
+        base = SchedConfig()
+        params = self._pick(values, "fsrs_params", deck_id, ())
+        new_limit = self._pick(values, "new_limit", deck_id, base.new_per_day)
+        review_limit = self._pick(values, "review_limit", deck_id, base.review_per_day)
+        return replace(
+            base,
+            rollover_hour=values.get(("rollover", "all"), base.rollover_hour),
+            utc_offset_min=offset,
+            fsrs_enabled=bool(values.get(("fsrs", "all"), False)),
+            desired_retention=self._pick(values, "dr", deck_id, base.desired_retention),
+            fsrs_params=tuple(params or ()),
+            new_per_day=new_limit + extend[0],
+            review_per_day=review_limit + extend[1],
+        )
+
+    def set_option(self, key: str, scope: str, val: ev.CfgVal) -> None:
+        """Write a ``cfg`` line (contract 6.7), for example ``("fsrs", "all", True)``."""
+        self._write(lambda seq, ts: ev.Cfg(seq=seq, ts=ts, key=key, scope=scope, val=val))
+
+    @staticmethod
+    def _scheduler(cfg: SchedConfig) -> Scheduler:
+        return FSRS6 if cfg.fsrs_enabled else SM2
+
+    # ----- snapshot -------------------------------------------------------------------
+
+    def _snapshot(self) -> _Snapshot:
+        now_epoch = int(self._now())
+        offset = self._offset_minutes(now_epoch)
+        values = self._cfg_values()
+        today = daycount.learner_today(now_epoch, self._sched_cfg(values, offset, None))
+        day = today.isoformat()
+        done: dict[tuple[str, str], int] = {}
+        for deck, bucket, n in self._conn.execute(
+            "SELECT deck, bucket, n FROM deck_day WHERE day = ?", (day,)
+        ):
+            done[(deck, bucket)] = n
+        extend = {
+            deck: (new, rev)
+            for deck, new, rev in self._conn.execute(
+                "SELECT deck, new, rev FROM ext WHERE day = ?", (day,)
+            )
+        }
+        decks: dict[str, QueueDeck] = {}
+        for info in self.store.decks.values():
+            sub = [d for d in self.store.decks.values() if d.path[: len(info.path)] == info.path]
+            decks[info.deck_id] = QueueDeck(
+                deck_id=info.deck_id,
+                path=info.path,
+                cfg=self._sched_cfg(values, offset, info.deck_id, extend.get(info.deck_id, (0, 0))),
+                new_done=sum(done.get((d.deck_id, "new"), 0) for d in sub),
+                review_done=sum(done.get((d.deck_id, "review"), 0) for d in sub),
+            )
+        rows = {
+            key: (sched, susp, bury_day, flag, reps, lapses, ver)
+            for key, sched, susp, bury_day, flag, reps, lapses, ver in self._conn.execute(
+                "SELECT card_key, sched, susp, bury_day, flag, reps, lapses, has_state FROM cards"
+            )
+        }
+        cards: dict[str, QueueCard] = {}
+        flags: dict[str, int] = {}
+        tokens: dict[str, str] = {}
+        for key, info in self._cards.items():
+            if key in self._broken:
+                continue
+            sched, susp, bury_day, flag, reps, lapses, _ = rows.get(
+                key, (None, None, None, None, 0, 0, 0)
+            )
+            if sched:
+                state = CardState.from_after(json.loads(sched), reps=reps, lapses=lapses)
+            else:
+                state = replace(
+                    CardState.new_card(self.store.notes[info.note_id].note.pos),
+                    reps=reps,
+                    lapses=lapses,
+                )
+            cards[key] = QueueCard(
+                card_key=key,
+                note_id=info.note_id,
+                deck_id=info.deck_id,
+                state=state,
+                ord=info.ord,
+                suspended=bool(susp),
+                buried=bury_day == day,
+            )
+            flags[key] = flag or 0
+            tokens[key] = f"{reps}.{_short(sched or 'new')}"
+        return _Snapshot(now_epoch, today, values, decks, cards, flags, tokens)
+
+    def _queue(self, snap: _Snapshot, root: str | None) -> QueueResult:
+        if root is None:
+            members = list(snap.cards.values())
+        else:
+            path = snap.decks[root].path
+            keep = {d.deck_id for d in snap.decks.values() if d.path[: len(path)] == path}
+            members = [c for c in snap.cards.values() if c.deck_id in keep]
+        return build_queue(
+            members,
+            snap.decks.values(),
+            now_epoch=snap.now_epoch,
+            today=snap.today,
+            root_deck_id=root,
+        )
+
+    def _prepare_state(self, state: CardState, cfg: SchedConfig) -> CardState:
+        """FSRS needs a memory state. A card learned under SM-2 gets one from its interval."""
+        if cfg.fsrs_enabled and state.ty != CardType.NEW and (state.s is None or state.d is None):
+            return replace(state, s=float(max(state.ivl, 1)), d=5.0)
+        return state
+
+    def _require_deck(self, deck_id: str | None) -> None:
+        if deck_id is not None and deck_id not in self.store.decks:
+            raise NotFoundError("There is no such deck.")
+
+    def _require_card(self, card_id: str):
+        info = self._cards.get(card_id)
+        if info is None:
+            raise NotFoundError("There is no such card.")
+        return info
+
+    # ----- StudyBackend ---------------------------------------------------------------
+
+    def list_decks(self) -> list[DeckSummary]:
+        snap = self._snapshot()
+        result = []
+        for info in sorted(self.store.decks.values(), key=lambda d: d.path):
+            queue = self._queue(snap, info.deck_id)
+            counts = QueueCounts(
+                new=queue.counts.new, learn=queue.counts.learn, review=queue.counts.review
+            )
+            total = sum(
+                1 for c in snap.cards.values() if c.deck_id in self._subtree(snap, info.deck_id)
+            )
+            left = counts.new + counts.learn + counts.review
+            result.append(
+                DeckSummary(
+                    deck_id=info.deck_id,
+                    name=info.name,
+                    path=info.path,
+                    counts=counts,
+                    total_cards=total,
+                    next_due_label=None if left else self._next_due(snap, info.deck_id),
+                )
+            )
+        return result
+
+    @staticmethod
+    def _subtree(snap: _Snapshot, root: str | None) -> set[str]:
+        if root is None:
+            return set(snap.decks)
+        path = snap.decks[root].path
+        return {d.deck_id for d in snap.decks.values() if d.path[: len(path)] == path}
+
+    def _next_due(self, snap: _Snapshot, root: str | None) -> str | None:
+        """When the next card of a finished deck comes back, as a label (``None``: never)."""
+        keep = self._subtree(snap, root)
+        best: int | None = None
+        for card in snap.cards.values():
+            if card.deck_id not in keep or card.suspended:
+                continue
+            st = card.state
+            if st.ty == CardType.NEW:
+                continue
+            if st.qu == Queue.LEARNING and isinstance(st.due, int):
+                secs = max(st.due - snap.now_epoch, 60)
+            elif isinstance(st.due, str):
+                days = daycount.days_until(st.due, snap.today)
+                if days <= 0 and not card.buried:
+                    continue
+                secs = max(days, 1) * _DAY_SECS
+            else:
+                continue
+            best = secs if best is None else min(best, secs)
+        return None if best is None else interval_label(best)
+
+    def next_card(self, deck_id: str | None = None) -> StudyState:
+        self._require_deck(deck_id)
+        self._study_root = deck_id
+        while True:
+            snap = self._snapshot()
+            queue = self._queue(snap, deck_id)
+            counts = QueueCounts(
+                new=queue.counts.new, learn=queue.counts.learn, review=queue.counts.review
+            )
+            if not queue.entries:
+                return StudyState(
+                    card=None, counts=counts, next_due_label=self._next_due(snap, deck_id)
+                )
+            entry = queue.entries[0]
+            try:
+                card = self._study_card(snap, entry.card_key, entry.kind)
+            except RenderError:
+                self._broken.add(entry.card_key)  # X3: skip a card that cannot be rendered
+                continue
+            return StudyState(card=card, counts=counts, next_due_label=None)
+
+    def _study_card(self, snap: _Snapshot, key: str, kind: str) -> StudyCard:
+        info = self._cards[key]
+        qcard = snap.cards[key]
+        deck = self.store.decks[info.deck_id]
+        rnote, nt = self.store.render_note(self.store.notes[info.note_id])
+        rendered = render_card(rnote, nt, info.ord, deck_name=deck.name)
+        cfg = snap.decks[info.deck_id].cfg
+        state = self._prepare_state(qcard.state, cfg)
+        intervals = self._scheduler(cfg).preview_intervals(state, snap.now_epoch, snap.today, cfg)
+        return StudyCard(
+            card_id=key,
+            deck_id=info.deck_id,
+            deck_name=deck.name,
+            queue=kind,
+            question_html=rendered.question_html,
+            answer_html=rendered.answer_html,
+            css=rendered.css,
+            intervals=intervals,
+            card_token=snap.tokens[key],
+            warnings=rendered.warnings,
+        )
+
+    def answer(self, card_id: str, rating: Rating, *, ms: int, card_token: str) -> AnswerOutcome:
+        try:
+            rating = Rating(rating)
+        except ValueError:
+            raise BadRequestError("rating must be 1 to 4.") from None
+        if isinstance(ms, bool) or not isinstance(ms, int) or not 0 <= ms <= MS_MAX:
+            raise BadRequestError("ms is out of range.")
+        info = self._require_card(card_id)
+        snap = self._snapshot()
+        qcard = snap.cards.get(card_id)
+        if qcard is None:
+            raise NotFoundError("There is no such card.")
+        if card_token != snap.tokens[card_id]:
+            raise StaleCardError("The card changed. Reload it.")
+        cfg = snap.decks[info.deck_id].cfg
+        state = self._prepare_state(qcard.state, cfg)
+        result = self._scheduler(cfg).answer(
+            state,
+            rating,
+            snap.now_epoch,
+            snap.today,
+            cfg,
+            fuzz_seed=ca.card_seed(card_id, snap.today.isoformat()),
+        )
+        siblings = [
+            c for c in snap.cards.values() if c.note_id == info.note_id and c.card_key != card_id
+        ]
+        buried = siblings_to_bury(qcard, siblings, cfg)
+        extra = result.rev_extra
+        after = ev.After(**result.after)
+        day, off = snap.today.isoformat(), cfg.utc_offset_min
+        version = self._version
+
+        def build(seq: int, ts: int) -> ev.Rev:
+            return ev.Rev(
+                seq=seq,
+                ts=ts,
+                card=card_id,
+                rating=int(rating),
+                rk=extra["rk"],
+                ms=ms,
+                ivl=extra["ivl"],
+                lastivl=extra["lastivl"],
+                fac=extra["fac"],
+                sched=extra["sched"],
+                fq=extra["fq"],
+                did=info.deck_id,
+                rr=extra.get("rr"),
+                day=day,
+                off=off,
+                cv=version,
+                bs=tuple(k.split("-", 1)[1] for k in buried) or None,
+                lk=extra.get("lk"),
+                after=after,
+            )
+
+        seq = self._write(build)
+        return AnswerOutcome(
+            card_id=card_id,
+            rating=rating,
+            next_due_label=result.next_due_label,
+            event_id=f"{self.device_id}:{seq}",
+            next=self.next_card(self._root_for(info.deck_id)),
+        )
+
+    def _root_for(self, deck_id: str) -> str | None:
+        """The deck the learner is studying, if it still holds this card's deck."""
+        root = self._study_root
+        if root is not None and root in self.store.decks:
+            path = self.store.decks[root].path
+            if self.store.decks[deck_id].path[: len(path)] == path:
+                return root
+            return deck_id
+        return None if root is None else deck_id
+
+    def media_path(self, name: str) -> Path:
+        try:
+            stored = cr.normalize_media_name(name)
+            target = ensure_safe_path(self.store.media_root, stored)
+        except (cr.RepoPathError, UnsafePathError):
+            raise NotFoundError("There is no such media file.") from None
+        if not target.is_file():
+            raise NotFoundError("There is no such media file.")
+        return target
+
+    # ----- import ---------------------------------------------------------------------
+
+    def _reader_for(self, path: Path) -> PackageReader:
+        kind = detect.detect(path)
+        if kind == detect.KIND_APKG:
+            return ApkgReader()
+        if kind == detect.KIND_TABLE:
+            return TextTableReader()
+        if kind == detect.KIND_JSON:
+            return JsonDeckReader()
+        if kind == detect.KIND_FOLDER:
+            return FolderReader(ApkgReader())
+        raise ImportFailedError(
+            "This file type cannot be imported.",
+            detail={"code": "E_FORMAT", "source_ref": path.name},
+        )
+
+    def import_file(self, path: Path) -> ImportOutcome:
+        path = Path(path)
+        reader = self._reader_for(path)
+        try:
+            package = reader.read(path, self._limits)
+        except PackageImportError as exc:
+            raise ImportFailedError(
+                str(exc), detail={"code": exc.code, "source_ref": exc.source_ref}
+            ) from exc
+        with package:
+            outcome = self._write_package(package)
+        self._refresh_universe()
+        self._sync_cache()
+        return outcome
+
+    def _write_package(self, package: ImportedPackage) -> ImportOutcome:
+        warnings = [ImportNoticeInfo(w.code, w.message, w.source_ref) for w in package.warnings]
+        notice = lambda code, msg, ref=None: warnings.append(  # noqa: E731
+            ImportNoticeInfo(code, msg, ref)
+        )
+        added = skipped = updated = media_added = 0
+        for item in package.media:
+            try:
+                if self.store.put_media(item):
+                    media_added += 1
+            except DeckStoreError as exc:
+                notice("W_MEDIA_SKIPPED", f"media file skipped: {exc}", item.name)
+        notetype_ids: dict[str, str] = {}
+        for nt in package.notetypes:
+            notetype_ids[nt.key] = self.store.ensure_notetype(nt)
+        deck_names: dict[tuple[str, ...], DeckInfo] = {}
+        for deck in package.decks:
+            info = self.store.ensure_deck(deck.path, deck.description)
+            deck_names[info.path] = info
+        for imp in package.notes:
+            ntid = notetype_ids.get(imp.notetype_key)
+            if ntid is None:
+                skipped += 1
+                notice("W_NOTE_SKIPPED", "the note has an unknown notetype", imp.source_ref)
+                continue
+            try:
+                path = deck_path_of(imp.deck_path)
+                deck = deck_names.get(path) or self.store.ensure_deck(path)
+                deck_names[deck.path] = deck
+                outcome = self.store.put_note(imp, ntid, deck)
+            except (DeckStoreError, PackageImportError) as exc:
+                skipped += 1
+                notice("W_NOTE_SKIPPED", f"note skipped: {exc}", imp.source_ref)
+                continue
+            if outcome == "added":
+                added += 1
+            elif outcome == "updated":
+                updated += 1
+            else:
+                skipped += 1
+        return ImportOutcome(
+            source_format=package.source_format,
+            decks=tuple(sorted(d.name for d in deck_names.values())),
+            notes_added=added,
+            notes_skipped=skipped,
+            notes_updated=updated,
+            media_added=media_added,
+            warnings=tuple(warnings[:_WARNING_LIMIT]),
+        )
+
+    # ----- actions (the optional ``StudyActions``) ------------------------------------
+    # Each action writes one event line and returns the study state of the deck being
+    # studied, so the screen can show the next card in one request.
+
+    def _after_action(self) -> StudyState:
+        return self.next_card(self._study_root)
+
+    def _own_effective_seqs(self) -> list[int]:
+        """Seqs of own ``rev`` and ``ovr`` lines that no undo has cancelled, newest first."""
+        cancelled = [
+            (lo, hi)
+            for lo, hi in self._conn.execute(
+                "SELECT lo, hi FROM cancel WHERE device = ?", (self.device_id,)
+            )
+        ]
+        rows = self._conn.execute(
+            "SELECT seq FROM events WHERE device = ? AND k IN ('rev', 'ovr') ORDER BY seq DESC",
+            (self.device_id,),
+        )
+        return [s for (s,) in rows if not any(lo <= s <= hi for lo, hi in cancelled)]
+
+    def undo(self) -> StudyState:
+        """Take back the newest answer or change of this device (contract 6.6)."""
+        seqs = self._own_effective_seqs()
+        if not seqs:
+            raise NotFoundError("There is nothing to undo.")
+        target = seqs[0]
+        self._write(lambda seq, ts: ev.Undo(seq=seq, ts=ts, tgt=target))
+        return self._after_action()
+
+    def _override(self, op: str, tgt: str, val: Any, **extra: Any) -> None:
+        self._write(lambda seq, ts: ev.Ovr(seq=seq, ts=ts, op=op, tgt=tgt, val=val, **extra))
+
+    def _day_off(self) -> tuple[str, int]:
+        now_epoch = int(self._now())
+        offset = self._offset_minutes(now_epoch)
+        cfg = self._sched_cfg(self._cfg_values(), offset, None)
+        return daycount.learner_today(now_epoch, cfg).isoformat(), offset
+
+    def bury(self, card_id: str) -> StudyState:
+        """Hide the card until the next day (contract 6.5 ``bury``)."""
+        self._require_card(card_id)
+        day, off = self._day_off()
+        self._override("bury", card_id, True, day=day, off=off)
+        return self._after_action()
+
+    def suspend(self, card_id: str, on: bool = True) -> StudyState:
+        self._require_card(card_id)
+        self._override("susp", card_id, bool(on))
+        return self._after_action()
+
+    def mark(self, card_id: str, on: bool = True) -> StudyState:
+        """Mark or unmark the note of the card (tag ``marked``)."""
+        info = self._require_card(card_id)
+        self._override("tag", info.note_id, ev.TagVal(n="marked", on=bool(on)))
+        return self._after_action()
+
+    def flag(self, card_id: str, flag: int) -> StudyState:
+        self._require_card(card_id)
+        if isinstance(flag, bool) or not isinstance(flag, int) or not 0 <= flag <= 7:
+            raise BadRequestError("flag must be 0 to 7.")
+        self._override("flag", card_id, flag)
+        return self._after_action()
+
+    def _state_of(self, card_id: str) -> tuple[_Snapshot, CardState]:
+        snap = self._snapshot()
+        qcard = snap.cards.get(card_id)
+        if qcard is None:
+            raise NotFoundError("There is no such card.")
+        return snap, qcard.state
+
+    def forget(self, card_id: str) -> StudyState:
+        """Make the card new again and count its answers from zero (``sched`` ``forget``)."""
+        info = self._require_card(card_id)
+        pos = self.store.notes[info.note_id].note.pos
+        after = ev.After(ty=0, qu=0, due=pos, ivl=0, fac=0, left=0, s=None, d=None, pos=pos)
+        self._override("sched", card_id, ev.SchedVal(why="forget", rc=True), after=after)
+        return self._after_action()
+
+    def set_due(self, card_id: str, days: int) -> StudyState:
+        """Make the card a review card that is due in ``days`` days (``sched`` ``setdue``)."""
+        info = self._require_card(card_id)
+        if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= 36500:
+            raise BadRequestError("days must be 0 to 36500.")
+        snap, state = self._state_of(card_id)
+        cfg = snap.decks[info.deck_id].cfg
+        review = state.ty in (CardType.REVIEW, CardType.RELEARNING)
+        ivl = max(state.ivl, 1) if review else max(days, 1)
+        after = ev.After(
+            ty=2,
+            qu=2,
+            due=daycount.due_date(snap.today, days),
+            ivl=ivl,
+            fac=state.fac or cfg.starting_ease,
+            left=0,
+            s=state.s if state.s is not None else (float(ivl) if cfg.fsrs_enabled else None),
+            d=state.d if state.d is not None else (5.0 if cfg.fsrs_enabled else None),
+            pos=state.pos,
+            lrt=state.lrt,
+        )
+        self._override("sched", card_id, ev.SchedVal(why="setdue", rc=False), after=after)
+        return self._after_action()
+
+    def card_info(self, card_id: str) -> dict[str, Any]:
+        """What the card browser shows: the schedule, the flags and the answers so far."""
+        info = self._require_card(card_id)
+        snap, state = self._state_of(card_id)
+        qcard = snap.cards[card_id]
+        deck = self.store.decks[info.deck_id]
+        note = self.store.notes[info.note_id].note
+        cancelled = list(self._conn.execute("SELECT device, lo, hi FROM cancel"))
+        history = []
+        for device, seq, ts, body in self._conn.execute(
+            "SELECT device, seq, ts, body FROM events WHERE k = 'rev' ORDER BY ts, device, seq"
+        ):
+            obj = json.loads(body)
+            if obj.get("card") != card_id:
+                continue
+            if any(d == device and lo <= seq <= hi for d, lo, hi in cancelled):
+                continue
+            history.append(
+                {"ts": ts, "day": obj.get("day"), "rating": obj["rating"], "ms": obj["ms"],
+                 "ivl": obj["ivl"], "sched": obj["sched"]}
+            )  # fmt: skip
+        marked = self._conn.execute(
+            'SELECT "on" FROM tags WHERE note = ? AND name = ?', (info.note_id, "marked")
+        ).fetchone()
+        return {
+            "card_id": card_id,
+            "note_id": info.note_id,
+            "deck_id": info.deck_id,
+            "deck_name": deck.name,
+            "notetype": self.store.notetypes[note.notetype].name,
+            "state": {
+                "ty": int(state.ty),
+                "qu": int(state.qu),
+                "due": state.due,
+                "ivl": state.ivl,
+                "fac": state.fac,
+                "left": state.left,
+                "s": state.s,
+                "d": state.d,
+                "reps": state.reps,
+                "lapses": state.lapses,
+            },
+            "suspended": qcard.suspended,
+            "buried": qcard.buried,
+            "flag": snap.flags[card_id],
+            "marked": bool(marked and marked[0]),
+            "tags": list(note.tags),
+            "history": history,
+        }
+
+
+def _short(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
