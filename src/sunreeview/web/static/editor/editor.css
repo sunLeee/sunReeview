@@ -1,0 +1,200 @@
+/* sunReeview note editor. Uses the app colors (--surface, --text ...) with its own fallbacks. */
+
+.sr-ed {
+  --ed-bg: var(--surface, #ffffff);
+  --ed-bg-2: var(--surface-2, #f0f2f8);
+  --ed-fg: var(--text, #1b1f2a);
+  --ed-muted: var(--muted, #5f6b7e);
+  --ed-border: var(--border, #cfd5e3);
+  --ed-accent: var(--accent, #4f46e5);
+  --ed-accent-fg: var(--accent-fg, #ffffff);
+  --ed-focus: var(--focus, #4f46e5);
+  --ed-danger: var(--error-fg, #b91c1c);
+  --ed-shadow: var(--shadow, 0 8px 24px rgba(16, 24, 40, 0.18));
+  position: relative;
+  border: 1px solid var(--ed-border);
+  border-radius: 10px;
+  background: var(--ed-bg);
+  color: var(--ed-fg);
+  font: 15px/1.5 var(--font, system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);
+}
+
+@media (prefers-color-scheme: dark) {
+  .sr-ed {
+    --ed-bg: var(--surface, #181b24);
+    --ed-bg-2: var(--surface-2, #20242f);
+    --ed-fg: var(--text, #e8eaf0);
+    --ed-muted: var(--muted, #9aa5b8);
+    --ed-border: var(--border, #2a2f3c);
+    --ed-accent: var(--accent, #6366f1);
+    --ed-focus: var(--focus, #a5b4fc);
+    --ed-danger: var(--error-fg, #fca5a5);
+  }
+}
+
+.sr-ed:focus-within { border-color: var(--ed-focus); box-shadow: 0 0 0 1px var(--ed-focus); }
+
+/* ----- toolbar ----- */
+.sr-ed-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--ed-border);
+  background: var(--ed-bg-2);
+  border-radius: 10px 10px 0 0;
+}
+.sr-ed-group { display: inline-flex; gap: 2px; position: relative; }
+.sr-ed-tb {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ed-fg);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.sr-ed-tb:hover:not(:disabled) { background: var(--ed-bg); border-color: var(--ed-border); }
+.sr-ed-tb:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+.sr-ed-tb[aria-pressed="true"] { background: var(--ed-accent); color: var(--ed-accent-fg); }
+.sr-ed-tb:disabled { opacity: 0.4; cursor: default; }
+.sr-ed-tb-strong { font-weight: 700; }
+.sr-ed-tb-em { font-style: italic; }
+.sr-ed-tb-under { text-decoration: underline; }
+.sr-ed-tb-colorbtn { border-bottom: 3px solid #dc2626; }
+.sr-ed-tb-cloze { color: var(--ed-accent); font-weight: 600; }
+
+.sr-ed-palette {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid var(--ed-border);
+  border-radius: 8px;
+  background: var(--ed-bg);
+  box-shadow: var(--ed-shadow);
+}
+.sr-ed-swatch {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--ed-border);
+  border-radius: 50%;
+  cursor: pointer;
+  padding: 0;
+}
+.sr-ed-swatch:focus-visible, .sr-ed-swatch-custom:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 2px; }
+.sr-ed-swatch-custom { width: 26px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+/* ----- field ----- */
+.sr-ed-body { position: relative; }
+.sr-ed-field {
+  min-height: 3.2em;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 10px 12px;
+  outline: none;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.sr-ed-field[hidden], .sr-ed-source[hidden] { display: none; }
+.sr-ed-field.sr-ed-empty::before {
+  content: attr(data-placeholder);
+  color: var(--ed-muted);
+  pointer-events: none;
+  position: absolute;
+}
+.sr-ed-field img { max-width: 100%; height: auto; }
+.sr-ed-field a { color: var(--ed-accent); text-decoration: underline; }
+.sr-ed-field table { border-collapse: collapse; }
+.sr-ed-field td, .sr-ed-field th { border: 1px solid var(--ed-border); padding: 2px 6px; }
+.sr-ed-field pre, .sr-ed-field code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.sr-ed-field pre { background: var(--ed-bg-2); padding: 6px 8px; border-radius: 6px; overflow: auto; }
+
+.sr-ed-source {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 8em;
+  padding: 10px 12px;
+  border: 0;
+  background: var(--ed-bg-2);
+  color: var(--ed-fg);
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+  outline: none;
+  border-radius: 0 0 10px 10px;
+}
+
+/* ----- math pieces ----- */
+.sr-math {
+  display: inline-block;
+  padding: 0 3px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ed-accent) 10%, transparent);
+  cursor: pointer;
+  user-select: all;
+  vertical-align: baseline;
+}
+.sr-math:hover { background: color-mix(in srgb, var(--ed-accent) 20%, transparent); }
+.sr-math:focus-visible { outline: 2px solid var(--ed-focus); }
+.sr-math-display { display: block; text-align: center; margin: 4px 0; }
+.sr-math-empty { color: var(--ed-muted); font-style: italic; }
+
+/* ----- popups ----- */
+.sr-ed-pop {
+  position: absolute;
+  z-index: 30;
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 8px));
+  padding: 8px;
+  border: 1px solid var(--ed-border);
+  border-radius: 10px;
+  background: var(--ed-bg);
+  box-shadow: var(--ed-shadow);
+}
+.sr-ed-math-input, .sr-ed-link-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--ed-border);
+  border-radius: 6px;
+  background: var(--ed-bg-2);
+  color: var(--ed-fg);
+  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+}
+.sr-ed-math-input:focus, .sr-ed-link-input:focus { outline: 2px solid var(--ed-focus); outline-offset: -1px; }
+.sr-ed-pop-label { margin-top: 6px; font-size: 12px; color: var(--ed-muted); }
+.sr-ed-math-preview {
+  min-height: 2em;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--ed-bg-2);
+  overflow-x: auto;
+}
+.sr-ed-pop-hint { margin-top: 4px; font-size: 12px; color: var(--ed-muted); }
+.sr-ed-pop-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.sr-ed-btn {
+  padding: 4px 12px;
+  border: 1px solid var(--ed-border);
+  border-radius: 6px;
+  background: var(--ed-bg);
+  color: var(--ed-fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sr-ed-btn:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+.sr-ed-btn-primary { background: var(--ed-accent); border-color: var(--ed-accent); color: var(--ed-accent-fg); }
+.sr-ed-btn-danger { margin-right: auto; color: var(--ed-danger); }
+
+.sr-ed-status { min-height: 0; padding: 0 12px; font-size: 12px; color: var(--ed-muted); }
+.sr-ed-status:not(:empty) { padding: 2px 12px 4px; }
