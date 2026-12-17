@@ -1,8 +1,8 @@
 /* sunReeview notes browser: search, list, edit panel, bulk actions.
  *
  * Plain JavaScript, no build step, no library. Every server string goes into the page with
- * textContent. Note fields are HTML written by the user; they are edited as plain text in a
- * textarea and shown only inside a sandboxed iframe with an opaque origin, like a study card.
+ * textContent. Note fields are HTML written by the user; they are edited in the rich editor
+ * (SrEditor) and shown as a card only inside a sandboxed iframe with an opaque origin.
  * The CSP forbids inline scripts and style attributes, so all looks come from notes.css.
  */
 "use strict";
@@ -57,17 +57,14 @@
       "del.title": "이 노트를 삭제할까요?",
       "del.text": "노트 파일은 휴지통으로 옮겨집니다. 카드의 학습 기록은 로그에 남습니다.",
       "del.yes": "삭제", "del.no": "취소", "del.done": "노트를 휴지통으로 옮겼습니다.",
-      "fmt.label": "서식", "fmt.bold": "B", "fmt.italic": "I", "fmt.br": "줄바꿈", "fmt.cloze": "cloze",
-      "fmt.clozeSame": "cloze 같은 번호", "fmt.boldTip": "굵게", "fmt.italicTip": "기울임",
-      "fmt.clozeTip": "선택 영역을 다음 번호의 빈칸으로 감쌉니다", "fmt.clozeSameTip": "선택 영역을 마지막 번호의 빈칸으로 감쌉니다",
-      "fmt.noText": "먼저 입력칸을 누르세요.",
+      "img.fail": "이미지를 올리지 못했습니다. png, jpg, gif, webp 만 되고 8MB 이하여야 합니다.",
       "preview.title": "카드 미리보기", "preview.note": "저장된 내용을 보여 줍니다.",
       "preview.card": "카드", "preview.side": "면", "preview.q": "앞면", "preview.a": "뒷면",
       "preview.frame": "카드 미리보기", "preview.err": "미리보기를 불러오지 못했습니다.",
       "add.open": "노트 추가", "add.title": "노트 추가", "add.type": "노트 유형", "add.deck": "덱",
       "add.tagsPh": "공백으로 구분", "add.more": "추가 후 계속", "add.submit": "추가",
       "add.done": "노트를 추가했습니다.", "add.empty": "필드를 하나 이상 채우세요.",
-      "add.cloze": "cloze 유형입니다. {{c1::답}} 형식으로 빈칸을 만듭니다."
+      "add.cloze": "cloze 유형입니다. 글을 고르고 Ctrl+Shift+C 를 누르면 빈칸이 됩니다."
     },
     en: {
       "skip": "Skip to content", "nav.decks": "Decks", "nav.stats": "Stats", "lang.other": "한국어",
@@ -115,17 +112,14 @@
       "del.title": "Delete this note?",
       "del.text": "The note file moves to the trash. The study history of its cards stays in the log.",
       "del.yes": "Delete", "del.no": "Cancel", "del.done": "The note moved to the trash.",
-      "fmt.label": "Formatting", "fmt.bold": "B", "fmt.italic": "I", "fmt.br": "Line break", "fmt.cloze": "cloze",
-      "fmt.clozeSame": "cloze, same number", "fmt.boldTip": "Bold", "fmt.italicTip": "Italic",
-      "fmt.clozeTip": "Wrap the selection in a cloze with the next number", "fmt.clozeSameTip": "Wrap the selection in a cloze with the last number",
-      "fmt.noText": "Click a field first.",
+      "img.fail": "The image could not be uploaded. Only png, jpg, gif and webp up to 8 MB.",
       "preview.title": "Card preview", "preview.note": "Shows the saved content.",
       "preview.card": "Card", "preview.side": "Side", "preview.q": "Front", "preview.a": "Back",
       "preview.frame": "Card preview", "preview.err": "The preview could not be loaded.",
       "add.open": "Add note", "add.title": "Add note", "add.type": "Note type", "add.deck": "Deck",
       "add.tagsPh": "separated by spaces", "add.more": "Add and keep open", "add.submit": "Add",
       "add.done": "Note added.", "add.empty": "Fill in at least one field.",
-      "add.cloze": "This is a cloze type. Use {{c1::answer}} to make a blank."
+      "add.cloze": "This is a cloze type. Select text and press Ctrl+Shift+C to make a blank."
     }
   };
 
@@ -512,7 +506,7 @@
       "aria-selected": S.selected.has(note.note_id) ? "true" : "false"
     },
       h("td", { class: "c-check" }, checkbox),
-      h("td", { class: "c-field" }, h("span", { class: "nb-sortfield", text: plainText(note.sort_field) || "(empty)" })),
+      h("td", { class: "c-field" }, h("span", { class: "nb-sortfield", text: mathCell(note.sort_field) || "(empty)" })),
       h("td", { class: "c-deck", text: note.deck_name }),
       h("td", { class: "c-type", text: note.notetype_name }),
       tags,
@@ -520,6 +514,7 @@
       h("td", { class: "c-due", text: dueText(note) }),
       h("td", { class: "c-ivl", text: ivlText(note) })
     );
+    if (window.SrMath && window.SrMath.render) { window.SrMath.render(row.querySelector(".nb-sortfield")); }
     if (S.selected.has(note.note_id)) { row.classList.add("is-selected"); }
     if (S.edit && !S.edit.isNew && S.edit.note.note_id === note.note_id) { row.classList.add("is-editing"); }
     row.addEventListener("click", function (event) {
@@ -665,79 +660,80 @@
     });
   }
 
-  /* ---------- formatting toolbar (buttons over a plain textarea) ---------- */
+  /* ---------- field editors (SrEditor), shared by the panel and the add dialog ---------- */
 
-  var lastArea = null;
+  /* container element -> [{name, editor, original}] */
+  var fieldSets = new Map();
 
-  function maxCloze(root) {
-    var max = 0;
-    root.querySelectorAll("textarea").forEach(function (area) {
-      var re = /\{\{c(\d+)::/g, m;
-      while ((m = re.exec(area.value)) !== null) { max = Math.max(max, parseInt(m[1], 10)); }
-    });
-    return max;
-  }
-
-  function applyFormat(kind, area, root) {
-    var start = area.selectionStart, end = area.selectionEnd;
-    var value = area.value;
-    var picked = value.slice(start, end);
-    var before = "", after = "", insert = picked;
-    if (kind === "bold") { before = "<b>"; after = "</b>"; }
-    else if (kind === "italic") { before = "<i>"; after = "</i>"; }
-    else if (kind === "br") { insert = "<br>"; }
-    else {
-      var max = maxCloze(root);
-      var n = kind === "cloze" ? max + 1 : Math.max(1, max);
-      before = "{{c" + n + "::"; after = "}}";
-    }
-    area.value = value.slice(0, start) + before + insert + after + value.slice(end);
-    var caret = kind === "br" ? start + insert.length : start + before.length;
-    var caretEnd = kind === "br" ? caret : caret + insert.length;
-    area.focus();
-    area.setSelectionRange(caret, caretEnd);
-    area.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
-  function wireFormatBar(bar, root) {
-    bar.addEventListener("mousedown", function (event) {
-      if (event.target.closest("button")) { event.preventDefault(); }
-    });
-    bar.addEventListener("click", function (event) {
-      var button = event.target.closest("button[data-fmt]");
-      if (!button) { return; }
-      var area = lastArea && root.contains(lastArea) ? lastArea : root.querySelector("textarea");
-      if (!area) { toast(t("fmt.noText"), true); return; }
-      applyFormat(button.getAttribute("data-fmt"), area, root);
+  function uploadImage(file) {
+    return fetch("/api/media?name=" + encodeURIComponent(file.name || "pasted.png"), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file
+    }).then(function (response) {
+      if (!response.ok) { throw new Error("upload " + response.status); }
+      return response.json();
+    }).catch(function (error) {
+      toast(t("img.fail"), true);
+      throw error;
     });
   }
 
-  document.addEventListener("focusin", function (event) {
-    if (event.target.tagName === "TEXTAREA") { lastArea = event.target; }
-  });
-
-  /* ---------- field editor shared by the panel and the add dialog ---------- */
-
-  function buildFields(container, names, values, idPrefix, onInput) {
+  function destroyFields(container) {
+    (fieldSets.get(container) || []).forEach(function (entry) { entry.editor.destroy(); });
+    fieldSets.delete(container);
     container.replaceChildren();
+  }
+
+  function buildFields(container, names, values, idPrefix, onInput, kind) {
+    destroyFields(container);
+    var set = [];
+    fieldSets.set(container, set);
     names.forEach(function (name, i) {
-      var id = idPrefix + i;
-      var area = h("textarea", { id: id, class: "input nb-area", rows: "3", spellcheck: "false", "data-field": name });
-      area.value = values[name] || "";
-      area.addEventListener("input", function () { autosize(area); if (onInput) { onInput(); } });
-      container.appendChild(h("div", { class: "field" }, h("label", { for: id, text: name }), area));
-      autosize(area);
+      var host = h("div", { class: "nb-field-editor" });
+      container.appendChild(h("div", { class: "field" },
+        h("div", { class: "nb-field-name", id: idPrefix + i, text: name }), host));
+      var original = values[name] || "";
+      var editor = window.SrEditor.create(host, {
+        html: original, kind: kind === "cloze" ? "cloze" : "standard", label: name, placeholder: name,
+        lang: lang, onChange: onInput || null, onUploadImage: uploadImage
+      });
+      set.push({ name: name, editor: editor, original: original });
     });
   }
 
-  function autosize(area) {
-    area.rows = Math.max(2, Math.min(10, area.value.split("\n").length + 1));
+  function fieldEditors(container) {
+    return (fieldSets.get(container) || []).map(function (entry) { return entry.editor; });
   }
 
+  function focusFirstField(container) {
+    var first = fieldEditors(container)[0];
+    if (first) { first.focus(); }
+  }
+
+  function fieldsDirty(container) {
+    return fieldEditors(container).some(function (editor) { return editor.isDirty(); });
+  }
+
+  /* An untouched field keeps its stored text exactly; an edited one is saved as getHTML(), which
+   * writes a formula back as its original delimiters. */
   function readFields(container) {
     var out = {};
-    container.querySelectorAll("textarea").forEach(function (area) { out[area.getAttribute("data-field")] = area.value; });
+    (fieldSets.get(container) || []).forEach(function (entry) {
+      out[entry.name] = entry.editor.isDirty() ? entry.editor.getHTML() : entry.original;
+    });
     return out;
+  }
+
+  function resetFields(container) {
+    (fieldSets.get(container) || []).forEach(function (entry) { entry.editor.setHTML(""); entry.original = ""; });
+  }
+
+  /* A note list cell: text of the field with Anki math tags turned into \( \) and drawn by KaTeX. */
+  function mathCell(html) {
+    var source = window.SrMath && window.SrMath.toDelimiters ? window.SrMath.toDelimiters(String(html || "")) : html;
+    return plainText(source);
   }
 
   /* ---------- tag chips input ---------- */
@@ -791,9 +787,7 @@
 
   function isDirty() {
     if (!S.edit || S.edit.isNew) { return false; }
-    var cur = readFields($("editor-fields"));
-    var keys = Object.keys(S.edit.fields);
-    for (var i = 0; i < keys.length; i++) { if ((cur[keys[i]] || "") !== S.edit.fields[keys[i]]) { return true; } }
+    if (fieldsDirty($("editor-fields"))) { return true; }
     if (!sameList(tagBox.tags.slice().sort(), S.edit.tags.slice().sort())) { return true; }
     return $("edit-deck").value !== S.edit.deck_id;
   }
@@ -811,13 +805,19 @@
     $("editor").classList.toggle("is-dirty", dirty);
   }
 
+  function noteKind(note) {
+    if (note.notetype_kind) { return note.notetype_kind; }
+    var known = (S.notetypes || []).filter(function (x) { return x.id === note.notetype_id; })[0];
+    return known ? known.kind : "standard";
+  }
+
   function fillEditor(note) {
     var names = Object.keys(note.fields || {});
     S.edit = {
       note: note, isNew: false, deck_id: note.deck_id,
       fields: Object.assign({}, note.fields), tags: (note.tags || []).slice()
     };
-    buildFields($("editor-fields"), names, note.fields, "ef-", updateDirtyUi);
+    buildFields($("editor-fields"), names, note.fields, "ef-", updateDirtyUi, noteKind(note));
     if (!tagBox) { tagBox = new TagBox($("tag-box"), updateDirtyUi); }
     tagBox.set(note.tags || []);
     tagBox.input.setAttribute("placeholder", t("edit.tagPh"));
@@ -836,13 +836,11 @@
         $("editor").hidden = false;
         $("split").classList.add("has-editor");
         renderEditingMark();
-        var first = $("editor-fields").querySelector("textarea");
-        if (first) { first.focus(); }
+        focusFirstField($("editor-fields"));
       }, function (error) { toast(errorText(error), true); load(true); });
     };
     if (S.edit && !S.edit.isNew && S.edit.note.note_id === noteId) {
-      var first = $("editor-fields").querySelector("textarea");
-      if (first) { first.focus(); }
+      focusFirstField($("editor-fields"));
       return Promise.resolve();
     }
     return guardDirty().then(function (ok) { return ok ? go() : null; });
@@ -888,8 +886,7 @@
   $("revert-btn").addEventListener("click", function () {
     if (!S.edit) { return; }
     fillEditor(S.edit.note);
-    var first = $("editor-fields").querySelector("textarea");
-    if (first) { first.focus(); }
+    focusFirstField($("editor-fields"));
   });
   $("edit-deck").addEventListener("change", updateDirtyUi);
 
@@ -923,7 +920,9 @@
     });
   });
 
-  wireFormatBar(document.querySelector("#editor .nb-format"), $("editor"));
+  /* A key press may land before the editor's own 250 ms change report: check at once. */
+  $("editor-fields").addEventListener("input", function () { updateDirtyUi(); });
+  $("editor-fields").addEventListener("focusout", function () { updateDirtyUi(); });
 
   /* ---------- card preview (sandboxed iframe, opaque origin) ---------- */
 
@@ -1004,7 +1003,7 @@
   function renderAddFields() {
     var nt = (S.notetypes || []).filter(function (x) { return x.id === $("add-type").value; })[0];
     addState.type = nt || null;
-    buildFields($("add-fields"), nt ? nt.fields : [], {}, "af-", null);
+    buildFields($("add-fields"), nt ? nt.fields : [], {}, "af-", null, nt ? nt.kind : "standard");
     var hint = $("add-fields").parentNode.querySelector(".cloze-hint");
     if (hint) { hint.remove(); }
     if (nt && nt.kind === "cloze") {
@@ -1025,8 +1024,7 @@
       $("add-tags").value = "";
       $("add-error").hidden = true;
       dlg.showModal();
-      var first = $("add-fields").querySelector("textarea");
-      if (first) { first.focus(); }
+      focusFirstField($("add-fields"));
     }, function (error) { toast(errorText(error), true); });
   }
 
@@ -1043,9 +1041,8 @@
       toast(t("add.done"));
       announce(t("add.done"));
       if (keepOpen) {
-        $("add-fields").querySelectorAll("textarea").forEach(function (a) { a.value = ""; autosize(a); });
-        var first = $("add-fields").querySelector("textarea");
-        if (first) { first.focus(); }
+        resetFields($("add-fields"));
+        focusFirstField($("add-fields"));
         load(false);
       } else {
         $("add-dialog").close();
@@ -1065,7 +1062,6 @@
   $("add-more").addEventListener("click", function () { submitAdd(true); });
   $("add-form").addEventListener("submit", function (event) { event.preventDefault(); submitAdd(false); });
   $("add-dialog").addEventListener("close", function () { $("add-btn").focus(); });
-  wireFormatBar(document.querySelector("#add-dialog .nb-format"), $("add-dialog"));
 
   /* ---------- bulk actions ---------- */
 

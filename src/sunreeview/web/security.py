@@ -75,6 +75,10 @@ CARD_ASSET_PREFIX = "/card/assets/"
 # A card frame that holds math may load scripts, styles and fonts from CARD_ASSET_PREFIX of its
 # own origin and from nowhere else (no 'self', no wildcard, no eval).
 CARD_ASSET_DIRECTIVES = ("script-src", "style-src", "font-src")
+# Images of a card frame: ``/card/frame/<frame id>/media/<name>``. The same reason as above (no
+# cookie from an opaque origin). The frame id is a random 128-bit capability that only the signed-in
+# page has seen, and the route serves image files of the media folder only (see study_api.py).
+CARD_FRAME_MEDIA = re.compile(r"^/card/frame/[A-Za-z0-9_-]{1,64}/media/[^/]{1,255}$")
 
 
 def card_csp_with_assets(origin: str) -> str:
@@ -280,6 +284,15 @@ class SecurityMiddleware:
         if (
             path.startswith(CARD_ASSET_PREFIX)
             and method in SAFE_METHODS
+            and b"launch=" not in scope["query_string"]
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        # Card frame images: no token, the frame id in the path is the capability.
+        if (
+            method in SAFE_METHODS
+            and CARD_FRAME_MEDIA.match(path)
             and b"launch=" not in scope["query_string"]
         ):
             await self.app(scope, receive, send)

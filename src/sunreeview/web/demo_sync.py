@@ -50,6 +50,9 @@ VERIFICATION_URI = "https://github.com/login/device"
 DEMO_LOGIN = "octocat-demo"
 FAULTS = ("offline", "relogin", "reject", "server_sync_off")
 OUTCOMES = ("login_denied", "login_expired", "more_lines", "erase_done", "reset")
+PR_SCENARIOS = ("pr_open", "pr_pending_approval", "pr_rejected", "pr_merged")
+PR_URL = "https://github.com/demo-operator/records/pull/7"
+MIN_MINUTES = 5
 
 
 class DemoSyncBackend:
@@ -82,6 +85,10 @@ class DemoSyncBackend:
         self._erased = False
         self._fault: str | None = None
         self._error: dict[str, str] | None = None
+        self._pr: str | None = None  # open, pending, rejected or merged (profile P)
+        self._merged = 0
+        self._minutes: int | None = None
+        self._busy = False
 
     # ----- status ---------------------------------------------------------------------
 
@@ -119,6 +126,24 @@ class DemoSyncBackend:
             "error": self._error,
             "online": self._fault != "offline",
             "fault": self._fault,
+            "syncing": self._busy,
+            "periodic_minutes": self._minutes,
+            "periodic_min": MIN_MINUTES,
+            **self._pr_status(),
+        }
+
+    def _pr_status(self) -> dict[str, Any]:
+        pr = self._pr
+        shown = pr is not None and self._consented
+        return {
+            "pr_number": 7 if shown else None,
+            "pr_url": PR_URL if shown else None,
+            "pr_pending": pr in ("open", "pending", "rejected") and self._consented,
+            "pr_merged": pr == "merged",
+            "merged_prs": self._merged,
+            "pending_approval": pr == "pending",
+            "rejected": pr == "rejected",
+            "reject_codes": ["E_SCHEMA", "E_APPEND"] if pr == "rejected" else [],
         }
 
     # ----- login ----------------------------------------------------------------------
@@ -164,7 +189,7 @@ class DemoSyncBackend:
             "preview": "".join(line + "\n" for line in PREVIEW_LINES),
         }
 
-    def grant_consent(self, items: list[str]) -> dict[str, Any]:
+    def grant_consent(self, items: list[str], history: str = "all") -> dict[str, Any]:
         with self._lock:
             self._require_login()
             if sorted(items) != sorted(CONSENT_ITEMS):
@@ -172,6 +197,9 @@ class DemoSyncBackend:
             self._consented = True
             self._enabled = True
             self._epoch = max(self._epoch, 1)
+            if history == "from_now":  # the lines made so far are sealed, not sent
+                self._sealed += self._pending
+                self._pending = 0
             return self._status()
 
     # ----- switch, send, erase, logout ------------------------------------------------
@@ -202,10 +230,17 @@ class DemoSyncBackend:
             self._fail_on_fault()
             sent = self._pending
             delay = self._sync_delay
-        if delay:
-            self._sleep(delay)
+            self._busy = True
+        try:
+            if delay:
+                self._sleep(delay)
+        finally:
+            with self._lock:
+                self._busy = False
         with self._lock:
             self._fail_on_fault()
+            if sent and self._pr in (None, "merged"):
+                self._pr = "open"
             self._pending = 0
             self._last_sync_at = self._now()
             self._error = None
@@ -216,6 +251,11 @@ class DemoSyncBackend:
                 "merged": "queued" if sent else "done",
                 "at": datetime.datetime.fromtimestamp(self._last_sync_at, datetime.UTC).isoformat(),
             }
+
+    def set_schedule(self, minutes: int | None) -> dict[str, Any]:
+        with self._lock:
+            self._minutes = None if minutes is None else max(MIN_MINUTES, minutes)
+            return self._status()
 
     def request_erasure(self) -> dict[str, Any]:
         with self._lock:
@@ -252,7 +292,12 @@ class DemoSyncBackend:
                 self._consented = False
                 self._enabled = False
                 self._logged_in = False
+            elif scenario in PR_SCENARIOS:
+                self._pr = scenario.removeprefix("pr_")
+                if self._pr == "merged":
+                    self._merged += 1
             elif scenario == "reset":
+                self._pr = None
                 self._fault = None
                 self._error = None
                 self._login_outcome = None

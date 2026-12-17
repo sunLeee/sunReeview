@@ -27,6 +27,10 @@ back to the flags when ``state`` is missing)::
     error            {"code", "message"} or None, the last failure
     online           bool
     demo             bool, true only for the in-memory demo backend
+    syncing          bool, a sync (open, close, periodic or by hand) is running now
+    pr_number, pr_url, pr_pending, pr_merged, merged_prs, pending_approval, rejected,
+    reject_codes     the pull request of profile P (the screen shows them in plain Korean)
+    periodic_minutes int or None, the optional periodic sync (off by default)
 """
 
 from __future__ import annotations
@@ -49,6 +53,8 @@ INTERNAL_ERROR_TEXT = "Something went wrong. Please try again."
 UNAVAILABLE_TEXT = "Sync is not available in this app yet."
 ITEM_NAME_MAX = 32
 ITEMS_MAX = 9
+HISTORY_CHOICES = ("all", "from_now")
+PERIODIC_MAX_MINUTES = 24 * 60
 
 # HTTP status of a backend error that names none. 409 means "the state does not allow it"; it
 # is used on purpose instead of 401 so the page never mistakes it for a lost browser session.
@@ -96,7 +102,7 @@ class SyncBackend(Protocol):
 
     def consent_text(self) -> dict[str, Any]: ...
 
-    def grant_consent(self, items: list[str]) -> dict[str, Any]: ...
+    def grant_consent(self, items: list[str], history: str = "all") -> dict[str, Any]: ...
 
     def set_sync(self, enabled: bool) -> dict[str, Any]: ...
 
@@ -145,6 +151,7 @@ class SyncApi:
             Route("/api/sync/consent", self._guard(self._consent_grant), methods=["POST"]),
             Route("/api/sync/enable", self._guard(self._enable), methods=["POST"]),
             Route("/api/sync/now", self._guard(self._now), methods=["POST"]),
+            Route("/api/sync/schedule", self._guard(self._schedule), methods=["POST"]),
             Route("/api/sync/erasure", self._guard(self._erasure), methods=["POST"]),
             Route("/api/sync/logout", self._guard(self._logout), methods=["POST"]),
         ]
@@ -194,7 +201,8 @@ class SyncApi:
 
     async def _status(self, request: Request, backend: SyncBackend) -> Response:
         _no_query(request)
-        return JSONResponse(await self._call(backend.sync_status))
+        # No lock: the status is a local read and must answer while a sync runs (progress).
+        return JSONResponse(await run_in_threadpool(backend.sync_status))
 
     async def _login_start(self, request: Request, backend: SyncBackend) -> Response:
         await _read_body(request, set())
@@ -209,7 +217,10 @@ class SyncApi:
         return JSONResponse(await self._call(backend.consent_text))
 
     async def _consent_grant(self, request: Request, backend: SyncBackend) -> Response:
-        data = await _read_body(request, {"items"})
+        data = await _read_body(request, {"items", "history"})
+        history = data.get("history", "all")
+        if history not in HISTORY_CHOICES:
+            raise _BadRequest("history must be all or from_now.")
         items = data.get("items")
         if (
             not isinstance(items, list)
@@ -217,7 +228,7 @@ class SyncApi:
             or not all(isinstance(i, str) and 0 < len(i) <= ITEM_NAME_MAX for i in items)
         ):
             raise _BadRequest("items must be a list of at most 9 item names.")
-        return JSONResponse(await self._call(backend.grant_consent, list(items)))
+        return JSONResponse(await self._call(backend.grant_consent, list(items), history))
 
     async def _enable(self, request: Request, backend: SyncBackend) -> Response:
         data = await _read_body(request, {"enabled"})
@@ -229,6 +240,20 @@ class SyncApi:
     async def _now(self, request: Request, backend: SyncBackend) -> Response:
         await _read_body(request, set())
         return JSONResponse(await self._call(backend.sync_now))
+
+    async def _schedule(self, request: Request, backend: SyncBackend) -> Response:
+        data = await _read_body(request, {"minutes"})
+        minutes = data.get("minutes")
+        setter = getattr(backend, "set_schedule", None)
+        if setter is None:
+            return sync_error_response("sync_unavailable", UNAVAILABLE_TEXT, 501)
+        if minutes is not None and (
+            not isinstance(minutes, int)
+            or isinstance(minutes, bool)
+            or not 1 <= minutes <= PERIODIC_MAX_MINUTES
+        ):
+            raise _BadRequest("minutes must be null or a whole number of minutes.")
+        return JSONResponse(await self._call(setter, minutes))
 
     async def _erasure(self, request: Request, backend: SyncBackend) -> Response:
         data = await _read_body(request, {"confirm"})

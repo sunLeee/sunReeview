@@ -155,3 +155,13 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .consent-public-title { margin: 0 0 8px; font-size: 1.25rem; }
 .consent-public ul { margin: 0; padding-left: 1.2em; }
 .consent-public li { margin: 4px 0; font-weight: 600; }
+
+/* Sync moments: public note, review, history choice, periodic setting */
+.public-note { margin: 14px 0 0; font-weight: 600; }
+.review .code-list { margin: 6px 0 0; padding-left: 1.2em; }
+.review .code-list li { margin: 4px 0; }
+.history-choice { border: 0; padding: 0; margin: 18px 0 0; min-width: 0; }
+.history-choice legend { padding: 0; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.block { display: block; }
+.periodic { margin-top: 14px; display: grid; gap: 6px; justify-items: start; }

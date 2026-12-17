@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from sunreeview import events as ev
+from sunreeview.app import adopt
 from sunreeview.app.devflow import (
     GITHUB_BASE,
     DeviceCode,
@@ -525,6 +526,14 @@ class PrTransport:
         return pr
 
 
+class LocalBinder(Protocol):
+    """What the study backend offers so the learner folder can move under it."""
+
+    def detach(self) -> None: ...
+
+    def attach(self, layout: LocalLayout, device_id: str | None) -> None: ...
+
+
 class SyncManager:
     """Sync engine of one learner on this machine. Thread safe: one sync at a time."""
 
@@ -554,6 +563,11 @@ class SyncManager:
         self._store = TokenStore(self._root / "sync-auth.json")
         self._flow = DeviceFlow(client_id, self._http, now=now, base_url=github_base)
         self._lock = threading.RLock()
+        self._syncing = 0
+        self._last_status: dict[str, Any] | None = None
+        self.local_binder: LocalBinder | None = None
+        """The study backend, told to close and reopen its folder when the learner folder moves
+        (first consent) or the own device id changes. Without it the files are moved only."""
         self._pending_login: DeviceCode | None = None
         self._poll_interval = 5
         self._next_poll_at = 0.0
@@ -742,7 +756,22 @@ class SyncManager:
         return state.value
 
     def sync_status(self) -> dict[str, Any]:
-        """The state for the UI. Local only: no network call."""
+        """The state for the UI. Local only: no network call.
+
+        While a sync holds the lock the answer is the last one with ``syncing`` true, so the
+        screen can show progress instead of waiting.
+        """
+        if not self._lock.acquire(timeout=0.05):
+            last = self._last_status or {"state": "K0", "logged_in": False}
+            return {**last, "syncing": True}
+        try:
+            status = self._status_locked()
+        finally:
+            self._lock.release()
+        self._last_status = status
+        return status
+
+    def _status_locked(self) -> dict[str, Any]:
         with self._lock:
             raw = self._store.read_raw()
             gid = self._github_id()
@@ -752,6 +781,7 @@ class SyncManager:
                 "github_id": gid,
                 "login": raw.get("login"),
                 "login_pending": self._pending_login is not None,
+                "syncing": self._syncing > 0,
             }
             if gid is None:
                 return {**status, "state": "K0", "sync_enabled": False, "consented": False}
@@ -794,6 +824,70 @@ class SyncManager:
             "rejected": is_open and "rejected" in labels,
             "reject_codes": list(codes) if is_open else [],
         }
+
+    def _sealed_lines(self, layout: LocalLayout, sstate: SyncState) -> int:
+        """Lines of sealed devices that were never confirmed (they are never sent)."""
+        total = 0
+        for device in sstate.sealed_devices:
+            directory = layout.events_dir(device)
+            if directory.is_dir():
+                for path in directory.glob("*.jsonl"):
+                    data = ev.truncate_to_last_lf(path.read_bytes())
+                    total += data[sstate.confirmed(f"events/{device}/{path.name}") :].count(b"\n")
+        return total
+
+    def screen_status(self) -> dict[str, Any]:
+        """The status in the shape of the sync screen (``web/sync_api.py``): one state name,
+        the counts, the pull request and the last error. Local only: no network call."""
+        raw = self.sync_status()
+        gid = raw.get("github_id")
+        share = raw.get("state")
+        if raw.get("relogin_required"):
+            state = "relogin_required"
+        elif gid is None or not raw.get("logged_in"):
+            state = "logged_out"
+        elif share == "K5":
+            state = "erased"
+        elif share == "K4":
+            state = "erasure_requested"
+        elif not raw.get("consented"):
+            state = "needs_consent"
+        elif share == "K3":
+            state = "consent_outdated"
+        else:
+            state = "sync_on" if raw.get("sync_enabled") else "sync_off"
+        error = raw.get("last_error")
+        code = error.get("code") if isinstance(error, dict) else None
+        sealed = 0
+        if gid is not None:
+            layout = self._layout(gid)
+            sealed = self._sealed_lines(layout, SyncState.load(layout.sync_state_path))
+        out = {
+            "state": state,
+            "login": raw.get("login"),
+            "enabled": bool(raw.get("sync_enabled")),
+            "epoch": raw.get("epoch"),
+            "last_sync_at": raw.get("last_sync_at"),
+            "pending_lines": raw.get("unsent_lines", 0) if state == "sync_on" else 0,
+            "sealed_lines": sealed,
+            "error": {"code": code, "message": str(error.get("detail", ""))} if code else None,
+            "online": code != "E_NETWORK",
+            "syncing": bool(raw.get("syncing")),
+            "transport": raw.get("transport"),
+        }
+        for key in (
+            "pr_number",
+            "pr_url",
+            "pr_pending",
+            "pr_merged",
+            "merged_prs",
+            "pending_approval",
+            "rejected",
+            "reject_codes",
+        ):
+            if key in raw:
+                out[key] = raw[key]
+        return out
 
     def _sample_line(self, device_id: str) -> str:
         """A real event line, made now and shown as it would be sent (10.1 item 2)."""
@@ -869,10 +963,13 @@ class SyncManager:
     def _fail(self, code: str, detail: str) -> dict[str, Any]:
         return {"ok": False, "error": _err(code, detail)}
 
-    def grant_consent(self, items: list[str]) -> dict[str, Any]:
+    def grant_consent(self, items: list[str], *, history: str = "all") -> dict[str, Any]:
         """The learner agrees to all nine items (T1, T5, or T3 with a fresh consent).
 
         Writes ``records/profile.json`` and nothing else. No byte leaves the machine here.
+        At the first consent the local learner folder moves to the id folder (``adopt``).
+        ``history`` is ``all`` (default: the lines made so far are sent too) or ``from_now``
+        (the lines made so far are sealed like those of a time with sync off, 2026-12-17).
         """
         with self._lock:
             gid = self._github_id()
@@ -880,7 +977,12 @@ class SyncManager:
                 return self._fail("E_AUTH", "log in first")
             if sorted(items) != sorted(pf.CONSENT_ITEMS):
                 return self._fail("E_CONSENT", "a consent must list all nine items once")
+            if history not in ("all", "from_now"):
+                return self._fail("E_CONSENT", "history must be all or from_now")
             layout = self._layout(gid)
+            first = self._read_profile(layout) is None
+            if first:
+                self._adopt_local(gid)
             info = DeviceInfo.load(self._device_path(layout))
             sstate = SyncState.load(layout.sync_state_path)
             at = _now_stamp(self._now())
@@ -911,14 +1013,40 @@ class SyncManager:
                 pf.check_write(stored, new, folder_id=gid)
             except (pf.ProfileError, pf.TransitionError) as exc:
                 return self._fail(getattr(exc, "code", "E_CONSENT"), str(exc))
-            if new_device:
+            if new_device or (first and history == "from_now" and self._has_lines(layout)):
+                if first:
+                    self._ensure_device(layout, info, sstate)  # the device that holds the lines
                 self._start_new_device(layout, info, sstate)
+            elif first:
+                self._bind(layout, self._ensure_device(layout, info, sstate))
             self._write_profile(layout, new)
             return {
                 "ok": True,
                 "state": self._share_state(layout, info, sstate),
                 "epoch": new.sync.epoch,
             }
+
+    @staticmethod
+    def _has_lines(layout: LocalLayout) -> bool:
+        root = layout.events_root
+        return root.is_dir() and any(root.glob("d-*/*.jsonl"))
+
+    def _adopt_local(self, gid: int) -> None:
+        """Move the local learner folder to the id folder; the study backend lets go first."""
+        binder = self.local_binder
+        if binder is not None:
+            binder.detach()
+        try:
+            adopt.adopt_local(self._data_dir, gid)
+        finally:
+            if binder is not None:
+                binder.attach(self._layout(gid), None)
+
+    def _bind(self, layout: LocalLayout, device_id: str | None) -> None:
+        """Tell the study backend which folder and device id to write to."""
+        if self.local_binder is not None:
+            self.local_binder.detach()
+            self.local_binder.attach(layout, device_id)
 
     def _start_new_device(self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState) -> None:
         """Seal the current device and write on a new id from now on (10.3 turn-on steps 2, 3)."""
@@ -927,6 +1055,7 @@ class SyncManager:
             sstate.save(layout.sync_state_path)
         info.device_id = new_device_id()
         info.save(self._device_path(layout))
+        self._bind(layout, info.device_id)
 
     def set_sync(self, enabled: bool, *, send_first: bool = False) -> dict[str, Any]:
         """Switch sync off (T2, unsent lines sealed forever) or on again (T3, epoch + 1).
@@ -996,6 +1125,14 @@ class SyncManager:
 
     def sync_now(self) -> dict[str, Any]:
         """Run the nine steps of 9.4 once. The result says what happened and never raises."""
+        with self._lock:
+            self._syncing += 1
+            try:
+                return self._sync_locked()
+            finally:
+                self._syncing -= 1
+
+    def _sync_locked(self) -> dict[str, Any]:
         with self._lock:
             res: dict[str, Any] = {
                 "ok": False,

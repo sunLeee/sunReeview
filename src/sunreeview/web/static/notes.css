@@ -91,11 +91,7 @@
 .nb-editor.is-dirty { border-color: var(--hard-solid); }
 .nb-editor-head { display: flex; justify-content: space-between; align-items: center; }
 .nb-editor-head h2 { font-size: 1.1rem; }
-.nb-format { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-.nb-format .btn { min-height: 32px; padding: 4px 10px; font-size: 0.85rem; }
-.nb-format [data-fmt="bold"] { font-weight: 800; }
-.nb-format [data-fmt="italic"] { font-style: italic; }
-.nb-area { resize: vertical; min-height: 48px; font-family: inherit; line-height: 1.4; }
+.nb-field-name { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 4px; }
 .nb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .nb-actions .danger { margin-left: auto; }
 
@@ -122,7 +118,7 @@
   overflow: hidden; background: var(--surface); }
 .nb-frame { display: block; width: 100%; height: 220px; border: 0; background: transparent; }
 
-.nb-dialog { width: min(640px, calc(100vw - 32px)); }
+.nb-dialog { width: min(720px, calc(100vw - 32px)); }
 #add-fields .field { margin-bottom: 12px; }
 
 @media (max-width: 1000px) {

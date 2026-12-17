@@ -19,7 +19,7 @@
       "common.cancel": "취소",
       "common.close": "닫기",
       "common.retry": "다시 시도",
-      "state.logged_out": "로그인이 필요합니다",
+      "state.logged_out": "로컬만 사용 중입니다 (아무것도 보내지 않음)",
       "state.relogin_required": "다시 로그인해야 합니다",
       "state.needs_consent": "동의가 필요합니다",
       "state.consent_outdated": "동의를 다시 받아야 합니다",
@@ -126,6 +126,43 @@
       "result.merged.done": "병합 완료",
       "result.merged.queued": "병합 대기열에 있습니다",
       "result.merged.pending": "운영자 승인을 기다립니다",
+      "warn.public": "공개 경고: 보낸 기록은 공개 저장소의 git 이력에 영구히 남고 누구나 읽을 수 있습니다.",
+      "when.title": "언제 보내나요",
+      "when.body": "앱을 열 때 한 번, 앱을 닫을 때 한 번, '지금 동기화'를 누를 때 보냅니다. 로그인하고 동의하기 전에는 아무것도 보내지 않습니다.",
+      "periodic.label": "주기적으로도 보내기",
+      "periodic.off": "끔 (기본)",
+      "periodic.n": "{n}분마다",
+      "periodic.note": "기본은 꺼짐입니다. 가장 짧게 {n}분까지 고를 수 있습니다.",
+      "history.title": "지금까지의 기록",
+      "history.all": "지금까지의 기록도 보내기 (기본)",
+      "history.allNote": "이 컴퓨터에 쌓인 기록 {n}줄이 첫 전송에 함께 올라갑니다.",
+      "history.fromNow": "지금부터만 보내기",
+      "history.fromNowNote": "지금까지의 기록 {n}줄은 보내지 않고 봉인합니다. 봉인한 줄은 나중에도 보내지 않습니다.",
+      "row.syncing": "동기화하는 중...",
+      "review.title": "운영자 검토",
+      "review.none": "열린 PR이 없습니다.",
+      "review.open": "PR #{n} 검토를 기다립니다",
+      "review.link": "PR #{n} 열기",
+      "review.pending": "승인 대기 (pending-approval): 운영자가 명단에 올리면 병합됩니다.",
+      "review.rejected": "거절됨 (rejected): 아래 코드를 고친 뒤 다시 보냅니다.",
+      "review.merged": "병합됨: {n}번",
+      "review.codes": "거절 코드",
+      "code.E_PATH": "허용되지 않은 경로에 기록이 있습니다.",
+      "code.E_AUTHOR": "기록을 보낸 계정이 학습자 폴더의 주인과 다릅니다.",
+      "code.E_SCHEMA": "기록 줄의 형식이 맞지 않습니다.",
+      "code.E_SEQ": "줄 번호가 끊기거나 겹칩니다.",
+      "code.E_TS": "줄의 시각이 맞지 않습니다.",
+      "code.E_SIZE": "한 번에 보낸 양이 한도를 넘었습니다.",
+      "code.E_APPEND": "이미 올라간 기록이 바뀌었습니다. 기록은 뒤에 덧붙이기만 됩니다.",
+      "code.E_CONSENT": "동의 문구가 낡았습니다. 새 동의가 필요합니다.",
+      "code.E_SYNC_OFF": "동기화를 끈 상태의 기록입니다.",
+      "code.E_FORMAT": "앱과 서버의 기록 형식이 다릅니다. 앱을 업데이트해 주세요.",
+      "code.E_ROSTER": "운영자가 아직 명단에 올리지 않았습니다.",
+      "code.E_ERASED": "삭제된 계정입니다.",
+      "code.E_STALE": "서버 상태가 바뀌었습니다. 곧 다시 시도합니다.",
+      "code.E_BUSY": "서버가 바쁩니다. 곧 다시 시도합니다.",
+      "code.E_AUTH": "로그인 정보가 맞지 않습니다.",
+      "code.unknown": "알 수 없는 코드입니다.",
       "off.title": "동기화를 끌까요?",
       "off.warn": "끈 동안의 기록은 영구히 보내지 않습니다.",
       "off.unsent": "아직 보내지 않은 줄이 {n}개 있습니다.",
@@ -163,7 +200,7 @@
       "err.E_FORMAT": "앱이 서버와 기록 형식이 맞지 않습니다. 앱을 업데이트해 주세요.",
       "err.reject": "서버가 기록을 받지 않았습니다.",
       "err.rejectAt": "{path}의 {line}번째 줄: {detail}",
-      "err.sync_unavailable": "이 앱에는 동기화가 아직 연결되지 않았습니다.",
+      "err.sync_unavailable": "이 앱은 로컬만 사용합니다. 동기화가 설정되지 않아 아무것도 보내지 않습니다.",
       "err.network": "앱에 연결할 수 없습니다. 앱이 실행 중인지 확인해 주세요.",
       "err.generic": "문제가 생겼습니다. 다시 시도해 주세요.",
       "err.code": "오류 코드 {code}",
@@ -177,6 +214,10 @@
       "demo.login_denied": "다음 로그인 거부",
       "demo.login_expired": "다음 로그인 만료",
       "demo.erase_done": "삭제 완료로 만들기",
+      "demo.pr_open": "PR 검토 대기",
+      "demo.pr_pending_approval": "PR 승인 대기",
+      "demo.pr_rejected": "PR 거절됨",
+      "demo.pr_merged": "PR 병합됨",
       "demo.reset": "정상으로 되돌리기"
     },
     en: {
@@ -193,7 +234,7 @@
       "common.cancel": "Cancel",
       "common.close": "Close",
       "common.retry": "Try again",
-      "state.logged_out": "Login needed",
+      "state.logged_out": "Local only (nothing is sent)",
       "state.relogin_required": "Please log in again",
       "state.needs_consent": "Consent needed",
       "state.consent_outdated": "New consent needed",
@@ -300,6 +341,43 @@
       "result.merged.done": "Merged",
       "result.merged.queued": "Waiting in the merge queue",
       "result.merged.pending": "Waiting for the operator to approve you",
+      "warn.public": "Public warning: records you send stay forever in the git history of a public repository. Anyone can read them.",
+      "when.title": "When it sends",
+      "when.body": "Once when the app opens, once when it closes, and when you press Sync now. Nothing is sent before you log in and consent.",
+      "periodic.label": "Also send on a timer",
+      "periodic.off": "Off (default)",
+      "periodic.n": "Every {n} minutes",
+      "periodic.note": "Off by default. The shortest choice is {n} minutes.",
+      "history.title": "Records so far",
+      "history.all": "Also send the records so far (default)",
+      "history.allNote": "The {n} lines on this computer go up with the first send.",
+      "history.fromNow": "Send only from now on",
+      "history.fromNowNote": "The {n} lines so far are sealed and never sent, now or later.",
+      "row.syncing": "Syncing...",
+      "review.title": "Operator review",
+      "review.none": "No pull request is open.",
+      "review.open": "PR #{n} is waiting for review",
+      "review.link": "Open PR #{n}",
+      "review.pending": "Pending approval: it is merged once the operator lists you.",
+      "review.rejected": "Rejected: fix the codes below, then send again.",
+      "review.merged": "Merged: {n} times",
+      "review.codes": "Rejection codes",
+      "code.E_PATH": "A record sits in a path that is not allowed.",
+      "code.E_AUTHOR": "The sending account is not the owner of the learner folder.",
+      "code.E_SCHEMA": "A record line has the wrong format.",
+      "code.E_SEQ": "Line numbers have a gap or repeat.",
+      "code.E_TS": "The time of a line is wrong.",
+      "code.E_SIZE": "One send was bigger than the limit.",
+      "code.E_APPEND": "Records that were already uploaded changed. Records may only be appended.",
+      "code.E_CONSENT": "The consent text is out of date. A new consent is needed.",
+      "code.E_SYNC_OFF": "These records were made while sync was off.",
+      "code.E_FORMAT": "The app and the server disagree on the record format. Update the app.",
+      "code.E_ROSTER": "The operator has not listed you yet.",
+      "code.E_ERASED": "This account was erased.",
+      "code.E_STALE": "The server state changed. The app tries again soon.",
+      "code.E_BUSY": "The server is busy. The app tries again soon.",
+      "code.E_AUTH": "The login does not match.",
+      "code.unknown": "Unknown code.",
       "off.title": "Turn sync off?",
       "off.warn": "Records made while sync is off are never sent.",
       "off.unsent": "{n} lines are not sent yet.",
@@ -337,7 +415,7 @@
       "err.E_FORMAT": "The record format of this app does not match the server. Please update the app.",
       "err.reject": "The server did not accept the records.",
       "err.rejectAt": "{path}, line {line}: {detail}",
-      "err.sync_unavailable": "Sync is not connected in this app yet.",
+      "err.sync_unavailable": "This app is local only. Sync is not set up, so nothing is sent.",
       "err.network": "Cannot reach the app. Is it still running?",
       "err.generic": "Something went wrong. Please try again.",
       "err.code": "Error code {code}",
@@ -351,13 +429,19 @@
       "demo.login_denied": "Deny next login",
       "demo.login_expired": "Expire next login",
       "demo.erase_done": "Finish erasure",
+      "demo.pr_open": "PR waiting for review",
+      "demo.pr_pending_approval": "PR pending approval",
+      "demo.pr_rejected": "PR rejected",
+      "demo.pr_merged": "PR merged",
       "demo.reset": "Back to normal"
     }
   };
 
   var SERVER_REJECTS = ["E_PATH", "E_AUTHOR", "E_SCHEMA", "E_SEQ", "E_TS", "E_SIZE", "E_APPEND"];
   var DEMO_SCENARIOS = ["offline", "relogin", "reject", "server_sync_off", "more_lines",
+    "pr_open", "pr_pending_approval", "pr_rejected", "pr_merged",
     "login_denied", "login_expired", "erase_done", "reset"];
+  var PERIODIC_CHOICES = [5, 15, 30, 60];
   var BADGE = { sync_on: "on", sync_off: "off", logged_out: "attention",
     relogin_required: "attention", needs_consent: "attention", consent_outdated: "attention",
     erasure_requested: "attention", erased: "off" };
@@ -453,7 +537,9 @@
     actionError: null,
     result: null,        // sync_now() answer
     syncing: false,
-    busy: false
+    busy: false,
+    history: "all",      // consent choice: all (default) or from_now
+    statusTimer: null
   };
 
   function stateOf(status) {
@@ -539,6 +625,8 @@
     $("demo-panel").hidden = true;
     if (!status) {
       if (S.loadError) {
+        // Local-only build: the permanent public warning still shows, in the otherwise empty card.
+        $("status-card").append(h("p", { class: "notice warn public-note", id: "public-warning" }, t("warn.public")));
         $("notice-area").append(noticeNode(S.loadError));
         $("view").append(h("button", { type: "button", class: "btn", onclick: refresh }, t("common.retry")));
       } else {
@@ -557,7 +645,7 @@
     } else if (state === "needs_consent" || state === "consent_outdated") {
       view.append(S.declined ? declinedView() : consentView(state));
     } else if (state === "sync_on" || state === "sync_off") {
-      view.append(controlsView(status, state), eraseView(), logoutView());
+      view.append(controlsView(status, state), reviewView(status), eraseView(), logoutView());
     } else if (state === "erasure_requested") {
       view.append(h("div", { class: "panel" }, h("p", {}, t("erase.requested"))), logoutView());
     } else {
@@ -596,6 +684,45 @@
     card.append(head);
     if (!online) { card.append(h("p", { class: "offline-flag" }, h("span", { "aria-hidden": "true" }, "▲ "), t("state.offline"))); }
     if (rows.length) { card.append(h("dl", { class: "summary status-rows" }, rows)); }
+    if (status.syncing) {
+      card.append(h("p", { class: "working", id: "status-syncing" }, h("span", { class: "spinner", "aria-hidden": "true" }), t("row.syncing")));
+    }
+    card.append(h("p", { class: "notice warn public-note", id: "public-warning" }, t("warn.public")));
+  }
+
+  /* ----- operator review: pull request, approval, rejection codes ----- */
+
+  function codeText(code) { return hasKey("code." + code) ? t("code." + code) : t("code.unknown"); }
+
+  function reviewView(status) {
+    var wrap = h("section", { class: "panel review", id: "review", "aria-labelledby": "review-title" },
+      h("h2", { id: "review-title" }, t("review.title")));
+    var n = status.pr_number;
+    var safeUrl = typeof status.pr_url === "string" && /^https:\/\//.test(status.pr_url);
+    if (!n && !status.merged_prs) {
+      wrap.append(h("p", { class: "muted", id: "review-none" }, t("review.none")));
+      return wrap;
+    }
+    if (n && status.pr_pending) {
+      wrap.append(h("p", { id: "review-open" }, t("review.open", { n: n }), " ",
+        safeUrl ? h("a", { href: status.pr_url, target: "_blank", rel: "noopener noreferrer", id: "review-link" }, t("review.link", { n: n })) : null));
+    }
+    if (status.pending_approval) {
+      wrap.append(h("p", { class: "notice warn", id: "review-pending" }, t("review.pending")));
+    }
+    if (status.rejected) {
+      var codes = Array.isArray(status.reject_codes) ? status.reject_codes : [];
+      wrap.append(h("div", { class: "notice error", id: "review-rejected", role: "alert" },
+        h("p", { class: "notice-title" }, t("review.rejected")),
+        codes.length ? h("p", { class: "small" }, t("review.codes")) : null,
+        h("ul", { class: "code-list" }, codes.map(function (code) {
+          return h("li", {}, h("code", {}, String(code)), " ", codeText(code));
+        }))));
+    }
+    if (status.merged_prs) {
+      wrap.append(h("p", { class: "muted", id: "review-merged" }, h("span", { "aria-hidden": "true" }, "✓ "), t("review.merged", { n: status.merged_prs })));
+    }
+    return wrap;
   }
 
   /* ----- login ----- */
@@ -776,19 +903,38 @@
       h("p", { class: "muted small" }, t("consent.sample.body")),
       h("pre", { class: "codeblock", tabindex: "0", "aria-label": t("consent.sample.title") }, h("code", { id: "sample-line" }, data.sample_line || "")));
 
-    var preview = typeof data.preview === "string" ? data.preview : "";
-    var bytes = preview ? new TextEncoder().encode(preview).length : 0;
+    var pv = data.preview && typeof data.preview === "object" ? data.preview : null;
+    var preview = typeof data.preview === "string" ? data.preview : (pv && pv.head && pv.head.length ? pv.head.join("\n") + "\n" : "");
+    var bytes = pv ? (Number(pv.unsent_bytes) || 0) : (preview ? new TextEncoder().encode(preview).length : 0);
+    var pastLines = pv ? (Number(pv.unsent_lines) || 0) : (preview ? preview.split("\n").length - 1 : 0);
     wrap.append(h("h3", { class: "section-h" }, t("consent.preview.title")),
       h("p", { class: "muted small" }, preview ? t("consent.preview.body", { n: bytes }) : t("consent.preview.none")));
     if (preview) {
       wrap.append(h("pre", { class: "codeblock", tabindex: "0", "aria-label": t("consent.preview.title") }, h("code", { id: "preview-bytes" }, preview)));
     }
+    wrap.append(historyChoice(pastLines));
     if (data.version) { wrap.append(h("p", { class: "muted small" }, t("consent.version", { v: data.version }))); }
     wrap.append(counter,
       h("div", { class: "row actions" }, accept,
         h("button", { type: "button", class: "btn", id: "consent-decline", onclick: function () { S.declined = true; render(); } }, t("consent.decline"))));
     refreshChecks();
     return wrap;
+  }
+
+  /* The first-login choice: send the records so far too (default) or only from now on. */
+  function historyChoice(lines) {
+    function option(value, label, note) {
+      var input = h("input", { type: "radio", name: "history", id: "history-" + value, value: value });
+      input.checked = S.history === value;
+      input.addEventListener("change", function () { S.history = value; });
+      return h("li", {}, h("label", { class: "check-line", for: "history-" + value }, input,
+        h("span", {}, h("strong", {}, label), h("span", { class: "muted small block" }, note))));
+    }
+    return h("fieldset", { class: "history-choice", id: "history-choice" },
+      h("legend", { class: "section-h" }, t("history.title")),
+      h("ul", { class: "plain-list" },
+        option("all", t("history.all"), t("history.allNote", { n: lines })),
+        option("from_now", t("history.fromNow"), t("history.fromNowNote", { n: lines }))));
   }
 
   function declinedView() {
@@ -802,7 +948,7 @@
 
   function grantConsent(items) {
     S.actionError = null;
-    guarded(request("POST", "/api/sync/consent", { items: items.map(function (i) { return i.id; }) }), function (status) {
+    guarded(request("POST", "/api/sync/consent", { items: items.map(function (i) { return i.id; }), history: S.history }), function (status) {
       S.status = status;
       S.checked = {};
       toast(t("consent.accepted"));
@@ -825,10 +971,29 @@
       h("p", { class: "muted", id: "switch-desc" }, on ? t("ctl.on") : t("ctl.off") + " " + t("ctl.offNote")),
       h("div", { class: "row" }, now, on ? null : h("span", { class: "muted small" }, t("ctl.nowOff"))));
     if (S.syncing) { wrap.append(h("p", { class: "working" }, h("span", { class: "spinner", "aria-hidden": "true" }), t("ctl.nowBusy"))); }
+    wrap.append(h("h3", { class: "section-h" }, t("when.title")), h("p", { class: "muted", id: "when-body" }, t("when.body")));
+    if (status.periodic_min !== undefined) { wrap.append(periodicControl(status)); }
     var out = h("div", { id: "sync-result", "aria-live": "polite" });
     if (S.result) { out.append(resultNode(S.result)); }
     wrap.append(out);
     return wrap;
+  }
+
+  function periodicControl(status) {
+    var current = status.periodic_minutes || 0;
+    var choices = PERIODIC_CHOICES.slice();
+    if (current && choices.indexOf(current) < 0) { choices.push(current); }
+    var select = h("select", { id: "periodic", class: "input compact" },
+      h("option", { value: "0" }, t("periodic.off")),
+      choices.map(function (n) { return h("option", { value: String(n) }, t("periodic.n", { n: n })); }));
+    select.value = String(current);
+    select.addEventListener("change", function () {
+      var minutes = Number(select.value) || null;
+      guarded(request("POST", "/api/sync/schedule", { minutes: minutes }), function (data) { S.status = data; });
+    });
+    return h("div", { class: "periodic" },
+      h("label", { for: "periodic", class: "field-label" }, t("periodic.label")), select,
+      h("p", { class: "muted small" }, t("periodic.note", { n: status.periodic_min })));
   }
 
   function resultNode(r) {
@@ -1013,6 +1178,8 @@
       if (seq !== refreshSeq) { return; }  // a newer answer is on its way: drop this stale one
       S.status = status;
       S.loadError = null;
+      window.clearTimeout(S.statusTimer);
+      if (status.syncing && !S.syncing) { S.statusTimer = window.setTimeout(refresh, 1500); }
       if (stateOf(status) !== "needs_consent" && stateOf(status) !== "consent_outdated") { S.consent = null; }
       render();
     }, function (error) {
