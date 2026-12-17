@@ -85,7 +85,8 @@
 ## 6단계. 토큰 준비 (약 10분)
 
 1. [터미널] `export SPIKE_DIR="$HOME/.sunreeview-spike"; mkdir -p -m 700 "$SPIKE_DIR"; chmod 700 "$SPIKE_DIR"`를 실행합니다.
-2. [터미널] `GH_CONFIG_DIR="$SPIKE_DIR/gh-ops" gh auth login -h github.com -s repo,workflow`를 실행합니다. `delete_repo`는 요청하지 않습니다. 도구는 저장소를 지우지 않습니다(지우기는 8단계에서 브라우저로 합니다). 이 설정 폴더는 시험 전용입니다. 평소 `gh` 로그인과 섞이지 않습니다.
+2. [터미널] `GH_CONFIG_DIR="$SPIKE_DIR/gh-ops" gh auth login -h github.com -s repo,workflow --insecure-storage`를 실행합니다. `delete_repo`는 요청하지 않습니다. 도구는 저장소를 지우지 않습니다(지우기는 8단계에서 브라우저로 합니다). 이 설정 폴더는 시험 전용입니다. 평소 `gh` 로그인과 섞이지 않습니다. `--insecure-storage`는 토큰을 키링 대신 이 폴더의 파일에 둡니다. 평소 로그인의 키링 항목을 덮어쓰지 않으려는 것입니다. 정리 때 폴더째 지웁니다.
+   - 사내 TLS 검사 환경에서는 인증서 오류가 납니다. macOS 신뢰 저장소를 `$SPIKE_DIR/ca-bundle.pem`으로 내보내고 `export SSL_CERT_FILE="$SPIKE_DIR/ca-bundle.pem"`을 지정합니다. 검증을 끄지 않습니다.
 3. [OPS 브라우저] 안내하는 주소에서 코드를 승인합니다. 반드시 `OPS` 계정이어야 합니다.
 4. [터미널] `( umask 077; GH_CONFIG_DIR="$SPIKE_DIR/gh-ops" gh auth token > "$SPIKE_DIR/ops-token" )`를 실행합니다. 토큰이 화면에 나오지 않습니다.
 5. [터미널] `chmod 600 "$SPIKE_DIR/ops-token"; export SPIKE_OPS_TOKEN_FILE="$SPIKE_DIR/ops-token"`를 실행합니다.
@@ -100,6 +101,7 @@
 1. [터미널] `uv run python -m scripts.spike_github all --run --ops-login OPS계정 --learner-login 개인계정`을 실행합니다.
 2. [터미널] 출력된 주소와 코드를 확인합니다.
 3. [LEARNER 브라우저] 그 주소를 열고 코드를 입력해 승인합니다. 승인 화면의 앱 이름과 범위(`public_repo`)를 읽고 누릅니다.
+   - `Authorize` 단추는 조직 목록이 로딩된 뒤에 활성화됩니다. 최대 1~2분 걸립니다. 회색이어도 기다립니다.
 4. [터미널] 도구가 끝날 때까지 기다립니다.
 5. [터미널] `uv run python -m scripts.spike_github status`로 항목별 상태를 봅니다.
 6. [터미널] `uv run python -m scripts.spike_github report`로 제안을 미리 봅니다. 문서 채우기와 판정은 `github-automation.md`를 따릅니다.
@@ -108,13 +110,15 @@ K3의 `schedule` 관찰은 10분 간격으로 몇 번 돈 뒤에 다시 `k3 --ru
 
 ## 8단계. 끝난 뒤 정리
 
-1. [LEARNER 브라우저] 먼저 LEARNER의 fork `개인계정/sunreeview-spike`를 삭제합니다(Settings 맨 아래 Danger Zone의 Delete this repository). 운영자 저장소를 지우거나 비공개로 바꿔도 fork는 따로 남기 때문입니다.
+오늘 실제로 한 순서입니다. 이 순서대로 합니다.
+
+1. [LEARNER 브라우저] LEARNER의 fork `개인계정/sunreeview-spike`를 삭제합니다(Settings 맨 아래 Danger Zone의 Delete this repository). 운영자 저장소를 지우거나 비공개로 바꿔도 fork는 따로 남기 때문입니다.
 2. [OPS 브라우저] 시험 저장소를 삭제합니다. 또는 Settings, General 맨 아래 Danger Zone의 Change repository visibility에서 비공개로 바꿉니다(단추 이름은 확인하지 못했습니다). 비공개로 바꾸는 쪽은 Actions가 계속 돌 수 있으니 삭제를 권합니다.
-3. [OPS 브라우저] Settings, Developer settings, OAuth Apps에서 `sunreeview-spike`를 삭제합니다.
-4. [LEARNER 브라우저] Settings, Applications, Authorized OAuth Apps에서 `sunreeview-spike`의 승인을 취소합니다.
+3. [OPS 브라우저] Settings, Developer settings, OAuth Apps에서 OAuth App 두 개를 모두 삭제합니다. 만료를 켠 첫 앱과 만료를 끈 둘째 앱입니다.
+4. [LEARNER 브라우저] Settings, Applications, Authorized OAuth Apps에서 시험 앱의 승인을 취소합니다.
 5. [터미널] `GH_CONFIG_DIR="$SPIKE_DIR/gh-ops" gh auth logout -h github.com`을 실행합니다.
 6. [OPS 브라우저] Settings, Applications, Authorized OAuth Apps에서 GitHub CLI의 승인을 취소해도 됩니다.
-7. [터미널] 필요한 값을 문서로 옮긴 뒤 `rm -rf "$SPIKE_DIR"`로 지우고 클립보드를 비웁니다.
+7. [터미널] 필요한 값을 문서로 옮긴 뒤 `rm -rf "$SPIKE_DIR"`(`~/.sunreeview-spike`)로 지우고 클립보드를 비웁니다. `ca-bundle.pem`도 함께 지워집니다.
 8. 머신 계정은 지우지 않아도 됩니다. Phase 4의 e2e에서 다시 씁니다.
 
 ## 모르는 것
