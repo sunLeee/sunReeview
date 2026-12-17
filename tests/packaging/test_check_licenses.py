@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
         ("Apache-2.0", True),
         ("PSF-2.0", True),
         ("Unlicense", True),
+        ("MIT-0", True),
         ("Apache-2.0 OR GPL-2.0-or-later", True),
         ("GPL-2.0-or-later OR Apache-2.0", True),
         ("GPL-2.0-or-later", False),
@@ -62,7 +63,7 @@ def test_bad_expressions_raise(check_licenses, expr: str) -> None:
 
 
 def test_allow_list_is_the_plan_list(check_licenses) -> None:
-    # Plan v2 section 6.5; changing it needs the decision-11 answer first.
+    # Plan v2 section 6.5 plus MIT-0 (added 2026-12-17 without a legal review, owner's choice).
     assert check_licenses.ALLOWED_SPDX == {
         "MIT",
         "BSD-2-Clause",
@@ -71,7 +72,15 @@ def test_allow_list_is_the_plan_list(check_licenses) -> None:
         "Apache-2.0",
         "PSF-2.0",
         "Unlicense",
+        "MIT-0",
     }
+
+
+def test_manual_license_is_used_only_when_metadata_is_empty(check_licenses) -> None:
+    assert set(check_licenses.MANUAL_LICENSES) == {"clr-loader"}
+    spdx, evidence = check_licenses.MANUAL_LICENSES["clr-loader"]
+    assert spdx in check_licenses.ALLOWED_SPDX
+    assert "LICENSE" in evidence
 
 
 def test_real_repository_passes(check_licenses) -> None:

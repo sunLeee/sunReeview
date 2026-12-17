@@ -46,8 +46,22 @@ ALLOWED_SPDX: frozenset[str] = frozenset(
         "Apache-2.0",
         "PSF-2.0",
         "Unlicense",
+        # Added 2026-12-17 for cffi (a Windows-only pywebview dependency). MIT-0 is MIT without
+        # the attribution condition. The owner chose to proceed without a legal review.
+        "MIT-0",
     }
 )
+
+# Packages whose metadata carries no license field. Each entry is checked by hand against the
+# upstream LICENSE file and is used only when the metadata gives nothing.
+# Keys are canonical names (see _canonical). Values are (SPDX id, evidence).
+MANUAL_LICENSES: dict[str, tuple[str, str]] = {
+    "clr-loader": (
+        "MIT",
+        "upstream LICENSE (github.com/pythonnet/clr-loader) read 2026-12-17; "
+        "PyPI metadata 0.3.1 has license_files only",
+    ),
+}
 
 # Free-form license strings seen in package metadata, mapped to SPDX ids. Keys are compared
 # after lower-casing and collapsing whitespace.
@@ -74,6 +88,7 @@ _ALIASES: dict[str, str] = {
     "psf-2.0": "PSF-2.0",
     "psf": "PSF-2.0",
     "python software foundation license": "PSF-2.0",
+    "mit-0": "MIT-0",
     "unlicense": "Unlicense",
     "the unlicense": "Unlicense",
     "the unlicense (unlicense)": "Unlicense",
@@ -300,6 +315,9 @@ def shipped_closure(
                 report.errors.append(message + "; run uv sync")
             continue
         info = read_license(dist)
+        manual = MANUAL_LICENSES.get(_canonical(dist.metadata["Name"] or req.name))
+        if info.expression is None and manual is not None:
+            info = LicenseInfo(manual[0], f"manual: {manual[1]}")
         result = _judge(dist.metadata["Name"] or req.name, dist.version, info)
         seen[key] = result
         report.packages.append(result)
