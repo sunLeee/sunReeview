@@ -284,17 +284,22 @@ class WriterLock:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self._path, os.O_RDWR | os.O_CREAT | O_BINARY, _FILE_MODE)
         deadline = time.monotonic() + timeout
-        while True:
-            try:
-                _lock_fd(fd)
-                break
-            except OSError as exc:
-                if time.monotonic() >= deadline:
-                    os.close(fd)
-                    raise WriterLockError(
-                        f"writer lock is held by another writer: {self._path}"
-                    ) from exc
-                time.sleep(0.01)
+        try:
+            while True:
+                try:
+                    _lock_fd(fd)
+                    break
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise WriterLockError(
+                            f"writer lock is held by another writer: {self._path}"
+                        ) from exc
+                    time.sleep(0.01)
+        except BaseException:
+            # Refusal, Ctrl-C during the wait or any other error: the descriptor must not leak.
+            # Windows cannot delete or replace a file that a stray handle keeps open.
+            os.close(fd)
+            raise
         self._fd = fd
 
     def release(self) -> None:
@@ -303,7 +308,8 @@ class WriterLock:
         if fd is None:
             return
         try:
-            _unlock_fd(fd)
+            with contextlib.suppress(OSError):
+                _unlock_fd(fd)  # closing the descriptor drops the lock anyway
         finally:
             os.close(fd)
 

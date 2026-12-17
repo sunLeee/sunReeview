@@ -14,6 +14,7 @@ import pytest
 
 from sunreeview import events as ev
 from sunreeview.store import eventlog as el
+from sunreeview.store import fsutil
 
 DEVICE = "d-k3q7x2m6a4tb"
 T0 = 1797471000000
@@ -73,7 +74,7 @@ def test_windows_skips_directory_flush_and_pread(
     """No directory is opened for fsync, and a truncated tail is cut without ``os.pread``."""
     monkeypatch.setattr(el, "msvcrt", FakeMsvcrt())
     monkeypatch.setattr(el, "fcntl", None)
-    monkeypatch.setattr(el.sys, "platform", "win32")
+    monkeypatch.setattr(fsutil, "IS_WINDOWS", True)
     monkeypatch.delattr(os, "pread", raising=False)
     real_open = os.open
 
