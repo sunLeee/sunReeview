@@ -64,14 +64,18 @@ _STATIC_TYPES = {
 }
 _UNSAFE_NAME_CHARS = re.compile(r"[^\w.\- ]")
 
-# Base style of a card frame. The card CSS comes after it and wins.
+# Base style of a card frame. The card CSS comes after it and wins. The page behind the frame
+# stays visible: color-scheme matches the app, so the canvas is transparent.
 _FRAME_BASE_CSS = (
     "html,body{margin:0;padding:0}"
-    "html{background:#ffffff}html.night_mode{background:#181b24}"
-    "body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans KR',sans-serif;"
-    "font-size:22px;line-height:1.5;text-align:center;color:#1f2937}"
+    "html{color-scheme:light}html.night_mode{color-scheme:dark}"
+    "body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Apple SD Gothic Neo',"
+    "'Malgun Gothic','Noto Sans KR',sans-serif;"
+    "font-size:clamp(20px,16px + 1.2vw,26px);line-height:1.6;text-align:center;color:#1f2937}"
     "body.nightMode{color:#e5e7eb}"
-    "#sr-card{display:flow-root;padding:24px 20px;overflow-wrap:anywhere}"
+    "#sr-card{display:flow-root;max-width:34em;margin:0 auto;padding:24px 20px;"
+    "overflow-wrap:anywhere;word-break:keep-all;text-wrap:pretty}"
+    "hr#answer{border:0;border-top:1px solid rgba(128,128,128,.4);margin:18px 0}"
     "img{max-width:100%;height:auto}"
     ".cloze{font-weight:bold;color:#2563eb}"
     ".nightMode .cloze{color:#60a5fa}"

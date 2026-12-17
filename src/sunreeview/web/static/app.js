@@ -37,6 +37,13 @@
 
   function $(id) { return document.getElementById(id); }
 
+  var numberFormats = {};
+  function fmtNum(value) {
+    var lang = window.srI18n.language();
+    if (!numberFormats[lang]) { numberFormats[lang] = new Intl.NumberFormat(lang); }
+    return numberFormats[lang].format(value);
+  }
+
   function storageGet(key) {
     try { return window.localStorage.getItem(key); } catch (e) { return null; }
   }
@@ -92,15 +99,37 @@
 
   var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
+  // True when the system asks for less motion. Motion code reads reduceMotion.matches and
+  // skips movement; the CSS already shortens transitions and animations.
+  var reduceMotion = window.matchMedia
+    ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+
+  var THEME_COLOR = { light: "#f5f6fa", dark: "#0f1117" };
+  // Without light-dark() the style sheet needs data-theme set even in automatic mode.
+  var hasLightDark = !!(window.CSS && CSS.supports && CSS.supports("color", "light-dark(#000, #fff)"));
+
   function isDark() {
     if (settings.theme === "dark") { return true; }
     if (settings.theme === "light") { return false; }
     return !!(darkQuery && darkQuery.matches);
   }
 
+  // The browser bar colour follows the system, or the chosen theme when it is pinned.
+  function applyThemeColor() {
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
+      var media = meta.getAttribute("media") || "";
+      var own = media.indexOf("dark") >= 0 ? "dark" : "light";
+      meta.setAttribute("content", THEME_COLOR[settings.theme === "auto" ? own : settings.theme]);
+    });
+  }
+
   function applyTheme() {
-    if (settings.theme === "auto") { document.documentElement.removeAttribute("data-theme"); }
-    else { document.documentElement.setAttribute("data-theme", settings.theme); }
+    var root = document.documentElement;
+    var pinned = settings.theme;
+    if (pinned === "auto" && !hasLightDark) { pinned = isDark() ? "dark" : "light"; }
+    if (pinned === "auto") { root.removeAttribute("data-theme"); }
+    else { root.setAttribute("data-theme", pinned); }
+    applyThemeColor();
     sendThemeToCard();
   }
 
@@ -124,7 +153,7 @@
   }
 
   if (darkQuery && darkQuery.addEventListener) {
-    darkQuery.addEventListener("change", function () { sendThemeToCard(); });
+    darkQuery.addEventListener("change", applyTheme);
   }
 
   /* ---------- toasts ---------- */
@@ -184,8 +213,8 @@
   function countCell(kind, value) {
     return h("span", {
       class: "num count count-" + kind + (value === 0 ? " zero" : ""),
-      "aria-label": t("decks." + kind) + ": " + value
-    }, String(value));
+      "aria-label": t("decks." + kind) + ": " + fmtNum(value)
+    }, fmtNum(value));
   }
 
   function renderDecks(decks) {
@@ -211,7 +240,7 @@
           finished
             ? (deck.next_due_label ? t("decks.nextDue", { when: deck.next_due_label })
                                    : t("decks.doneToday"))
-            : t("decks.cards", { n: deck.total_cards })));
+            : t("decks.cards", { n: fmtNum(deck.total_cards) })));
       nameCell.style.setProperty("--depth", String(depth));
       list.append(h("li", { class: "deck-row" },
         nameCell,
@@ -242,7 +271,7 @@
   function showStudy(deckId) {
     study = {
       deckId: deckId, card: null, counts: null, nextLabel: null, revealed: false,
-      shownAt: 0, busy: false, answered: 0, deckName: ""
+      shownAt: 0, busy: false, answered: 0, deckName: "", chosen: 0
     };
     renderLoading();
     loadNext(study);
@@ -272,6 +301,7 @@
     s.nextLabel = state.next_due_label;
     s.revealed = false;
     s.busy = false;
+    s.chosen = 0;
     if (state.card) { s.deckName = state.card.deck_name; }
     if (!state.card) { renderDone(s); } else { renderStudy(s); }
   }
@@ -289,8 +319,8 @@
         return h("span", {
           class: "count-" + kind + (kind === current ? " current" : ""),
           title: t("study.queue." + kind),
-          "aria-label": t("study.queue." + kind) + ": " + s.counts[kind]
-        }, String(s.counts[kind]));
+          "aria-label": t("study.queue." + kind) + ": " + fmtNum(s.counts[kind])
+        }, fmtNum(s.counts[kind]));
       }));
   }
 
@@ -342,7 +372,8 @@
     var when = s.card.intervals[String(rating)] || "";
     return h("div", { class: "rate rate-" + rating },
       h("button", {
-        type: "button", class: "rate-btn", "data-rating": rating,
+        type: "button", class: "rate-btn" + (s.busy && s.chosen === rating ? " selected" : ""),
+        "data-rating": rating,
         "aria-label": t("study.rate", { name: name, when: when }),
         disabled: s.busy,
         onclick: function () { rate(rating); }
@@ -362,6 +393,7 @@
     var s = study;
     if (!s || !s.card || !s.revealed || s.busy) { return; }
     s.busy = true;
+    s.chosen = rating;
     renderActions(s);
     var answered = s.card;
     var ms = Math.min(MS_MAX, Math.max(0, Math.round(performance.now() - s.shownAt)));
@@ -389,7 +421,7 @@
 
   function renderDone(s) {
     var lines = [h("p", { class: "muted" }, t("done.body"))];
-    if (s.answered > 0) { lines.push(h("p", null, t("done.studied", { n: s.answered }))); }
+    if (s.answered > 0) { lines.push(h("p", null, t("done.studied", { n: fmtNum(s.answered) }))); }
     if (s.nextLabel) { lines.push(h("p", null, t("done.next", { when: s.nextLabel }))); }
     var toDecks = h("button", {
       type: "button", class: "btn primary", id: "done-back",
@@ -516,7 +548,8 @@
     ];
     var summary = h("dl", { class: "summary" });
     rows.forEach(function (row) {
-      summary.append(h("dt", null, t(row[0])), h("dd", null, String(row[1])));
+      var value = typeof row[1] === "number" ? fmtNum(row[1]) : String(row[1]);
+      summary.append(h("dt", null, t(row[0])), h("dd", null, value));
     });
     var parts = [
       h("div", { class: "result-title" },
@@ -531,7 +564,7 @@
           w.source_ref ? " (" + w.source_ref + ")" : ""));
       });
       parts.push(h("div", { class: "notice warn" },
-        h("p", null, h("strong", null, t("import.warnings", { n: warnings.length }))), list));
+        h("p", null, h("strong", null, t("import.warnings", { n: fmtNum(warnings.length) }))), list));
     }
     parts.push(h("div", { class: "row" },
       h("button", { type: "button", class: "btn", onclick: resetImport }, t("import.another"))));

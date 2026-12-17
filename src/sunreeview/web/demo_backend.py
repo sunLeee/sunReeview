@@ -41,12 +41,7 @@ IMPORT_MAX_ROWS = 5000
 IMPORT_MAX_FIELD = 100_000
 _CLOZE_NUMBER = re.compile(r"\{\{c(\d+)::")
 
-DEMO_CSS = (
-    ".card{font-size:24px}"
-    ".word{font-size:34px;font-weight:600}"
-    ".hint{font-size:16px;opacity:.7}"
-    "hr#answer{border:0;border-top:1px solid rgba(128,128,128,.4);margin:18px 0}"
-)
+DEMO_CSS = ".word{font-size:34px;font-weight:600}.hint{font-size:16px;opacity:.7}"
 
 _BASIC_NOTES = [
     ("Hello", "안녕하세요", "annyeonghaseyo"),
