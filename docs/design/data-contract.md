@@ -265,7 +265,7 @@ flowchart LR
 ├─ .gitattributes                       * -text, learners/**/*.jsonl merge=binary
 ├─ course.json                          운영자만 씁니다. 덱 포인터, 한도, 최소 버전
 ├─ roster.yml                           운영자만 씁니다. 등록 명단
-├─ tools/validate/                      검증 모듈. 릴레이와 Actions가 같은 코드를 씁니다
+├─ tools/validate.pyz                   검증기 zipapp. `scripts/build_validator_pyz.py`가 만듭니다. 릴레이와 Actions가 같은 코드를 씁니다
 ├─ erasure-log/<숫자 id>.json           요청 시각과 처리 시각만. 기록 내용 없음
 ├─ feedback/<숫자 id>/                  예약. 교사에서 학습자 방향. 사용자 결정 대기 (H11)
 └─ learners/<숫자 GitHub id>/
@@ -1529,6 +1529,7 @@ L3의 불일치는 `W_REPLAY` 경고입니다.
 | 항목 | 기본값 | 근거 |
 |---|---|---|
 | 전송 시점 | 앱을 열 때 1회, 앱을 닫을 때 1회, '지금 동기화' 버튼. Anki 방식입니다. | 2026-12-17 결정 |
+| 병합 지연 | 보낸 PR의 병합은 약 40분 이상 늦을 수 있습니다. 실제 GitHub에서 `*/10` 예약 실행의 간격이 약 39분이었습니다(표본 1개). 운영자는 '지금 검증 실행'으로 앞당깁니다. | 2026-12-17 spike (`docs/spike/github-contract-p.md` K3) |
 | 주기 동기화 | 선택 설정이며 기본은 꺼짐입니다. 분 단위이고 최소 5분입니다. | 2026-12-17 결정 |
 | 로그인·동의 전 | 어떤 시점에도 요청을 보내지 않습니다. 기본은 로컬만입니다. | 2026-12-17 결정 |
 | 처음 로그인 때 기존 기록 | 함께 보냅니다(기본). '지금부터만'을 고르면 기존 줄을 봉인합니다. | 2026-12-17 결정 |
@@ -1869,7 +1870,7 @@ flowchart TD
 |---|---|
 | 폴더와 이벤트 형식 | 4절과 6절 그대로 |
 | 학습자 브랜치 | `learner/<숫자 GitHub id>`. 기록 저장소 `main`에서 갈라집니다. 한 학습자에 하나이며 계속 씁니다(결정 1 후속). |
-| 검증 모듈 | `tools/validate`. 릴레이와 Actions가 같은 코드를 씁니다. 코드는 `main`의 것만 신뢰합니다(AP-c19). |
+| 검증 모듈 | `tools/validate.pyz`(소스는 `src/sunreeview/validator/`). 릴레이와 Actions가 같은 코드를 씁니다. 코드는 `main`의 것만 신뢰합니다(AP-c19). |
 | 병합 방식 | merge commit. squash와 rebase를 쓰지 않습니다(AM-C15). |
 | 병합 확인 | 검증한 head `sha`를 병합 요청에 고정합니다(VA-C26). |
 | commit 신원 | author와 committer는 `<id>+<login>@users.noreply.github.com`. 검증기는 이 값을 믿지 않습니다(R-git-9, VA-C10). |
@@ -2150,7 +2151,7 @@ flowchart LR
 | 기록 저장소 | 공개. Actions를 씁니다. 공개 저장소의 표준 러너는 무료입니다(VA-C31). |
 | 학습자 fork | 학습자 계정의 fork. 장기 브랜치 `learner/<id>` 하나를 씁니다. |
 | 학습자 앱 | OAuth App의 device flow 사용자 토큰(`public_repo`, `client_id`만 사용하고 secret 없음)으로 fork 브랜치에 GitHub REST로 commit을 씁니다. PR을 열거나 갱신합니다(위임 7). git 바이너리는 필요 없습니다. |
-| 검증기 | `main`의 workflow와 `tools/validate`. PR의 코드는 실행하지 않습니다. |
+| 검증기 | `main`의 workflow와 `tools/validate.pyz`. PR의 코드는 실행하지 않습니다. |
 | 운영자 앱 | 저장소를 pull해 대시보드만 보입니다. 쓰지 않습니다. Actions가 막히면 같은 검증기를 로컬에서 돌려 병합하는 대체 경로를 둡니다. |
 
 P의 미검증 항목입니다. 구현은 가짜 GitHub 서버로 시험하고, 실제 GitHub 확인은 spike에서 합니다(`docs/spike/github-contract-p.md`).
@@ -2547,7 +2548,7 @@ v1은 계획이고 배포된 학습 기록이 없다고 봅니다. 저장소 이
 | `profile.json`: 동의 버전, 동의 시각, login 별칭 | `sync`, `enrolled_decks`, `rev`를 더함 | 탈퇴와 등록(H7, M16) |
 | 결정 2의 수집 항목 6개 | 3개 추가: `utc_offset`, `app_version`, `deck_version` | 5.3절 |
 | (없음) | `course.json`, `erasure-log/`, `feedback/`(예약) | 5.1절, 10.5절 |
-| (없음) | `tools/validate/` | 11.1절 |
+| (없음) | `tools/validate.pyz` | 11.1절 |
 
 사용자에게 이 변경을 알립니다.
 
