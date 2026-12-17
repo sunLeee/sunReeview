@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>sunReeview 운영자</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/ops.css">
+</head>
+<body class="ops">
+  <a class="skip-link" href="#main" data-i18n="skip">본문으로 건너뛰기</a>
+  <header class="ops-top">
+    <a class="brand" href="#/" aria-label="sunReeview">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">sunReeview</span>
+      <span class="ops-tag" data-i18n="tag">운영자</span>
+    </a>
+    <nav class="ops-nav" aria-label="main">
+      <a href="#/" id="nav-learners" data-i18n="nav.learners">학습자</a>
+      <a href="#/cohort" id="nav-cohort" data-i18n="nav.cohort">코호트</a>
+      <a href="#/metrics" id="nav-metrics" data-i18n="nav.metrics">지표 28개</a>
+    </nav>
+    <div class="ops-actions">
+      <button type="button" class="btn ghost" id="toggle-lang" aria-label="language">한/EN</button>
+      <button type="button" class="btn ghost" id="toggle-theme" data-i18n="theme">테마</button>
+    </div>
+  </header>
+  <div id="banner" class="ops-banner" role="note"></div>
+  <main id="main" tabindex="-1"></main>
+  <script src="/static/ops.js"></script>
+</body>
+</html>

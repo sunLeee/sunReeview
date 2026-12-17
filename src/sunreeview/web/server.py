@@ -27,6 +27,7 @@ import uvicorn
 from starlette.routing import Route
 
 from sunreeview import catalog
+from sunreeview.stats.teacher import OpsReader
 from sunreeview.web.app import create_app
 from sunreeview.web.backend import StudyBackend
 from sunreeview.web.instance import InstanceLock, app_data_dir
@@ -78,6 +79,22 @@ def add_serve_arguments(parser: argparse.ArgumentParser) -> None:
         help="study two sample decks held in memory (nothing is read or written on disk)",
     )
     parser.add_argument(
+        "--ops",
+        action="store_true",
+        help="operator dashboard (read-only) for the records folder given by --records",
+    )
+    parser.add_argument(
+        "--records",
+        type=Path,
+        default=None,
+        help="local clone of the records repository (the folder with learners/)",
+    )
+    parser.add_argument(
+        "--demo-ops",
+        action="store_true",
+        help="operator dashboard on a synthetic records folder made in a temporary folder",
+    )
+    parser.add_argument(
         "--launch-file",
         type=Path,
         default=None,
@@ -103,6 +120,10 @@ def run_from_args(args: argparse.Namespace) -> int:
         print(catalog.get("serve.port_range", port=args.port), file=sys.stderr)
         return EXIT_ERROR
     data_dir = args.data_dir if args.data_dir is not None else app_data_dir()
+    records = getattr(args, "records", None)
+    if getattr(args, "ops", False) and records is None:
+        print("error: --ops needs --records <folder>", file=sys.stderr)
+        return EXIT_ERROR
     return serve(
         port=args.port,
         data_dir=data_dir,
@@ -111,6 +132,8 @@ def run_from_args(args: argparse.Namespace) -> int:
         no_window=no_window_requested(),
         media_dir=args.media_dir,
         demo=getattr(args, "demo", False),
+        records=records if getattr(args, "ops", False) else None,
+        demo_ops=getattr(args, "demo_ops", False),
     )
 
 
@@ -145,6 +168,8 @@ def serve(
     backend_factory: Callable[[], StudyBackend | None] | None = None,
     extra_routes: Sequence[Route] = (),
     window_runner: WindowRunner | None = None,
+    records: Path | None = None,
+    demo_ops: bool = False,
 ) -> int:
     """Run until a signal or the window ends. Returns the process exit code.
 
@@ -152,7 +177,50 @@ def serve(
     ``backend_factory`` builds the backend after the single-instance lock is held, so a
     second app never opens the same data folder. ``extra_routes`` are added to the app
     and ``window_runner`` replaces the default window (the shell passes its own).
+    ``records`` serves the operator dashboard of that records folder; ``demo_ops`` builds a
+    synthetic one in a temporary folder first (removed when the server stops).
     """
+    with contextlib.ExitStack() as stack:
+        ops = None
+        if demo_ops and records is None:
+            from sunreeview.web.demo_ops import make_demo_records_dir
+
+            records = stack.enter_context(make_demo_records_dir())
+        if records is not None:
+            from sunreeview.stats.teacher import OpsReader
+
+            ops = OpsReader(records)
+        return _serve(
+            port=port,
+            data_dir=data_dir,
+            print_port=print_port,
+            launch_file=launch_file,
+            no_window=no_window,
+            media_dir=media_dir,
+            demo=demo,
+            backend=backend,
+            backend_factory=backend_factory,
+            extra_routes=extra_routes,
+            window_runner=window_runner,
+            ops=ops,
+        )
+
+
+def _serve(
+    *,
+    port: int,
+    data_dir: Path,
+    print_port: bool,
+    launch_file: Path | None,
+    no_window: bool,
+    media_dir: Path | None,
+    demo: bool,
+    backend: StudyBackend | None,
+    backend_factory: Callable[[], StudyBackend | None] | None,
+    extra_routes: Sequence[Route],
+    window_runner: WindowRunner | None,
+    ops: OpsReader | None,
+) -> int:
     if demo and backend is None:
         from sunreeview.web.demo_backend import DemoBackend
 
@@ -178,7 +246,11 @@ def serve(
         if backend_factory is not None and backend is None:
             backend = backend_factory()
         app = create_app(
-            port=real_port, media_dir=media_dir, backend=backend, extra_routes=extra_routes
+            port=real_port,
+            media_dir=media_dir,
+            backend=backend,
+            extra_routes=extra_routes,
+            ops=ops,
         )
         policy = app.state.policy
         config = uvicorn.Config(
