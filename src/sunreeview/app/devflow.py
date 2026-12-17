@@ -1,16 +1,20 @@
 """GitHub device flow, token storage and refresh for the learner app (plan 1.15, contract 11.1).
 
-The app asks GitHub for a GitHub App user token with the device flow and sends it only to the
-relay. The token proves who the learner is; it grants no repository rights (contract 11.4).
+Profile P (contract 11.5, decision of 2026-12-17): the app is an OAuth App. The device flow
+needs only the ``client_id`` (no client secret) and asks for the scope ``public_repo``. The
+token is used for the REST calls of ``gh_transport.py`` (fork, commit to the own fork, pull
+request) and is sent nowhere else. An OAuth App token does not expire, so the refresh code
+below is used only when GitHub does send a refresh token (a GitHub App, the old relay design).
 
 Everything GitHub does here is an assumption until the spike (docs/spike/github-contract.md)
 has run. Each assumption carries an ``ASSUMPTION(S<number>)`` comment and lives in this module:
 
 * S7: the device flow answers with ``device_code``, ``user_code``, ``verification_uri``,
   ``expires_in``, ``interval``, and the token endpoint answers HTTP 200 with an ``error`` key
-  while the learner has not approved yet.
-* S9: a refresh token is single use (rotation). The new pair is stored first. A file lock keeps
-  two processes from refreshing together. A refresh needs no client secret.
+  while the learner has not approved yet. ``scope=public_repo`` is accepted on the device
+  code request of an OAuth App.
+* S9: a refresh token (when there is one) is single use (rotation). The new pair is stored
+  first. A file lock keeps two processes from refreshing together. A refresh needs no secret.
 
 Token storage: a file in the app data folder with mode 0600, written to a temporary file,
 flushed and renamed. The OS keychain is not used. Reason: the keyring package is a new
@@ -42,6 +46,7 @@ except ImportError:  # pragma: no cover - exercised only on Windows
 
 __all__ = [
     "GITHUB_BASE",
+    "OAUTH_SCOPE",
     "DeviceCode",
     "DeviceFlow",
     "Http",
@@ -55,6 +60,7 @@ __all__ = [
 ]
 
 GITHUB_BASE = "https://github.com"
+OAUTH_SCOPE = "public_repo"
 SLOW_DOWN_STEP = 5
 REFRESH_MARGIN_S = 600
 """Refresh ten minutes before the access token expires (plan 1.15)."""
@@ -279,8 +285,10 @@ class DeviceFlow:
         *,
         now: Callable[[], float] = time.time,
         base_url: str = GITHUB_BASE,
+        scope: str = OAUTH_SCOPE,
     ) -> None:
         self._client_id = client_id
+        self._scope = scope
         self._http = http
         self._now = now
         self._base = base_url.rstrip("/")
@@ -303,7 +311,9 @@ class DeviceFlow:
 
     def start(self) -> DeviceCode:
         """Ask for a device code (ASSUMPTION(S7): POST /login/device/code)."""
-        data = self._post_form("/login/device/code", {"client_id": self._client_id})
+        data = self._post_form(
+            "/login/device/code", {"client_id": self._client_id, "scope": self._scope}
+        )
         try:
             return DeviceCode(
                 device_code=str(data["device_code"]),
