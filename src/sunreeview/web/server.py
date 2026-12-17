@@ -382,7 +382,9 @@ def _install_signal_handlers(stop: threading.Event) -> None:
     def handler(signum: int, frame: FrameType | None) -> None:
         stop.set()
 
-    for name in ("SIGINT", "SIGTERM"):
+    # SIGBREAK exists on Windows only. A parent cannot send SIGTERM there (it is a hard kill),
+    # so CTRL_BREAK_EVENT is the one way to ask this process to shut down cleanly.
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
         sig = getattr(signal, name, None)
         if sig is not None:
             signal.signal(sig, handler)

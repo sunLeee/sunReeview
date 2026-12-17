@@ -72,6 +72,7 @@ __all__ = [
     "DEFAULT_GIT_BASE",
     "DEFAULT_WEB_BASE",
     "FORBIDDEN_REPO",
+    "IS_WINDOWS",
     "ITEM_IDS",
     "ITEM_MODULES",
     "LEGACY_ALL_ORDER",
@@ -86,6 +87,7 @@ __all__ = [
     "SPIKE_DIR_ENV",
     "UNCONFIRMED",
     "VERDICTS",
+    "WINDOWS_UNVERIFIABLE",
     "CommandResult",
     "ConfigError",
     "EvidenceLeakError",
@@ -135,6 +137,14 @@ __all__ = [
 # --------------------------------------------------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Tests replace this flag to exercise the Windows branch on POSIX.
+IS_WINDOWS = sys.platform == "win32"
+# 2026-12-17 decision: the spike tool is for the owner's macOS. Windows has no 0700/0600 mode
+# bits to read, so the guard cannot prove a secret is private there and refuses (fail closed).
+WINDOWS_UNVERIFIABLE = (
+    "file permissions (0700 and 0600) cannot be verified on Windows; "
+    "run the spike tool on the owner's macOS"
+)
 PACKAGE = __name__.rpartition(".")[0]
 
 DEFAULT_API_BASE = "https://api.github.com"
@@ -653,9 +663,12 @@ def check_safety(cfg: SpikeConfig, *, probe: bool = False) -> list[str]:
     not the project repo; ``SPIKE_DIR`` is an existing absolute 0700 directory of this user
     outside the repository; every base URL is 127.0.0.1/localhost (http) or the real default,
     and a local fake is never mixed with a real base; secret files are 0600 and outside the
-    repository; ``probe`` (K6) additionally needs ``--allow-rate-limit-probe``.
+    repository; ``probe`` (K6) additionally needs ``--allow-rate-limit-probe``. On Windows the
+    modes cannot be verified, so it always reports a problem there (fail closed).
     """
     problems: list[str] = []
+    if IS_WINDOWS:
+        problems.append(WINDOWS_UNVERIFIABLE)
     if not cfg.confirm_temporary:
         problems.append(f"{CONFIRM_ENV}=yes is not set")
 
@@ -788,6 +801,8 @@ def read_secret(
             raise SpikeError(f"environment variable {source.env} is not set or empty")
     elif source.file is not None:
         problems = _secret_file_problems("secret file", source.file, repo_root)
+        if IS_WINDOWS:
+            problems.insert(0, WINDOWS_UNVERIFIABLE)
         if problems or not source.file.is_file():
             raise SpikeError("; ".join(problems) or "secret file does not exist")
         value = source.file.read_text(encoding="utf-8").strip("\r\n")

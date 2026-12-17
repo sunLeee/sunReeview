@@ -514,6 +514,8 @@ def conflicts_with_checker(old_text: str, new_text: str, path: Path) -> list[str
 
 def backup_dir_problems(directory: Path, repo_root: Path) -> list[str]:
     """Conditions that make ``directory`` unfit for the backup (same rules as SPIKE_DIR)."""
+    if core.IS_WINDOWS:
+        return [core.WINDOWS_UNVERIFIABLE]
     if not directory.is_absolute():
         return ["the backup directory (SPIKE_DIR) must be an absolute path"]
     try:

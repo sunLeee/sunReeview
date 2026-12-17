@@ -27,6 +27,13 @@ from hypothesis import strategies as st
 from scripts.spike_github import __main__ as cli
 from scripts.spike_github import core
 
+# The spike tool is for the owner's macOS. On Windows its guard refuses on purpose because the
+# 0700/0600 modes cannot be verified there (2026-12-17 decision), so tests that need a passing
+# guard or real POSIX modes are skipped. test_windows_refuses_* pins the refusal itself.
+posix_only = pytest.mark.skipif(
+    sys.platform == "win32", reason="needs POSIX file modes; the spike tool refuses on Windows"
+)
+
 PREFIX = "g" + "hu_"
 _COUNTER = itertools.count()
 
@@ -129,6 +136,7 @@ def server():
 # --------------------------------------------------------------------------------------------
 
 
+@posix_only
 def test_guard_accepts_a_safe_configuration(layout):
     core.require_safe_to_run(make_cfg(layout))
 
@@ -170,6 +178,22 @@ def test_guard_refuses_repo_names_that_do_not_match(layout, repo):
     assert any("does not match" in v for v in info.value.violations)
 
 
+def test_windows_refuses_because_permissions_cannot_be_verified(layout, tmp_path, monkeypatch):
+    """On Windows the guard and read_secret refuse even a clean layout (fail closed)."""
+    monkeypatch.setattr(core, "IS_WINDOWS", True)
+    with pytest.raises(core.SafetyError) as info:
+        core.require_safe_to_run(make_cfg(layout))
+    assert core.WINDOWS_UNVERIFIABLE in info.value.violations
+    assert "Windows" in core.WINDOWS_UNVERIFIABLE and "macOS" in core.WINDOWS_UNVERIFIABLE
+    secret = tmp_path / "secret.txt"
+    secret.write_text("a-long-enough-secret\n", encoding="utf-8")
+    with pytest.raises(core.SpikeError, match="cannot be verified on Windows"):
+        core.read_secret(core.SecretSource(file=secret), {}, repo_root=tmp_path / "r")
+    monkeypatch.setattr(core, "IS_WINDOWS", False)
+    assert core.WINDOWS_UNVERIFIABLE not in core.check_safety(make_cfg(layout))
+
+
+@posix_only
 @pytest.mark.parametrize("repo", ["someone/sunreeview-spike", "A-b-1/sunreeview-spike-2.x_y"])
 def test_guard_accepts_temporary_repo_names(layout, repo):
     core.require_safe_to_run(make_cfg(layout, repo=repo))
@@ -304,6 +328,7 @@ def test_guard_refuses_a_local_fake_mixed_with_a_real_base(layout):
         core.require_safe_to_run(cfg)
 
 
+@posix_only
 def test_guard_requires_the_probe_flag_for_k6(layout):
     core.require_safe_to_run(make_cfg(layout))
     with pytest.raises(core.SafetyError, match="allow-rate-limit-probe"):
@@ -318,6 +343,7 @@ def test_guard_reports_every_problem_at_once(layout):
     assert len(info.value.violations) >= 3
 
 
+@posix_only
 @pytest.mark.parametrize("mode", [0o644, 0o640, 0o660, 0o604, 0o610, 0o602])
 def test_guard_checks_secret_file_modes(layout, tmp_path, mode):
     secret = tmp_path / "secret.txt"
@@ -425,6 +451,7 @@ def test_read_secret_refuses_group_and_other_access(tmp_path, mode):
         core.read_secret(core.SecretSource(file=secret), {}, repo_root=tmp_path / "r")
 
 
+@posix_only
 def test_read_secret_from_files(tmp_path):
     plain = tmp_path / "plain"
     plain.write_text("plain-secret-value\n")
@@ -558,6 +585,7 @@ def _sample_result(token: str, extra: object = None) -> core.EvidenceResult:
     return result
 
 
+@posix_only
 def test_evidence_record_shape_and_permissions(layout):
     _, spike_dir = layout
     recorder = core.EvidenceRecorder(spike_dir)
@@ -891,6 +919,7 @@ def test_http_client_reads_a_header_file(server, tmp_path):
     assert server.recorder.requests[0]["headers"]["authorization"] == f"Bearer {fake_token()}"
 
 
+@posix_only
 def test_http_client_streams_to_a_0600_file(server, tmp_path):
     server.routes[("GET", "/tarball")] = (
         200,
@@ -1126,6 +1155,7 @@ def test_cli_run_is_refused_without_the_guards(layout, fake_items):
     assert fake_items == []
 
 
+@posix_only
 def test_cli_run_writes_evidence_without_the_secret(layout, fake_items):
     token = fake_token()
     env = _env(layout, MY_TOKEN=token)
@@ -1148,6 +1178,7 @@ def test_cli_run_writes_evidence_without_the_secret(layout, fake_items):
     assert token not in out + err + json.dumps(record)
 
 
+@posix_only
 def test_cli_run_records_a_crash_as_unconfirmed(layout, fake_items, monkeypatch):
     def boom(cfg, ctx):
         raise RuntimeError(f"failed with {fake_token()} inside")
@@ -1160,6 +1191,7 @@ def test_cli_run_records_a_crash_as_unconfirmed(layout, fake_items, monkeypatch)
     assert fake_token() not in text + out + err
 
 
+@posix_only
 def test_cli_all_runs_the_profile_p_items_and_skips_the_legacy_ones(layout, fake_items):
     code, out, _ = _run_cli(["all", "--run", "--api-base", "http://127.0.0.1:9"], _env(layout))
     assert code == 0
@@ -1168,6 +1200,7 @@ def test_cli_all_runs_the_profile_p_items_and_skips_the_legacy_ones(layout, fake
     assert (layout[1] / "evidence" / "k3.json").exists()
 
 
+@posix_only
 def test_cli_k6_alone_needs_the_flag(layout, fake_items):
     argv = ["k6", "--run", "--api-base", "http://127.0.0.1:9"]
     code, _, err = _run_cli(argv, _env(layout))
@@ -1177,6 +1210,7 @@ def test_cli_k6_alone_needs_the_flag(layout, fake_items):
     assert code == 0 and fake_items == ["k6"]
 
 
+@posix_only
 def test_cli_legacy_items_still_run_by_name(layout, fake_items):
     code, _, _ = _run_cli(["s7", "--run", "--api-base", "http://127.0.0.1:9"], _env(layout))
     assert code == 0 and fake_items == ["s7"]
@@ -1190,6 +1224,7 @@ def test_cli_all_dry_run_prints_every_plan_of_profile_p(layout, fake_items):
     assert "plan for s7" not in out and "plan for k6" not in out
 
 
+@posix_only
 def test_cli_status_shows_the_profile_p_items(layout, fake_items):
     _run_cli(["s8", "--run", "--api-base", "http://127.0.0.1:9"], _env(layout))
     code, out, _ = _run_cli(["status"], _env(layout))
@@ -1244,6 +1279,7 @@ def test_replace_keeps_the_config_frozen(layout):
 # --------------------------------------------------------------------------------------------
 
 
+@posix_only
 def test_guard_refuses_a_spike_dir_owned_by_someone_else(layout, monkeypatch):
     monkeypatch.setattr(core.os, "getuid", lambda: os.stat(layout[1]).st_uid + 1)
     with pytest.raises(core.SafetyError, match="not owned by the current user"):
@@ -1257,6 +1293,7 @@ def test_guard_refuses_a_symlink_in_spike_dir_that_leaves_it(layout, tmp_path):
         core.require_safe_to_run(make_cfg(layout))
 
 
+@posix_only
 def test_guard_refuses_a_world_writable_parent_without_sticky_bit(tmp_path):
     parent = tmp_path / "shared"
     parent.mkdir()
@@ -1317,10 +1354,11 @@ def _git_hook_setup(tmp_path: Path, monkeypatch) -> tuple[Path, Path, Path]:
     hooks.mkdir()
     marker = tmp_path / "hook-ran"
     hook = hooks / "post-commit"
-    hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    # as_posix: a backslash in a Windows path is an escape character in git config and in sh.
+    hook.write_text(f"#!/bin/sh\ntouch '{marker.as_posix()}'\n", newline="\n")
     hook.chmod(0o755)
     config = tmp_path / "global.gitconfig"
-    config.write_text(f"[core]\n\thooksPath = {hooks}\n")
+    config.write_text(f"[core]\n\thooksPath = {hooks.as_posix()}\n", newline="\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     work = tmp_path / "work"
     work.mkdir()
