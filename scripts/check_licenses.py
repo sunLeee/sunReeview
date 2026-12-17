@@ -49,6 +49,10 @@ ALLOWED_SPDX: frozenset[str] = frozenset(
         # Added 2026-12-17 for cffi (a Windows-only pywebview dependency). MIT-0 is MIT without
         # the attribution condition. The owner chose to proceed without a legal review.
         "MIT-0",
+        # Added 2026-12-17 for the KaTeX math fonts (vendored woff2 files). OFL-1.1 lets a font
+        # be bundled and redistributed with software if the notice stays and the font is not
+        # sold alone. The owner chose to proceed without a legal review, as for MIT-0.
+        "OFL-1.1",
     }
 )
 
@@ -89,6 +93,8 @@ _ALIASES: dict[str, str] = {
     "psf": "PSF-2.0",
     "python software foundation license": "PSF-2.0",
     "mit-0": "MIT-0",
+    "ofl-1.1": "OFL-1.1",
+    "sil open font license 1.1": "OFL-1.1",
     "unlicense": "Unlicense",
     "the unlicense": "Unlicense",
     "the unlicense (unlicense)": "Unlicense",

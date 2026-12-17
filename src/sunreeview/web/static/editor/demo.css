@@ -1,0 +1,11 @@
+.demo-page { margin: 0; background: var(--bg, #f5f6fa); color: var(--text, #1b1f2a); font: 15px/1.5 var(--font, system-ui, sans-serif); }
+.demo-main { max-width: 860px; margin: 0 auto; padding: 16px; }
+.demo-main h1 { font-size: 22px; margin: 0 0 4px; }
+.demo-main h2 { font-size: 14px; margin: 12px 0 4px; color: var(--muted, #5f6b7e); }
+.demo-note { color: var(--muted, #5f6b7e); margin: 0 0 8px; }
+.demo-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.demo-sep { flex: 1 1 8px; }
+.demo-btn { padding: 4px 10px; border: 1px solid var(--border, #cfd5e3); border-radius: 6px; background: var(--surface, #fff); color: inherit; font: inherit; cursor: pointer; }
+.demo-out pre { margin: 0; padding: 8px; border: 1px solid var(--border, #cfd5e3); border-radius: 8px; background: var(--surface, #fff); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, Menlo, monospace; }
+.demo-preview { padding: 8px 12px; border: 1px solid var(--border, #cfd5e3); border-radius: 8px; background: var(--surface, #fff); }
+.demo-preview img { max-width: 100%; }

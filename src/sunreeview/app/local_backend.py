@@ -47,6 +47,7 @@ from sunreeview.ids import new_device_id
 from sunreeview.ioport.apkg.reader import ApkgReader
 from sunreeview.ioport.model import (
     DEFAULT_LIMITS,
+    ImportedMedia,
     ImportedPackage,
     ImportLimits,
     PackageImportError,
@@ -536,6 +537,11 @@ class LocalBackend(NotesMixin):
         if not target.is_file():
             raise NotFoundError("There is no such media file.")
         return target
+
+    def add_media(self, name: str, data: bytes) -> None:
+        """Store an uploaded file (``web.media_api.MediaBackend``); the name is its sha1."""
+        sha1 = hashlib.sha1(data, usedforsecurity=False).hexdigest()
+        self.store.put_media(ImportedMedia(name, None, data, len(data), sha1))
 
     # ----- import ---------------------------------------------------------------------
 
