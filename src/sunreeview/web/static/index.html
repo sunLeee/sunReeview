@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>sunReeview</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
+
+  <header class="topbar">
+    <a class="brand" href="#/" aria-label="sunReeview">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">sunReeview</span>
+    </a>
+    <nav class="topbar-actions">
+      <button type="button" class="btn ghost" id="open-import" data-i18n="nav.import">Import</button>
+      <button type="button" class="btn ghost" id="open-settings" data-i18n="nav.settings">Settings</button>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1"></main>
+
+  <div id="toasts" role="status" aria-live="polite"></div>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <form method="dialog" class="dialog-body" id="import-form">
+      <h2 id="import-title" data-i18n="import.title">Import</h2>
+
+      <div id="import-start">
+        <p class="muted" data-i18n="import.intro">Choose a file. The format is detected automatically.</p>
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="import-file" class="visually-hidden"
+                 accept=".apkg,.csv,.tsv,.txt,.json,.zip">
+          <label for="import-file" class="btn primary" data-i18n="import.choose">Choose file</label>
+          <span class="muted" data-i18n="import.drop">or drop a file here</span>
+        </div>
+        <p class="muted small" data-i18n="import.formats">Supported formats.</p>
+        <details class="path-import">
+          <summary data-i18n="import.pathSummary">Import a folder or a file by its path</summary>
+          <label for="import-path" class="small" data-i18n="import.pathLabel">Path on this computer</label>
+          <div class="row">
+            <input type="text" id="import-path" class="input" autocomplete="off" spellcheck="false"
+                   maxlength="4096" placeholder="/home/me/decks/french">
+            <button type="button" class="btn" id="import-path-go" data-i18n="import.pathButton">Import</button>
+          </div>
+        </details>
+      </div>
+
+      <div id="import-working" class="working" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span data-i18n="import.working">Importing...</span>
+      </div>
+
+      <div id="import-error" class="notice error" role="alert" hidden></div>
+      <div id="import-result" hidden></div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="import-close" data-i18n="common.close">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog" class="dialog-body">
+      <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
+      <div class="field">
+        <label for="set-lang" data-i18n="settings.language">Language</label>
+        <select id="set-lang" class="input">
+          <option value="auto" data-i18n="settings.auto">Automatic</option>
+          <option value="en">English</option>
+          <option value="ko">한국어</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="set-theme" data-i18n="settings.theme">Theme</label>
+        <select id="set-theme" class="input">
+          <option value="auto" data-i18n="settings.auto">Automatic</option>
+          <option value="light" data-i18n="settings.light">Light</option>
+          <option value="dark" data-i18n="settings.dark">Dark</option>
+        </select>
+      </div>
+      <div class="dialog-actions">
+        <button type="submit" class="btn primary" data-i18n="common.close">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/i18n.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

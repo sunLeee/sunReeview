@@ -27,6 +27,7 @@ import uvicorn
 
 from sunreeview import catalog
 from sunreeview.web.app import create_app
+from sunreeview.web.backend import StudyBackend
 from sunreeview.web.instance import InstanceLock, app_data_dir
 from sunreeview.web.security import LOOPBACK_HOST, SecurityPolicy
 
@@ -68,6 +69,11 @@ def add_serve_arguments(parser: argparse.ArgumentParser) -> None:
         help="folder served under /media/ (every path goes through ensure_safe_path)",
     )
     parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="study two sample decks held in memory (nothing is read or written on disk)",
+    )
+    parser.add_argument(
         "--launch-file",
         type=Path,
         default=None,
@@ -100,6 +106,7 @@ def run_from_args(args: argparse.Namespace) -> int:
         launch_file=args.launch_file,
         no_window=no_window_requested(),
         media_dir=args.media_dir,
+        demo=getattr(args, "demo", False),
     )
 
 
@@ -129,8 +136,17 @@ def serve(
     launch_file: Path | None,
     no_window: bool,
     media_dir: Path | None = None,
+    demo: bool = False,
+    backend: StudyBackend | None = None,
 ) -> int:
-    """Run until a signal or the window ends. Returns the process exit code."""
+    """Run until a signal or the window ends. Returns the process exit code.
+
+    ``demo`` serves the in-memory sample decks; ``backend`` serves a given backend instead.
+    """
+    if demo and backend is None:
+        from sunreeview.web.demo_backend import DemoBackend
+
+        backend = DemoBackend()
     lock = InstanceLock(data_dir)
     if not lock.acquire():
         _announce_running_instance(lock)
@@ -149,7 +165,7 @@ def serve(
             print(message, file=sys.stderr)
             return EXIT_ERROR
         real_port = sock.getsockname()[1]
-        app = create_app(port=real_port, media_dir=media_dir)
+        app = create_app(port=real_port, media_dir=media_dir, backend=backend)
         policy = app.state.policy
         config = uvicorn.Config(
             app,

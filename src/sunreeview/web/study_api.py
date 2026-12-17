@@ -1,0 +1,379 @@
+"""JSON routes of the study screen, the card frames and the static UI files.
+
+The routes are thin wrappers around ``StudyBackend`` (``docs/spec/impl-interfaces.md``
+section 5). Rules that hold for every route here:
+
+* A backend call runs in a worker thread, one at a time (one lock), as the backend contract
+  says. The event loop never waits on the collection.
+* A ``BackendError`` becomes ``{"error", "message", "detail"}`` with its own status. Any other
+  exception becomes a fixed 500 sentence; its text and traceback only go to the log.
+* Card HTML never reaches the main page. Each card gets two *frame documents* (question and
+  answer) that the page shows in ``<iframe sandbox="allow-scripts">``. A frame is served with
+  ``CARD_CSP`` (no network, opaque origin) and holds the card CSS and a tiny script that
+  reports the content height to the parent.
+* Responses carry no file path of this machine.
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import re
+import secrets
+import shutil
+import tempfile
+import threading
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.routing import Route
+
+from sunreeview.ids import is_card_key
+from sunreeview.sched.types import Rating
+from sunreeview.web.backend import (
+    MS_MAX,
+    BackendError,
+    BadRequestError,
+    NotFoundError,
+    StudyBackend,
+    StudyState,
+)
+from sunreeview.web.paths import UnsafePathError, ensure_safe_path
+from sunreeview.web.security import CARD_CSP, MEDIA_CSP, error_response
+
+STATIC_DIR = Path(__file__).parent / "static"
+UPLOAD_PATH = "/api/import/upload"
+DEFAULT_MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+IMPORT_PATH_MAX = 4096
+CARD_TOKEN_MAX = 128
+FRAME_CACHE_SIZE = 64
+UPLOAD_NAME_MAX = 100
+INTERNAL_ERROR_TEXT = "Something went wrong. Please try again."
+
+_STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+}
+_UNSAFE_NAME_CHARS = re.compile(r"[^\w.\- ]")
+
+# Base style of a card frame. The card CSS comes after it and wins.
+_FRAME_BASE_CSS = (
+    "html,body{margin:0;padding:0}"
+    "html{background:#ffffff}html.night_mode{background:#181b24}"
+    "body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans KR',sans-serif;"
+    "font-size:22px;line-height:1.5;text-align:center;color:#1f2937}"
+    "body.nightMode{color:#e5e7eb}"
+    "#sr-card{display:flow-root;padding:24px 20px;overflow-wrap:anywhere}"
+    "img{max-width:100%;height:auto}"
+    ".cloze{font-weight:bold;color:#2563eb}"
+    ".nightMode .cloze{color:#60a5fa}"
+)
+# Reports the content height to the page and follows theme messages from the page. It checks
+# that a message comes from the parent window. No secret is in it.
+_FRAME_SCRIPT = """(function () {
+  var box = document.getElementById("sr-card");
+  function report() {
+    var h = Math.ceil(box.getBoundingClientRect().height);
+    parent.postMessage({type: "sunreeview-card-height", height: h}, "*");
+  }
+  window.addEventListener("message", function (event) {
+    var data = event.data || {};
+    if (event.source !== parent || data.type !== "sunreeview-theme") { return; }
+    var dark = data.dark === true;
+    document.documentElement.classList.toggle("night_mode", dark);
+    document.body.classList.toggle("nightMode", dark);
+    document.body.classList.toggle("night_mode", dark);
+  });
+  window.addEventListener("load", report);
+  if (typeof ResizeObserver === "function") { new ResizeObserver(report).observe(box); }
+  report();
+})();"""
+
+
+def build_frame_document(inner_html: str, css: str, *, dark: bool = False) -> str:
+    """One card side as a full HTML document. ``css`` is the card style, ``inner_html`` the
+    rendered side. Both are untrusted: the document is served with ``CARD_CSP``."""
+    night = " nightMode night_mode" if dark else ""
+    root = ' class="night_mode"' if dark else ""
+    css_text = css.replace("</style", "<\\/style")
+    return (
+        f'<!doctype html><html lang="en"{root}><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<style>{_FRAME_BASE_CSS}</style><style>{css_text}</style></head>"
+        f'<body class="card{night}"><div id="sr-card">{inner_html}</div>'
+        f"<script>{_FRAME_SCRIPT}</script></body></html>"
+    )
+
+
+def clean_upload_name(raw: str) -> str:
+    """A safe file name for an uploaded file: no folders, no leading dots, limited length."""
+    name = raw.replace("\\", "/").rsplit("/", 1)[-1]
+    name = _UNSAFE_NAME_CHARS.sub("_", name).strip(". ")
+    if len(name) > UPLOAD_NAME_MAX:
+        stem, dot, ext = name.rpartition(".")
+        keep = UPLOAD_NAME_MAX - len(ext) - 1 if dot and len(ext) < 16 else UPLOAD_NAME_MAX
+        name = (stem[:keep] + "." + ext) if dot and len(ext) < 16 else name[:UPLOAD_NAME_MAX]
+    return name or "upload"
+
+
+def json_error(code: str, message: str, status: int, detail: dict[str, Any] | None = None):
+    body: dict[str, Any] = {"error": code, "message": message, "detail": detail}
+    return JSONResponse(body, status_code=status)
+
+
+def _is_json_type(request: Request) -> bool:
+    return request.headers.get("content-type", "").split(";")[0].strip().lower() == (
+        "application/json"
+    )
+
+
+class StudyApi:
+    """The routes of the study screen for one backend (or none: every API call is 503)."""
+
+    def __init__(
+        self,
+        backend: StudyBackend | None,
+        *,
+        logger,
+        max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
+    ) -> None:
+        self.backend = backend
+        self.max_upload_bytes = max_upload_bytes
+        self._logger = logger
+        self._lock = threading.Lock()
+        self._frames: OrderedDict[str, tuple[str, str]] = OrderedDict()
+        self._frames_lock = threading.Lock()
+
+    # ----- plumbing -------------------------------------------------------------------
+
+    def routes(self) -> list[Route]:
+        routes = [
+            Route("/", self._index, methods=["GET"]),
+            Route("/static/{path:path}", self._static, methods=["GET"]),
+            Route("/card/frame/{frame_id}", self._frame, methods=["GET"]),
+            Route("/api/decks", self._guard(self._decks), methods=["GET"]),
+            Route("/api/study/next", self._guard(self._next), methods=["GET"]),
+            Route("/api/study/answer", self._guard(self._answer), methods=["POST"]),
+            Route("/api/import", self._guard(self._import_path), methods=["POST"]),
+            Route(UPLOAD_PATH, self._guard(self._import_upload), methods=["POST"]),
+        ]
+        if self.backend is not None:
+            routes += [
+                Route("/api/media/{name:path}", self._guard(self._media), methods=["GET"]),
+                Route("/media/{name:path}", self._guard(self._media), methods=["GET"]),
+            ]
+        return routes
+
+    def _guard(
+        self, handler: Callable[[Request, StudyBackend], Awaitable[Response]]
+    ) -> Callable[[Request], Awaitable[Response]]:
+        async def wrapped(request: Request) -> Response:
+            backend = self.backend
+            if backend is None:
+                return json_error(
+                    "backend_unavailable", "No collection is open in this app yet.", 503
+                )
+            try:
+                return await handler(request, backend)
+            except BackendError as exc:
+                return JSONResponse(
+                    {"error": exc.code, "message": exc.message, "detail": exc.detail},
+                    status_code=exc.status,
+                )
+            except Exception:
+                # Never the exception text: it may hold a path of this machine.
+                self._logger.exception("study route failed: %s", request.url.path)
+                return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)
+
+        return wrapped
+
+    async def _call(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """Run a backend method in a worker thread, one call at a time."""
+
+        def locked() -> Any:
+            with self._lock:
+                return func(*args, **kwargs)
+
+        return await run_in_threadpool(locked)
+
+    # ----- pages and static files -----------------------------------------------------
+
+    async def _index(self, request: Request) -> Response:
+        return FileResponse(STATIC_DIR / "index.html", media_type=_STATIC_TYPES[".html"])
+
+    async def _static(self, request: Request) -> Response:
+        try:
+            target = ensure_safe_path(STATIC_DIR, request.path_params["path"])
+        except UnsafePathError:
+            return error_response("path_not_allowed", 403)
+        media_type = _STATIC_TYPES.get(target.suffix.lower())
+        if media_type is None or not target.is_file():
+            return error_response("not_found", 404)
+        return FileResponse(target, media_type=media_type)
+
+    async def _frame(self, request: Request) -> Response:
+        with self._frames_lock:
+            parts = self._frames.get(request.path_params["frame_id"])
+        if parts is None:
+            return error_response("not_found", 404)
+        dark = request.query_params.get("dark") == "1"
+        document = build_frame_document(parts[0], parts[1], dark=dark)
+        return HTMLResponse(document, headers={"Content-Security-Policy": CARD_CSP})
+
+    def _store_frame(self, inner_html: str, css: str) -> str:
+        frame_id = secrets.token_urlsafe(16)
+        with self._frames_lock:
+            self._frames[frame_id] = (inner_html, css)
+            while len(self._frames) > FRAME_CACHE_SIZE:
+                self._frames.popitem(last=False)
+        return f"/card/frame/{quote(frame_id)}"
+
+    def _state_body(self, state: StudyState) -> dict[str, Any]:
+        """``StudyState.to_dict()`` plus the two frame URLs of the card."""
+        body = state.to_dict()
+        card = state.card
+        if card is not None and body["card"] is not None:
+            body["card"]["question_url"] = self._store_frame(card.question_html, card.css)
+            body["card"]["answer_url"] = self._store_frame(card.answer_html, card.css)
+        return body
+
+    # ----- JSON routes ----------------------------------------------------------------
+
+    async def _decks(self, request: Request, backend: StudyBackend) -> Response:
+        _reject_query(request, set())
+        decks = await self._call(backend.list_decks)
+        return JSONResponse({"decks": [deck.to_dict() for deck in decks]})
+
+    async def _next(self, request: Request, backend: StudyBackend) -> Response:
+        _reject_query(request, {"deck"})
+        decks = request.query_params.getlist("deck")
+        if len(decks) > 1:
+            raise BadRequestError("The deck parameter was sent twice.")
+        deck_id = decks[0] if decks else None
+        if deck_id is not None and not 0 < len(deck_id) <= 128:
+            raise BadRequestError("The deck parameter is not valid.")
+        state = await self._call(backend.next_card, deck_id)
+        return JSONResponse(self._state_body(state))
+
+    async def _answer(self, request: Request, backend: StudyBackend) -> Response:
+        data = await _read_json_object(request)
+        _require_keys(data, {"card_id", "rating", "ms", "card_token"})
+        card_id, rating, ms, token = (
+            data["card_id"],
+            data["rating"],
+            data["ms"],
+            data["card_token"],
+        )
+        if not isinstance(card_id, str) or not is_card_key(card_id):
+            raise BadRequestError("card_id is not a card key.")
+        if type(rating) is not int or not 1 <= rating <= 4:
+            raise BadRequestError("rating must be an integer from 1 to 4.")
+        if type(ms) is not int or not 0 <= ms <= MS_MAX:
+            raise BadRequestError(f"ms must be an integer from 0 to {MS_MAX}.")
+        if not isinstance(token, str) or len(token) > CARD_TOKEN_MAX:
+            raise BadRequestError("card_token must be a string of at most 128 characters.")
+        outcome = await self._call(backend.answer, card_id, Rating(rating), ms=ms, card_token=token)
+        body = outcome.to_dict()
+        body["next"] = self._state_body(outcome.next)
+        return JSONResponse(body)
+
+    async def _import_path(self, request: Request, backend: StudyBackend) -> Response:
+        data = await _read_json_object(request)
+        _require_keys(data, {"path"})
+        raw = data["path"]
+        if not isinstance(raw, str) or not 0 < len(raw) <= IMPORT_PATH_MAX or "\x00" in raw:
+            raise BadRequestError("path must be a string of 1 to 4096 characters.")
+        if raw.lower().startswith("file:"):
+            raise BadRequestError("path must be a plain absolute path, not a file URL.")
+        path = Path(raw)
+        if not path.is_absolute():
+            raise BadRequestError("path must be absolute.")
+        if not path.exists():
+            raise NotFoundError("There is no file or folder at that path.")
+        outcome = await self._call(backend.import_file, path)
+        return JSONResponse(outcome.to_dict())
+
+    async def _import_upload(self, request: Request, backend: StudyBackend) -> Response:
+        """A raw file body (``application/octet-stream``) with its name in ``?name=``.
+
+        The size cap is the one of ``SecurityPolicy.upload_limits``: the middleware refuses
+        a larger ``Content-Length`` and cuts a chunked body that grows past it. The file goes
+        to a private temporary folder that is removed in every case.
+        """
+        _reject_query(request, {"name"})
+        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if media_type != "application/octet-stream":
+            return json_error(
+                "unsupported_media_type", "Send the file as application/octet-stream.", 415
+            )
+        name = clean_upload_name(request.query_params.get("name", ""))
+        folder = Path(tempfile.mkdtemp(prefix="sunreeview-upload-"))
+        try:
+            target = folder / name
+            size = 0
+            with target.open("wb") as handle:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > self.max_upload_bytes:  # belt and braces: the middleware cuts first
+                        return error_response("body_too_large", 413)
+                    handle.write(chunk)
+            if size == 0:
+                raise BadRequestError("The uploaded file is empty.")
+            outcome = await self._call(backend.import_file, target)
+            return JSONResponse(outcome.to_dict())
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    async def _media(self, request: Request, backend: StudyBackend) -> Response:
+        name = request.path_params["name"]
+        if not name or "/" in name or "\\" in name or "\x00" in name:
+            return error_response("path_not_allowed", 403)
+        try:
+            found = await self._call(backend.media_path, name)
+        except NotFoundError:
+            return error_response("not_found", 404)
+        try:
+            target = ensure_safe_path(found.parent, found.name)
+        except (UnsafePathError, OSError):
+            self._logger.warning("rejected media path (unsafe)")
+            return error_response("path_not_allowed", 403)
+        if not target.is_file():
+            return error_response("not_found", 404)
+        media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        return FileResponse(
+            target, media_type=media_type, headers={"Content-Security-Policy": MEDIA_CSP}
+        )
+
+
+def _reject_query(request: Request, allowed: set[str]) -> None:
+    unknown = set(request.query_params.keys()) - allowed
+    if unknown:
+        raise BadRequestError("The request has a parameter that this route does not know.")
+
+
+def _require_keys(data: dict[str, Any], keys: set[str]) -> None:
+    if set(data) != keys:
+        raise BadRequestError(
+            "The JSON body must have exactly these keys: " + ", ".join(sorted(keys))
+        )
+
+
+async def _read_json_object(request: Request) -> dict[str, Any]:
+    if not _is_json_type(request):
+        raise BadRequestError("Send the body as application/json.")
+    raw = await request.body()
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise BadRequestError("The body is not valid JSON.") from exc
+    if not isinstance(data, dict):
+        raise BadRequestError("The JSON body must be an object.")
+    return data
