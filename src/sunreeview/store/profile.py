@@ -5,8 +5,8 @@ text and no device list. This module provides
 
 * the fixed consent item vocabulary (5.3) and the items that are never collected,
 * a strict parser and a deterministic serializer (``Profile.loads`` / ``Profile.dumps``),
-* the write rule of 5.3 and V11 (``rev`` must grow, ``sync.epoch`` moves only when sync is
-  switched on again) as ``check_write``,
+* the write rule of 5.3 and V11 (``rev`` must grow, ``sync.epoch`` never shrinks and must
+  grow when sync is switched on again, CI-42 option B) as ``check_write``,
 * the server gate of V13 as ``check_accepts_events``,
 * the winner rule for two concurrent writers (``pick_winner``),
 * the shared state machine K0-K5 with its twelve transitions T1-T12 (10.2), and pure
@@ -398,9 +398,10 @@ def check_write(
 
     * ``new.github_id`` must equal the folder id.
     * ``new.rev`` must be greater than ``stored.rev``, otherwise ``E_STALE``.
-    * ``sync.epoch`` must stay the same, or grow by exactly 1 while the new profile has
-      sync enabled. When the stored profile has sync disabled, switching it on again must
-      grow the epoch by exactly 1.
+    * ``sync.epoch`` never shrinks. When the stored profile has sync disabled and the new one
+      has it enabled, the epoch must be greater than the stored one. Every other increase is
+      accepted: the server cannot see a switch off and on that happened offline (CI-42,
+      option B). The app itself raises the epoch by 1 when it switches sync on again.
     * A first submission starts at epoch 1.
     """
     folder = str(folder_id)
@@ -415,12 +416,10 @@ def check_write(
     if new.rev <= stored.rev:
         raise _err("rev", f"must be greater than the stored rev {stored.rev}", "E_STALE")
     step = new.sync.epoch - stored.sync.epoch
-    if step not in (0, 1):
-        raise _err("sync.epoch", "may stay the same or grow by 1, never shrink or skip")
-    if step == 1 and not new.sync.enabled:
-        raise _err("sync.epoch", "grows only when sync is switched on again")
-    if not stored.sync.enabled and new.sync.enabled and step != 1:
-        raise _err("sync.epoch", "must grow by 1 when sync is switched on again")
+    if step < 0:
+        raise _err("sync.epoch", "must not shrink")
+    if not stored.sync.enabled and new.sync.enabled and step < 1:
+        raise _err("sync.epoch", "must grow when sync is switched on again")
 
 
 def check_accepts_events(profile: Profile | None, min_consent: str) -> None:

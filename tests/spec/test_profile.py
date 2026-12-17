@@ -488,6 +488,7 @@ def test_rev_must_be_greater_than_the_stored_rev() -> None:
 
 
 def test_epoch_rules() -> None:
+    """CI-42 option B: the epoch never shrinks; off to on must grow it; other growth is fine."""
     p = fresh()
     off = pf.turn_sync_off(p, AT2, min_consent=MIN)
     on = pf.turn_sync_on(off, AT3, min_consent=MIN)
@@ -496,20 +497,59 @@ def test_epoch_rules() -> None:
     # Off to on without the epoch growing.
     cheat = replace(on, sync=pf.Sync(True, 1, AT3))
     assert code_of(lambda: pf.check_write(off, cheat, folder_id=1234567)) == "E_SCHEMA"
-    # The epoch grows by more than 1.
+    # Off to on with an epoch that shrinks.
+    low = replace(on, sync=pf.Sync(True, 1, AT3))
+    stored_high = replace(off, sync=pf.Sync(False, 5, AT2))
+    assert code_of(lambda: pf.check_write(stored_high, low, folder_id=1234567)) == "E_SCHEMA"
+    # The epoch grows by more than 1 on a switch on: accepted, the server cannot see the gap.
     jump = replace(on, sync=pf.Sync(True, 3, AT3))
-    assert code_of(lambda: pf.check_write(off, jump, folder_id=1234567)) == "E_SCHEMA"
-    # The epoch grows while sync is off.
+    pf.check_write(off, jump, folder_id=1234567)
+    # The epoch grows while sync stays off: accepted.
     odd = replace(off, rev=5, sync=pf.Sync(False, 2, AT3))
-    assert code_of(lambda: pf.check_write(p, odd, folder_id=1234567)) == "E_SCHEMA"
-    # The epoch shrinks.
+    pf.check_write(p, odd, folder_id=1234567)
+    # Stored on/1, new off/2: a turn off and on and off that the server never saw. Accepted.
+    off_two = replace(off, rev=6, sync=pf.Sync(False, 2, AT4))
+    pf.check_write(p, off_two, folder_id=1234567)
+    # Stored on/1, new on/3: two offline cycles. Accepted.
+    pf.check_write(p, replace(on, sync=pf.Sync(True, 3, AT3)), folder_id=1234567)
+    # The epoch shrinks, whatever the sync flags are.
     back = replace(off, rev=9, sync=pf.Sync(False, 1, AT4))
     assert code_of(lambda: pf.check_write(on, back, folder_id=1234567)) == "E_SCHEMA"
+    back_on = replace(on, rev=9, sync=pf.Sync(True, 1, AT4))
+    assert code_of(lambda: pf.check_write(on, back_on, folder_id=1234567)) == "E_SCHEMA"
     # Another learner's file.
     other = replace(on, github_id=99)
     assert code_of(lambda: pf.check_write(off, other, folder_id=99)) == "E_SCHEMA"
     # A turn off and on that the server never saw: stored on/1, new on/2.
     pf.check_write(p, on, folder_id=1234567)
+
+
+def test_epoch_has_no_upper_step_limit() -> None:
+    """The option with a cap (stored + 32) was not adopted: a large step is accepted."""
+    p = fresh()
+    far = replace(p, rev=2, sync=pf.Sync(True, 10_000, AT2))
+    pf.check_write(p, far, folder_id=1234567)
+    off = pf.turn_sync_off(p, AT2, min_consent=MIN)
+    far_on = replace(off, rev=3, sync=pf.Sync(True, 2**53 - 1, AT3))
+    pf.check_write(off, far_on, folder_id=1234567)
+
+
+def test_epoch_first_submission_is_still_epoch_1() -> None:
+    """CI-42 keeps the first submission at epoch 1; epoch 2 is refused."""
+    p = fresh()
+    assert p.sync.epoch == 1
+    pf.check_write(None, p, folder_id=1234567)
+    two = replace(p, sync=pf.Sync(True, 2, AT2))
+    assert code_of(lambda: pf.check_write(None, two, folder_id=1234567)) == "E_SCHEMA"
+
+
+def test_epoch_rule_errors_name_the_field() -> None:
+    p = fresh()
+    off = pf.turn_sync_off(p, AT2, min_consent=MIN)
+    cheat = replace(off, rev=9, sync=pf.Sync(True, 1, AT3))
+    with pytest.raises(pf.ProfileError) as info:
+        pf.check_write(off, cheat, folder_id=1234567)
+    assert info.value.field == "sync.epoch"
 
 
 # ---------------------------------------------------------------------------
@@ -666,6 +706,7 @@ def test_random_transition_walk_keeps_invariants() -> None:
             pf.check_write(stored, profile, folder_id=42)
             assert profile.rev == stored.rev + 1
             if profile.sync.epoch != stored.sync.epoch:
+                # The app functions still raise the epoch by exactly 1, on a switch on only.
                 assert profile.sync.epoch == stored.sync.epoch + 1 and profile.sync.enabled
                 assert not stored.sync.enabled
         if erasing:
