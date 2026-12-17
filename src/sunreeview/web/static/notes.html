@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>sunReeview</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/notes.css">
+</head>
+<body class="notes-page">
+  <a class="skip-link" href="#main" data-n="skip">본문으로 건너뛰기</a>
+
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="sunReeview">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">sunReeview</span>
+    </a>
+    <nav class="topbar-actions">
+      <a class="btn ghost" href="/" data-n="nav.decks">덱</a>
+      <a class="btn ghost" href="/stats" data-n="nav.stats">통계</a>
+      <button type="button" class="btn ghost" id="lang-toggle" aria-label="Language">EN</button>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <noscript><p class="muted">JavaScript is required. 이 화면은 JavaScript가 필요합니다.</p></noscript>
+
+    <div class="view-head">
+      <h1 data-n="title">노트</h1>
+      <button type="button" class="btn primary" id="add-btn" data-n="add.open">노트 추가</button>
+    </div>
+
+    <form id="search-form" class="nb-toolbar" role="search" autocomplete="off">
+      <div class="nb-search">
+        <label for="q" class="visually-hidden" data-n="search.label">검색식</label>
+        <input id="q" class="input" type="text" spellcheck="false" maxlength="2000"
+               data-n-ph="search.placeholder" aria-describedby="search-error" placeholder="deck:영어 tag:중요 -is:suspended">
+        <button type="button" class="btn" id="help-btn" aria-expanded="false" aria-controls="help-pop"
+                data-n="help.btn" data-n-label="help.label">도움말</button>
+        <button type="submit" class="btn primary" data-n="search.go">검색</button>
+      </div>
+      <div class="nb-filters">
+        <div class="nb-pick">
+          <label for="deck-sel" data-n="deck">덱</label>
+          <select id="deck-sel" class="input"></select>
+        </div>
+        <div class="nb-pick">
+          <label for="sort-sel" data-n="sort">정렬</label>
+          <select id="sort-sel" class="input">
+            <option value="created" data-n="sort.created">만든 날짜</option>
+            <option value="field" data-n="sort.field">정렬 필드</option>
+            <option value="due" data-n="sort.due">복습 예정</option>
+            <option value="ivl" data-n="sort.ivl">간격</option>
+            <option value="random" data-n="sort.random">무작위</option>
+          </select>
+          <button type="button" class="btn" id="dir-btn"></button>
+        </div>
+      </div>
+    </form>
+
+    <section id="help-pop" class="nb-help" hidden aria-labelledby="help-title">
+      <div class="nb-help-head">
+        <h2 id="help-title" data-n="help.title">검색식 문법</h2>
+        <button type="button" class="btn ghost" id="help-close" data-n="common.close">닫기</button>
+      </div>
+      <p class="muted small" data-n="help.intro">예시를 누르면 검색창에 들어갑니다.</p>
+      <table class="nb-help-table">
+        <thead><tr><th scope="col" data-n="help.col.syntax">식</th><th scope="col" data-n="help.col.meaning">뜻</th></tr></thead>
+        <tbody id="help-body"></tbody>
+      </table>
+    </section>
+
+    <div id="search-error" class="notice error" role="alert" hidden></div>
+
+    <div class="nb-status">
+      <p id="count" class="nb-count" role="status" aria-live="polite" aria-atomic="true"></p>
+    </div>
+
+    <div id="bulk-bar" class="nb-bulk" role="toolbar" aria-labelledby="bulk-count" hidden>
+      <strong id="bulk-count"></strong>
+      <div class="nb-bulk-group">
+        <label for="bulk-tag" class="visually-hidden" data-n="bulk.tag">태그</label>
+        <input id="bulk-tag" class="input" type="text" maxlength="200" data-n-ph="bulk.tag" placeholder="태그" list="tag-list">
+        <button type="button" class="btn" data-op="add_tag" data-n="bulk.addTag">태그 추가</button>
+        <button type="button" class="btn" data-op="remove_tag" data-n="bulk.removeTag">태그 제거</button>
+      </div>
+      <div class="nb-bulk-group">
+        <label for="bulk-deck" class="visually-hidden" data-n="bulk.deck">이동할 덱</label>
+        <select id="bulk-deck" class="input"></select>
+        <button type="button" class="btn" data-op="move" data-n="bulk.move">덱 이동</button>
+      </div>
+      <div class="nb-bulk-group">
+        <button type="button" class="btn" data-op="suspend" data-n="bulk.suspend">정지</button>
+        <button type="button" class="btn" data-op="unsuspend" data-n="bulk.unsuspend">정지 해제</button>
+        <button type="button" class="btn danger" data-op="delete" data-n="bulk.delete">삭제</button>
+        <button type="button" class="btn ghost" id="bulk-clear" data-n="bulk.clear">선택 해제</button>
+      </div>
+    </div>
+
+    <div class="nb-split" id="split">
+      <section class="nb-list" aria-labelledby="list-title">
+        <h2 id="list-title" class="visually-hidden" data-n="list.title">노트 목록</h2>
+        <div class="nb-table-wrap">
+          <table class="nb-table" id="grid" role="grid" aria-multiselectable="true" aria-describedby="grid-hint">
+            <thead>
+              <tr>
+                <th scope="col" class="c-check">
+                  <input type="checkbox" id="check-all" data-n-label="list.selectAll" aria-label="모두 선택">
+                </th>
+                <th scope="col" data-n="col.field">정렬 필드</th>
+                <th scope="col" class="c-deck" data-n="col.deck">덱</th>
+                <th scope="col" class="c-type" data-n="col.type">노트 유형</th>
+                <th scope="col" class="c-tags" data-n="col.tags">태그</th>
+                <th scope="col" class="c-cards" data-n="col.cards">카드</th>
+                <th scope="col" class="c-due" data-n="col.due">예정</th>
+                <th scope="col" class="c-ivl" data-n="col.ivl">간격</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="grid-hint" class="muted small nb-hint" data-n="list.hint">위아래 화살표로 이동하고, Space로 선택하고, Enter로 편집합니다.</p>
+        <div id="empty" class="empty" hidden></div>
+        <nav class="nb-pager" aria-label="페이지" data-n-label="pager.label">
+          <button type="button" class="btn" id="prev-btn" data-n="pager.prev">이전</button>
+          <span id="page-info" class="muted"></span>
+          <button type="button" class="btn" id="next-btn" data-n="pager.next">다음</button>
+          <label for="limit-sel" class="muted small" data-n="pager.size">페이지당</label>
+          <select id="limit-sel" class="input">
+            <option value="50">50</option>
+            <option value="100">100</option>
+            <option value="200">200</option>
+            <option value="500">500</option>
+          </select>
+        </nav>
+      </section>
+
+      <aside id="editor" class="nb-editor" aria-labelledby="editor-title" hidden>
+        <div class="nb-editor-head">
+          <h2 id="editor-title" data-n="edit.title">노트 편집</h2>
+          <button type="button" class="btn ghost" id="editor-close" data-n="common.close">닫기</button>
+        </div>
+        <p id="editor-meta" class="muted small"></p>
+        <div id="editor-error" class="notice error" role="alert" hidden></div>
+        <div class="nb-format" role="toolbar" aria-label="서식" data-n-label="fmt.label">
+          <button type="button" class="btn" data-fmt="bold" data-n="fmt.bold" data-n-title="fmt.boldTip"><b>B</b></button>
+          <button type="button" class="btn" data-fmt="italic" data-n="fmt.italic" data-n-title="fmt.italicTip"><i>I</i></button>
+          <button type="button" class="btn" data-fmt="br" data-n="fmt.br">줄바꿈</button>
+          <button type="button" class="btn" data-fmt="cloze" data-n="fmt.cloze" data-n-title="fmt.clozeTip">cloze</button>
+          <button type="button" class="btn" data-fmt="cloze-same" data-n="fmt.clozeSame" data-n-title="fmt.clozeSameTip">cloze 같은 번호</button>
+        </div>
+        <form id="editor-form" class="nb-form" novalidate>
+          <div id="editor-fields"></div>
+          <div class="field">
+            <label for="tag-input" id="tags-label" data-n="edit.tags">태그</label>
+            <div id="tag-box" class="tag-box"></div>
+          </div>
+          <div class="field">
+            <label for="edit-deck" data-n="edit.deck">덱</label>
+            <select id="edit-deck" class="input"></select>
+          </div>
+          <div class="nb-actions">
+            <button type="submit" class="btn primary" id="save-btn" data-n="edit.save">저장</button>
+            <button type="button" class="btn" id="revert-btn" data-n="edit.revert">되돌리기</button>
+            <button type="button" class="btn danger" id="delete-btn" data-n="edit.delete">삭제</button>
+          </div>
+        </form>
+        <section class="nb-preview" aria-labelledby="preview-title">
+          <h3 id="preview-title" data-n="preview.title">카드 미리보기</h3>
+          <p class="muted small" data-n="preview.note">저장된 내용을 보여 줍니다.</p>
+          <div class="row">
+            <label for="preview-card" class="visually-hidden" data-n="preview.card">카드</label>
+            <select id="preview-card" class="input"></select>
+            <div class="nb-seg" role="group" aria-label="면" data-n-label="preview.side">
+              <button type="button" class="btn" id="side-q" aria-pressed="true" data-n="preview.q">앞면</button>
+              <button type="button" class="btn" id="side-a" aria-pressed="false" data-n="preview.a">뒷면</button>
+            </div>
+          </div>
+          <div id="preview-box" class="nb-preview-box"></div>
+        </section>
+      </aside>
+    </div>
+
+    <datalist id="tag-list"></datalist>
+  </main>
+
+  <div id="toasts" role="status" aria-live="polite"></div>
+  <div id="live" class="visually-hidden" role="status" aria-live="polite"></div>
+
+  <dialog id="add-dialog" aria-labelledby="add-title" class="nb-dialog">
+    <form id="add-form" class="dialog-body" novalidate>
+      <h2 id="add-title" data-n="add.title">노트 추가</h2>
+      <div class="field">
+        <label for="add-type" data-n="add.type">노트 유형</label>
+        <select id="add-type" class="input"></select>
+      </div>
+      <div class="field">
+        <label for="add-deck" data-n="add.deck">덱</label>
+        <select id="add-deck" class="input"></select>
+      </div>
+      <div class="nb-format" role="toolbar" aria-label="서식" data-n-label="fmt.label">
+        <button type="button" class="btn" data-fmt="bold" data-n="fmt.bold"><b>B</b></button>
+        <button type="button" class="btn" data-fmt="italic" data-n="fmt.italic"><i>I</i></button>
+        <button type="button" class="btn" data-fmt="br" data-n="fmt.br">줄바꿈</button>
+        <button type="button" class="btn" data-fmt="cloze" data-n="fmt.cloze">cloze</button>
+        <button type="button" class="btn" data-fmt="cloze-same" data-n="fmt.clozeSame">cloze 같은 번호</button>
+      </div>
+      <div id="add-fields"></div>
+      <div class="field">
+        <label for="add-tags" data-n="edit.tags">태그</label>
+        <input id="add-tags" class="input" type="text" list="tag-list" data-n-ph="add.tagsPh" placeholder="공백으로 구분">
+      </div>
+      <div id="add-error" class="notice error" role="alert" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="add-cancel" data-n="common.cancel">취소</button>
+        <button type="button" class="btn" id="add-more" data-n="add.more">추가 후 계속</button>
+        <button type="submit" class="btn primary" data-n="add.submit">추가</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" class="nb-dialog">
+    <form method="dialog" class="dialog-body" id="confirm-form">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="confirm-no"></button>
+        <button type="button" class="btn danger" id="confirm-yes"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/notes.js"></script>
+</body>
+</html>
