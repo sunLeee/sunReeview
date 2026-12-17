@@ -45,7 +45,7 @@ from sunreeview.web.backend import (
     StudyState,
 )
 from sunreeview.web.paths import UnsafePathError, ensure_safe_path
-from sunreeview.web.security import CARD_CSP, MEDIA_CSP, error_response
+from sunreeview.web.security import CARD_CSP, MEDIA_CSP, BodyTooLargeError, error_response
 
 STATIC_DIR = Path(__file__).parent / "static"
 UPLOAD_PATH = "/api/import/upload"
@@ -188,6 +188,8 @@ class StudyApi:
                     {"error": exc.code, "message": exc.message, "detail": exc.detail},
                     status_code=exc.status,
                 )
+            except BodyTooLargeError:
+                raise  # the security middleware turns this into the 413 answer
             except Exception:
                 # Never the exception text: it may hold a path of this machine.
                 self._logger.exception("study route failed: %s", request.url.path)

@@ -196,7 +196,7 @@ class SecurityPolicy:
         return f"{self.allowed_origin}/?{LAUNCH_PARAM}={quote(value)}"
 
 
-class _BodyTooLarge(Exception):
+class BodyTooLargeError(Exception):
     pass
 
 
@@ -300,7 +300,7 @@ class SecurityMiddleware:
             await self.app(
                 scope, self._limited_receive(receive, policy.body_limit(path)), tracking_send
             )
-        except _BodyTooLarge:
+        except BodyTooLargeError:
             if started:
                 raise
             await self._reject(scope, receive, send, 413, "body_too_large")
@@ -315,7 +315,7 @@ class SecurityMiddleware:
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
                 if seen > limit:
-                    raise _BodyTooLarge
+                    raise BodyTooLargeError
             return message
 
         return limited
