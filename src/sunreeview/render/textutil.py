@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Callable
 
 from sunreeview.render.types import RenderError
 
@@ -117,8 +118,83 @@ def field_is_empty(text: str) -> bool:
     return _EMPTY_FIELD.fullmatch(text) is not None
 
 
-_SOUND = re.compile(r"\[sound:([^\]]+)\]")
+_SOUND_START = "[sound:"
+_TYPE_START = "[[type:"
+
+
+def replace_specials(
+    text: str,
+    sound: Callable[[str], str] | None = None,
+    type_spec: Callable[[str], str] | None = None,
+) -> str:
+    """Replace ``[sound:name]`` and ``[[type:spec]]`` by the callback results.
+
+    A kind without a callback stays as text. The regex form of these two patterns rescans the
+    rest of the text for each opener that never closes, which is quadratic on hostile text.
+    This scan is linear: a closer that is missing after one opener is missing after all later ones.
+    """
+    out: list[str] = []
+    n = len(text)
+    copied = 0
+    # Search positions per kind: a failed type opener may skip type openers up to a newline,
+    # but not the sound openers in between.
+    sound_from = type_from = 0
+    sound_open = sound is not None
+    type_open = type_spec is not None
+    next_sound = next_type = next_nl = -1
+    nl_open = True  # False once no newline is left in the text
+    while sound_open or type_open:
+        if sound_open and next_sound < sound_from:
+            next_sound = text.find(_SOUND_START, sound_from)
+            sound_open = next_sound >= 0
+        if type_open and next_type < type_from:
+            next_type = text.find(_TYPE_START, type_from)
+            type_open = next_type >= 0
+        if not (sound_open or type_open):
+            break
+        if sound_open and (not type_open or next_sound < next_type):
+            at = next_sound
+            start = at + len(_SOUND_START)
+            end = text.find("]", start)
+            if end < 0:
+                sound_open = False
+            elif end == start:  # the name needs one character
+                sound_from = at + 1
+            else:
+                out.append(text[copied:at])
+                out.append(sound(text[start:end]))  # type: ignore[misc]
+                copied = sound_from = type_from = end + 1
+        else:
+            at = next_type
+            start = at + len(_TYPE_START)
+            if nl_open and next_nl < start:
+                next_nl = text.find("\n", start)
+                nl_open = next_nl >= 0
+            limit = next_nl if nl_open else n  # "." of the original pattern skips newlines
+            end = text.find("]]", start + 1, limit)
+            if end >= 0:
+                out.append(text[copied:at])
+                out.append(type_spec(text[start:end]))  # type: ignore[misc]
+                copied = sound_from = type_from = end + 2
+            elif nl_open:
+                type_from = next_nl + 1  # every opener before the newline fails the same way
+            else:
+                type_open = False
+    out.append(text[copied:])
+    return "".join(out)
 
 
 def strip_av_tags(text: str) -> str:
-    return _SOUND.sub("", text)
+    return replace_specials(text, sound=lambda _name: "")
+
+
+def has_type_spec(text: str) -> bool:
+    found = False
+
+    def mark(_spec: str) -> str:
+        nonlocal found
+        found = True
+        return ""
+
+    replace_specials(text, type_spec=mark)
+    return found

@@ -16,6 +16,8 @@ from collections.abc import Callable
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote
 
+from sunreeview.render.textutil import replace_specials
+
 MAX_ATTR_CHARS = 4_000
 MAX_NAME_BYTES = 255
 VIDEO_EXTENSIONS = (".mp4", ".webm", ".mkv", ".mov", ".ogv", ".avi", ".m4v")
@@ -42,10 +44,13 @@ MEDIA_SRC_TAGS = frozenset({"img", "audio", "video", "source"})
 SAFE_DATA_IMAGE = re.compile(r"data:image/(?:png|jpe?g|gif|webp|bmp|avif|svg\+xml)[;,]", re.I)
 SAFE_DATA_CSS = re.compile(r"data:(?:image|font|application/font)[a-z0-9.+/-]*[;,]", re.I)
 _SCHEME = re.compile(r"[a-z][a-z0-9+.\-]*:", re.I)
-_SOUND_OR_TYPE = re.compile(r"\[sound:([^\]]+)\]|\[\[type:(.+?)\]\]")
 _CSS_URL = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)""", re.I)
 _CSS_IMPORT = re.compile(r"@import\b[^;{}]*;?", re.I)
-_CSS_BAD = re.compile(r"expression\s*\(|-moz-binding|behavior\s*:|javascript:|vbscript:", re.I)
+# image-set() and src() take a bare string URL, which the url() rewrite would not see.
+_CSS_BAD = re.compile(
+    r"expression\s*\(|-moz-binding|behavior\s*:|javascript:|vbscript:|image-set\s*\(|(?<![\w-])src\s*\(",
+    re.I,
+)
 _CSS_ESCAPE = re.compile(r"\\([0-9a-fA-F]{1,6})\s?")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _STRIP_SPACE = re.compile(r"[\x00-\x20]+")
@@ -54,9 +59,15 @@ _STRIP_SPACE = re.compile(r"[\x00-\x20]+")
 class MediaRewriter:
     """Checks media names and builds their URLs. Collects the names in first-use order."""
 
-    def __init__(self, media_base: str, warn: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        media_base: str,
+        warn: Callable[[str], None],
+        charge: Callable[[int], None] | None = None,
+    ) -> None:
         self.media_base = media_base
         self.warn = warn
+        self.charge = charge  # counts the output that markup expansion adds
         self.refs: dict[str, None] = {}
 
     @staticmethod
@@ -101,7 +112,10 @@ class MediaRewriter:
         if url is None:
             return ""
         tag = "video" if name.lower().endswith(VIDEO_EXTENSIONS) else "audio"
-        return f'<{tag} class="sound" controls preload="none" src="{html.escape(url)}"></{tag}>'
+        markup = f'<{tag} class="sound" controls preload="none" src="{html.escape(url)}"></{tag}>'
+        if self.charge is not None:
+            self.charge(len(markup))
+        return markup
 
 
 def _risky(css: str) -> bool:
@@ -173,15 +187,16 @@ class _Sanitizer(HTMLParser):
         text = "".join(self.text)
         self.text = []
         if "[" in text:
-            text = _SOUND_OR_TYPE.sub(self._replace_special, text)
+            text = replace_specials(text, self._sound, self._type)
         self.out.append(text)
 
-    def _replace_special(self, match: re.Match[str]) -> str:
-        if match.group(1) is not None:
-            return self.media.sound_markup(match.group(1))
+    def _sound(self, name: str) -> str:
+        return self.media.sound_markup(name)
+
+    def _type(self, spec: str) -> str:
         if self.type_resolver is None:
-            return match.group(0)
-        return self.type_resolver(html.unescape(match.group(2)))
+            return f"[[type:{spec}]]"
+        return self.type_resolver(html.unescape(spec))
 
     def handle_data(self, data: str) -> None:
         if self.skip_name is not None:
@@ -310,6 +325,19 @@ def sanitize_html(
 ) -> str:
     """Normalize card HTML to the allowlist. ``type_resolver`` maps a ``[[type:..]]`` spec to
     safe markup; without it the placeholders stay as text."""
+    # The standard parser rescans the whole rest of the text for each opener that never closes,
+    # which is quadratic on "<a <a <a ..." and "<!--x> <!--x> ...". Such openers are plain text:
+    # no "<" after the last ">" can open a complete tag, no "<!--" after the last "-->" can
+    # open a complete comment and no "<![" after the last "]>" can open a marked section.
+    last_comment = text.rfind("-->") + 3 if "-->" in text else 0
+    if "<!--" in text[last_comment:]:
+        text = text[:last_comment] + text[last_comment:].replace("<!--", "&lt;!--")
+    last_section = text.rfind("]>") + 2 if "]>" in text else 0
+    if "<![" in text[last_section:]:
+        text = text[:last_section] + text[last_section:].replace("<![", "&lt;![")
+    last_gt = text.rfind(">") + 1
+    if "<" in text[last_gt:]:
+        text = text[:last_gt] + text[last_gt:].replace("<", "&lt;")
     parser = _Sanitizer(media, type_resolver)
     parser.feed(text)
     return parser.finish()
