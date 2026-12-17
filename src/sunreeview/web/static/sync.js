@@ -625,6 +625,8 @@
     $("demo-panel").hidden = true;
     if (!status) {
       if (S.loadError) {
+        // Local-only build: the permanent public warning still shows, in the otherwise empty card.
+        $("status-card").append(h("p", { class: "notice warn public-note", id: "public-warning" }, t("warn.public")));
         $("notice-area").append(noticeNode(S.loadError));
         $("view").append(h("button", { type: "button", class: "btn", onclick: refresh }, t("common.retry")));
       } else {
