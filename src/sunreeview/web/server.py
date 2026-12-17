@@ -264,10 +264,10 @@ def _serve(
 ) -> int:
     sync_backend = None
     if demo and backend is None:
-        from sunreeview.web.demo_settings import DemoSettingsBackend
+        from sunreeview.web.demo_actions import DemoActionsBackend
         from sunreeview.web.demo_sync import DemoSyncBackend
 
-        backend = DemoSettingsBackend()
+        backend = DemoActionsBackend()
         sync_backend = DemoSyncBackend()
     lock = InstanceLock(data_dir)
     if not lock.acquire():

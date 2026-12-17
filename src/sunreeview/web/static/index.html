@@ -1,28 +1,46 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f6fa">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1117">
   <title>sunReeview</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <!-- Inline data: icon. A browser fetches the favicon without the session cookie, so a
+       /static/ link would be a 401 by design; img-src allows data:. Keep it equal to favicon.svg. -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='4.6'%20fill='%23fde68a'/%3E%3Cg%20fill='none'%20stroke='%23fde68a'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6.6%2012.6A10%2010%200%200%201%2025.4%2012.6M26.6%209.3L25.4%2012.6L22.4%2010.8'/%3E%3Cpath%20d='M25.4%2019.4A10%2010%200%200%201%206.6%2019.4M5.4%2022.7L6.6%2019.4L9.6%2021.2'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/decks_manage.css">
 </head>
 <body>
   <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
 
-  <header class="topbar">
-    <a class="brand" href="#/" aria-label="sunReeview">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">sunReeview</span>
-    </a>
-    <nav class="topbar-actions">
-      <a class="btn ghost" href="/static/notes.html" id="open-notes">노트 · Notes</a>
-      <a class="btn ghost" href="/stats" id="open-stats">통계 · Stats</a>
-      <button type="button" class="btn ghost" id="open-import" data-i18n="nav.import">Import</button>
-      <button type="button" class="btn ghost" id="open-settings" data-i18n="nav.settings">Settings</button>
-    </nav>
+  <header class="topbar" id="topbar">
+    <div class="topbar-in">
+      <a class="brand" href="#/" aria-label="sunReeview">
+        <img class="brand-mark" src="/static/favicon.svg" alt="" width="26" height="26">
+        <span class="brand-name">sunReeview</span>
+      </a>
+      <nav class="topbar-actions">
+        <span class="streak" id="streak" hidden>
+          <span data-icon="sun"></span>
+          <span class="streak-full" id="streak-full"></span>
+          <span class="streak-short" id="streak-short" aria-hidden="true"></span>
+        </span>
+        <a class="btn ghost" href="/static/notes.html" id="open-notes">노트 · Notes</a>
+        <a class="btn ghost" href="/stats" id="open-stats">통계 · Stats</a>
+        <button type="button" class="btn ghost" id="open-import">
+          <span data-icon="upload"></span><span class="collapse-sm" data-i18n="nav.import">Import</span>
+        </button>
+        <button type="button" class="btn ghost" id="open-shortcuts" aria-haspopup="dialog">
+          <span data-icon="keyboard"></span><span class="collapse-sm" data-i18n="nav.shortcuts">Shortcuts</span>
+        </button>
+        <button type="button" class="btn ghost" id="open-settings">
+          <span data-icon="cog"></span><span class="collapse-sm" data-i18n="nav.settings">Settings</span>
+        </button>
+      </nav>
+    </div>
   </header>
 
   <main id="main" tabindex="-1"></main>
@@ -31,15 +49,24 @@
 
   <dialog id="import-dialog" aria-labelledby="import-title">
     <form method="dialog" class="dialog-body" id="import-form">
-      <h2 id="import-title" data-i18n="import.title">Import</h2>
+      <div class="dialog-head">
+        <h2 id="import-title" tabindex="-1" data-i18n="import.title">Import</h2>
+        <button type="button" class="btn ghost icon-only" id="import-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
 
       <div id="import-start">
         <p class="muted" data-i18n="import.intro">Choose a file. The format is detected automatically.</p>
         <div class="dropzone" id="dropzone">
           <input type="file" id="import-file" class="visually-hidden"
                  accept=".apkg,.csv,.tsv,.txt,.json,.zip">
+          <span class="dz-icon" data-icon="upload" data-size="48"></span>
           <label for="import-file" class="btn primary" data-i18n="import.choose">Choose file</label>
-          <span class="muted" data-i18n="import.drop">or drop a file here</span>
+          <span class="muted dz-drop" data-i18n="import.drop">or drop a file here</span>
+          <ul class="chips" aria-hidden="true">
+            <li class="chip">.apkg</li><li class="chip">.csv</li><li class="chip">.tsv</li><li class="chip">.json</li>
+          </ul>
         </div>
         <p class="muted small" data-i18n="import.formats">Supported formats.</p>
         <details class="path-import">
@@ -47,15 +74,21 @@
           <label for="import-path" class="small" data-i18n="import.pathLabel">Path on this computer</label>
           <div class="row">
             <input type="text" id="import-path" class="input" autocomplete="off" spellcheck="false"
-                   maxlength="4096" placeholder="/home/me/decks/french">
-            <button type="button" class="btn" id="import-path-go" data-i18n="import.pathButton">Import</button>
+                   maxlength="4096" placeholder="/home/me/decks/french"
+                   aria-describedby="import-path-error">
+            <button type="button" class="btn" id="import-path-go" disabled
+                    data-i18n="import.pathButton">Import</button>
           </div>
+          <p class="field-error" id="import-path-error" role="alert" hidden></p>
         </details>
       </div>
 
-      <div id="import-working" class="working" hidden>
-        <span class="spinner" aria-hidden="true"></span>
-        <span data-i18n="import.working">Importing...</span>
+      <div id="import-working" class="working" role="status" hidden>
+        <div class="working-text">
+          <span data-i18n="import.working">Importing...</span>
+          <span class="working-file small muted" id="import-file-name"></span>
+        </div>
+        <div class="bar" aria-hidden="true"><span class="bar-fill"></span></div>
       </div>
 
       <div id="import-error" class="notice error" role="alert" hidden></div>
@@ -69,30 +102,112 @@
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form method="dialog" class="dialog-body">
-      <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
-      <div class="field">
-        <label for="set-lang" data-i18n="settings.language">Language</label>
-        <select id="set-lang" class="input">
-          <option value="auto" data-i18n="settings.auto">Automatic</option>
-          <option value="en">English</option>
-          <option value="ko">한국어</option>
-        </select>
+      <div class="dialog-head">
+        <h2 id="settings-title" tabindex="-1" data-i18n="settings.title">Settings</h2>
+        <button type="button" class="btn ghost icon-only" id="settings-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
       </div>
-      <div class="field">
-        <label for="set-theme" data-i18n="settings.theme">Theme</label>
-        <select id="set-theme" class="input">
-          <option value="auto" data-i18n="settings.auto">Automatic</option>
-          <option value="light" data-i18n="settings.light">Light</option>
-          <option value="dark" data-i18n="settings.dark">Dark</option>
-        </select>
+      <div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label" id="set-lang-label" data-i18n="settings.language">Language</div>
+            <div class="setting-hint" data-i18n="settings.languageHint">The language of the app.</div>
+          </div>
+          <div class="seg" id="set-lang" role="radiogroup" aria-labelledby="set-lang-label">
+            <label><input type="radio" name="lang" value="auto"><span data-i18n="settings.auto">Automatic</span></label>
+            <label><input type="radio" name="lang" value="en"><span>English</span></label>
+            <label><input type="radio" name="lang" value="ko"><span>한국어</span></label>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label" id="set-theme-label" data-i18n="settings.theme">Theme</div>
+            <div class="setting-hint" data-i18n="settings.themeHint">Light, dark or the system setting.</div>
+          </div>
+          <div class="seg" id="set-theme" role="radiogroup" aria-labelledby="set-theme-label">
+            <label><input type="radio" name="theme" value="auto"><span data-i18n="settings.auto">Automatic</span></label>
+            <label><input type="radio" name="theme" value="light"><span data-i18n="settings.light">Light</span></label>
+            <label><input type="radio" name="theme" value="dark"><span data-i18n="settings.dark">Dark</span></label>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label" id="set-keys-label" data-i18n="settings.answerKeys">Rating keys</div>
+            <div class="setting-hint" data-i18n="settings.answerKeysHint">Click a box and press a key.</div>
+            <p class="field-error" id="set-keys-error" role="alert" hidden></p>
+          </div>
+          <div class="key-fields" id="set-keys" role="group" aria-labelledby="set-keys-label"></div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label" data-i18n="settings.shortcutHelp">Keyboard shortcuts</div>
+            <div class="setting-hint" data-i18n="settings.shortcutHelpHint">Press ? on any screen.</div>
+          </div>
+          <button type="button" class="btn" id="settings-shortcuts" data-i18n="nav.shortcuts">Shortcuts</button>
+        </div>
       </div>
       <div class="dialog-actions">
-        <button type="submit" class="btn primary" data-i18n="common.close">Close</button>
+        <button type="submit" class="btn" data-i18n="common.close">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" class="wide">
+    <form method="dialog" class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="shortcuts-title" tabindex="-1" data-i18n="shortcuts.title">Keyboard shortcuts</h2>
+        <button type="button" class="btn ghost icon-only" id="shortcuts-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <p class="muted small" data-i18n="shortcuts.intro">The keys of the Anki reviewer.</p>
+      <div id="shortcuts-body"></div>
+      <div class="dialog-actions">
+        <button type="submit" class="btn" data-i18n="common.close">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="info-dialog" aria-labelledby="info-title" class="wide">
+    <form method="dialog" class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="info-title" tabindex="-1" data-i18n="info.title">Card info</h2>
+        <button type="button" class="btn ghost icon-only" id="info-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div id="info-body"></div>
+      <div class="dialog-actions">
+        <button type="submit" class="btn" data-i18n="common.close">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="due-dialog" aria-labelledby="due-title">
+    <form method="dialog" class="dialog-body" id="due-form">
+      <div class="dialog-head">
+        <h2 id="due-title" tabindex="-1" data-i18n="due.title">Set due date</h2>
+        <button type="button" class="btn ghost icon-only" id="due-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="field">
+        <label for="due-spec" data-i18n="due.label">Days from today</label>
+        <input type="text" id="due-spec" class="input" autocomplete="off" spellcheck="false"
+               maxlength="10" inputmode="text" aria-describedby="due-hint due-error">
+        <p class="muted small" id="due-hint" data-i18n="due.hint">0 is today, 3 is in 3 days, 1-7 picks a day at random, 3! also sets the interval.</p>
+        <p class="field-error" id="due-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="due-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="due-ok" data-i18n="due.ok">Set</button>
       </div>
     </form>
   </dialog>
 
   <script src="/static/i18n.js"></script>
+  <script src="/static/shortcuts.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/decks_manage.js"></script>
 </body>

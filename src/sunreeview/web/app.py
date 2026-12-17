@@ -40,6 +40,7 @@ from sunreeview.web.security import (
 )
 from sunreeview.web.settings_api import SettingsApi
 from sunreeview.web.stats_api import StatsApi
+from sunreeview.web.study_actions import action_routes
 from sunreeview.web.study_api import DEFAULT_MAX_UPLOAD_BYTES, UPLOAD_PATH, StudyApi
 from sunreeview.web.sync_api import SyncApi, SyncBackend
 
@@ -149,6 +150,7 @@ def create_app(
         *extra_routes,
         *StatsApi(backend, logger=policy.logger).routes(),
         *SyncApi(sync_backend, logger=policy.logger).routes(),
+        *action_routes(study),
     ]
     if backend is None:
         routes.append(Route("/media/{path:path}", media, methods=["GET"]))

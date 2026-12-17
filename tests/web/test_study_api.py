@@ -204,6 +204,16 @@ def test_start_page_static_files_and_media(api: TestClient) -> None:
     assert api.get("/api/media/a%2Fb.png").status_code == 403
 
 
+def test_icon_link_needs_no_cookie_and_static_files_keep_their_token_rule(
+    api: TestClient, app_without_cookie: TestClient
+) -> None:
+    # A browser fetches the page icon without the session cookie, so the link is a data: URI
+    # (img-src allows it) and /static/ stays behind the token.
+    page = api.get("/").text
+    assert 'rel="icon" type="image/svg+xml" href="data:image/svg+xml,' in page
+    assert app_without_cookie.get("/static/favicon.svg").status_code == 401
+
+
 def test_without_a_backend_the_api_says_503() -> None:
     app = create_app(port=PORT)
     for client in _client_for(app):
