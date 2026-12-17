@@ -63,11 +63,17 @@
       "login.error": "로그인 확인에 실패했습니다.",
       "login.newCode": "새 코드 받기",
       "consent.title": "수집 항목에 동의",
-      "consent.intro": "동기화를 켜면 아래 9개 항목만 운영자에게 보냅니다. 하나씩 읽고 확인해 주세요.",
+      "consent.public.title": "학습 기록은 인터넷에 공개됩니다",
+      "consent.public.l1": "인터넷의 누구나 읽을 수 있습니다. 다른 학습자도 읽습니다.",
+      "consent.public.l2": "공개 저장소의 git 이력에 영구히 남습니다. 삭제를 요청해도 이력에서 지울 수 없습니다.",
+      "consent.public.l3": "GitHub 숫자 id와 로그인 이름이 함께 공개됩니다. 가명이 아닙니다.",
+      "consent.public.l4": "로그인 권한 public_repo는 내 모든 공개 저장소에 쓰기를 줍니다.",
+      "consent.public.l5": "동의하지 않아도 로그인 없이 이 컴퓨터에서 학습할 수 있습니다.",
+      "consent.intro": "동기화를 켜면 아래 9개 항목만 공개 기록 저장소로 보냅니다. 하나씩 읽고 확인해 주세요.",
       "consent.outdated": "수집 항목이 바뀌었습니다. 새 동의가 있을 때까지 보내지 않습니다. 학습은 계속할 수 있습니다.",
       "consent.version": "동의 문구 버전 {v}",
       "consent.who.title": "누가 보는가",
-      "consent.who.body": "운영자와 릴레이 운영자만 봅니다. 인터넷의 다른 사람에게는 공개되지 않습니다.",
+      "consent.who.body": "인터넷의 누구나 봅니다. 운영자도 봅니다. 공개 저장소이므로 비공개가 아닙니다.",
       "consent.never.title": "수집하지 않는 것",
       "consent.never.body": "카드 본문 수정, 자유 입력 글, 장치 이름, 위치, IP 주소는 보내지 않습니다.",
       "consent.items": "수집 항목 9개",
@@ -129,7 +135,7 @@
       "off.sendThenOff": "지금 보내고 끄기",
       "off.off": "보내지 않고 끄기",
       "erase.title": "내 데이터 삭제",
-      "erase.body": "운영자에게 내 기록의 삭제를 요청합니다. 운영자가 확인한 뒤 처리하므로 바로 지워지지 않습니다.",
+      "erase.body": "운영자에게 내 기록의 삭제를 요청합니다. 운영자가 확인한 뒤 처리하므로 바로 지워지지 않습니다. 이미 공개된 이력과 다른 사람의 복사본에서는 지울 수 없습니다.",
       "erase.limit": "삭제한 뒤에도 운영자의 백업과 git 이력에는 남을 수 있습니다.",
       "erase.button": "삭제 요청...",
       "erase.step1": "삭제를 요청할까요?",
@@ -231,11 +237,17 @@
       "login.error": "Could not check the login.",
       "login.newCode": "Get a new code",
       "consent.title": "Consent to the collected items",
-      "consent.intro": "When sync is on, only the nine items below are sent to the operator. Read each one and confirm it.",
+      "consent.public.title": "Your study records are public on the internet",
+      "consent.public.l1": "Anyone on the internet can read them. Other learners can read them too.",
+      "consent.public.l2": "They stay in the git history of a public repository for good. Even if you ask for deletion, history cannot be erased.",
+      "consent.public.l3": "Your GitHub numeric id and login name are shown with them. They are not a pseudonym.",
+      "consent.public.l4": "The public_repo permission lets this app write to all your public repositories.",
+      "consent.public.l5": "If you do not consent, you can still study on this computer without logging in.",
+      "consent.intro": "When sync is on, only the nine items below go to the public records repository. Read each one and confirm it.",
       "consent.outdated": "The collected items changed. Nothing is sent until you consent again. You can keep studying.",
       "consent.version": "Consent text version {v}",
       "consent.who.title": "Who can see it",
-      "consent.who.body": "Only the operator and the relay operator. It is not public.",
+      "consent.who.body": "Anyone on the internet, and the operator. The repository is public, not private.",
       "consent.never.title": "What is not collected",
       "consent.never.body": "Edits to card text, free text you type, device names, location and IP addresses are never sent.",
       "consent.items": "Nine collected items",
@@ -297,7 +309,7 @@
       "off.sendThenOff": "Send now, then turn off",
       "off.off": "Turn off without sending",
       "erase.title": "Delete my data",
-      "erase.body": "This asks the operator to delete your records. The operator checks and then does it, so it is not instant.",
+      "erase.body": "This asks the operator to delete your records. The operator checks and then does it, so it is not instant. History that is already public, and copies others made, cannot be erased.",
       "erase.limit": "Copies may remain in the operator's backups and git history.",
       "erase.button": "Request erasure...",
       "erase.step1": "Request erasure?",
@@ -721,6 +733,10 @@
 
   function consentView(state) {
     var wrap = h("section", { class: "panel consent", "aria-labelledby": "consent-title" });
+    /* Profile P: the public warning is the first thing on the page, never collapsed. */
+    wrap.append(h("div", { class: "notice warn consent-public", role: "alert", id: "consent-public" },
+      h("h3", { class: "consent-public-title" }, t("consent.public.title")),
+      h("ul", {}, ["l1", "l2", "l3", "l4", "l5"].map(function (k) { return h("li", {}, t("consent.public." + k)); }))));
     wrap.append(h("h2", { id: "consent-title" }, t("consent.title")));
     if (state === "consent_outdated") { wrap.append(h("p", { class: "notice warn" }, t("consent.outdated"))); }
     var data = S.consent;
