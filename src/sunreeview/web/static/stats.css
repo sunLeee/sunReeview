@@ -49,6 +49,7 @@
 .hit:hover { fill: var(--surface-2); opacity: 0.6; }
 .zero-mark { fill: var(--muted); opacity: 0.8; }
 .center-num { fill: var(--text); font-size: 26px; font-weight: 700; text-anchor: middle; }
+.center-num.long { font-size: 17px; }
 .center-sub { fill: var(--muted); font-size: 11px; text-anchor: middle; }
 .row-label { fill: var(--text); font-size: 13px; font-weight: 600; }
 .row-value { fill: var(--text); font-size: 12px; }

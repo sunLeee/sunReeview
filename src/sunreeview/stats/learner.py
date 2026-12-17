@@ -196,6 +196,7 @@ def _today_summary(
         "learn": buckets.get("learn", 0),
         "review": buckets.get("review", 0),
         "passed": passed,
+        "judged": judged,  # answers behind ``accuracy`` (cram answers are not in it)
         "accuracy": _rate(passed, judged),
         "ms_total": ms_total,
         "ms_avg": round(ms_total / answers) if answers else None,

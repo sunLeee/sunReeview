@@ -295,7 +295,7 @@
 
   /* A stacked bar chart. items: [{label, name, parts: [{cls, label, value}]}]. */
   function barChart(chart, items, o) {
-    var W = 640, H = 220, m = { l: 34, r: 6, t: 10, b: 24 };
+    var W = 640, H = 220, m = { l: 34, r: 6, t: 10, b: 30 };
     var pw = W - m.l - m.r, ph = H - m.t - m.b;
     var totals = items.map(function (it) {
       return it.parts.reduce(function (a, p) { return a + p.value; }, 0);
@@ -491,7 +491,8 @@
       });
       svg.append(path);
     });
-    svg.append(s("text", { class: "center-num", x: c, y: c + 6 }, st.total));
+    svg.append(s("text", { class: st.total > 99999 ? "center-num long" : "center-num", x: c, y: c + 6 },
+      st.total));
     svg.append(s("text", { class: "center-sub", x: c, y: c + 24 }, t("state.total")));
     chart.wrap.append(h("div", { class: "donut-row" }, h("div", { class: "donut" }, svg),
       legend(STATES.map(function (x) {
@@ -530,7 +531,7 @@
       statCard(t("today.answers"), td.answers,
         t("today.answers.sub", { new: td.new, learn: td.learn, review: td.review })),
       statCard(t("today.accuracy"), td.accuracy === null ? "—" : pct(td.accuracy),
-        td.answers === 0 ? "" : t("today.accuracy.sub", { n: td.answers, p: td.passed })),
+        td.judged === 0 ? "" : t("today.accuracy.sub", { n: td.judged, p: td.passed })),
       statCard(t("today.time"), td.answers === 0 ? "—" : duration(td.ms_total),
         td.ms_avg === null ? "" : t("today.time.sub", { avg: seconds(td.ms_avg) })),
       statCard(t("today.streak"), t("today.streak.value", { n: st.current }),
@@ -606,12 +607,17 @@
     main.replaceChildren.apply(main, parts);
   }
 
+  var loadNo = 0;
+
   function load() {
     var query = state.deck === "all" ? "" : "?deck=" + encodeURIComponent(state.deck);
+    var mine = ++loadNo; /* a slower, older answer must not overwrite a newer deck */
     request("/api/stats" + query).then(function (data) {
+      if (mine !== loadNo) { return; }
       state.data = data;
       render();
     }, function (error) {
+      if (mine !== loadNo) { return; }
       main.className = "stats-main";
       main.replaceChildren(head(), errorNote(error));
     });

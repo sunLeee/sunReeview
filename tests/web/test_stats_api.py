@@ -29,6 +29,7 @@ TODAY_KEYS = {
     "learn",
     "review",
     "passed",
+    "judged",
     "accuracy",
     "ms_total",
     "ms_avg",
