@@ -9,7 +9,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import inspect
+import json
 import re
+from importlib import resources
 
 import pytest
 from hypothesis import given, settings
@@ -217,7 +219,7 @@ def test_card_key_forms_and_parsing() -> None:
     parsed = ids.parse_card_key(f"{NID}-t9f3a1c07")
     assert parsed == ids.CardKey(NID, template_id="9f3a1c07")
     assert parsed.suffix == "t9f3a1c07"
-    assert ids.parse_card_key(f"{NID}-c999").cloze == 999
+    assert ids.parse_card_key(f"{NID}-c500").cloze == 500
     assert ids.note_of_card_key(f"{NID}-c1") == NID
     assert ids.card_key_from_bs(NID, "t5d0e77b2") == f"{NID}-t5d0e77b2"
     assert ids.card_key_from_bs(NID, "c2") == f"{NID}-c2"
@@ -231,6 +233,9 @@ def test_card_key_forms_and_parsing() -> None:
         NID,
         f"{NID}-",
         f"{NID}-c0",
+        f"{NID}-c501",
+        f"{NID}-c600",
+        f"{NID}-c999",
         f"{NID}-c1000",
         f"{NID}-c01",
         f"{NID}-t9F3A1C07",
@@ -255,6 +260,8 @@ def test_card_key_constructor_validates() -> None:
         {},
         {"template_id": "9f3a1c07", "cloze": 1},
         {"cloze": 0},
+        {"cloze": 501},
+        {"cloze": 999},
         {"cloze": 1000},
         {"cloze": True},
         {"template_id": "XYZ"},
@@ -263,6 +270,48 @@ def test_card_key_constructor_validates() -> None:
             ids.card_key(NID, **kwargs)  # type: ignore[arg-type]
     with pytest.raises(ids.IdError):
         ids.card_key("bad", cloze=1)
+
+
+def test_cloze_upper_bound_is_500_in_code_and_schema() -> None:
+    """CI-13: numbers 1-500 are valid and 501 and above are not, in every form."""
+    assert (ids.CLOZE_MIN, ids.CLOZE_MAX) == (1, 500)
+    for n in (1, 9, 10, 99, 100, 101, 499, 500):
+        assert ids.is_card_key(f"{NID}-c{n}"), n
+        assert ids.BS_ITEM_RE.fullmatch(f"c{n}"), n
+        assert ids.card_key(NID, cloze=n) == f"{NID}-c{n}"
+        assert ids.card_key_from_bs(NID, f"c{n}") == f"{NID}-c{n}"
+    for n in (0, 501, 509, 510, 599, 600, 999, 1000, 1099):
+        assert not ids.is_card_key(f"{NID}-c{n}"), n
+        assert not ids.BS_ITEM_RE.fullmatch(f"c{n}"), n
+        with pytest.raises(ids.IdError):
+            ids.card_key_from_bs(NID, f"c{n}")
+    with pytest.raises(ids.IdError, match="1-500"):
+        ids.card_key(NID, cloze=501)
+    schema = json.loads(
+        resources.files("sunreeview.schema").joinpath("common.schema.json").read_text("utf-8")
+    )
+    patterns = [re.compile(schema["$defs"][name]["pattern"]) for name in ("card_key", "bs_item")]
+    for n in range(0, 1100):
+        valid = 1 <= n <= 500
+        assert bool(patterns[0].fullmatch(f"{NID}-c{n}")) is valid, n
+        assert bool(patterns[1].fullmatch(f"c{n}")) is valid, n
+        assert bool(ids.CARD_KEY_RE.fullmatch(f"{NID}-c{n}")) is valid, n
+        assert bool(ids.BS_ITEM_RE.fullmatch(f"c{n}")) is valid, n
+
+
+def test_merge_cloze_number_folds_501_and_up_into_c500() -> None:
+    """CI-13: the importer maps 501+ to c500 and reports it; 500 itself is not a merge."""
+    assert ids.merge_cloze_number(1) == (1, False)
+    assert ids.merge_cloze_number(499) == (499, False)
+    assert ids.merge_cloze_number(500) == (500, False)
+    assert ids.merge_cloze_number(501) == (500, True)
+    assert ids.merge_cloze_number(999) == (500, True)
+    assert ids.merge_cloze_number(10**6) == (500, True)
+    merged, _ = ids.merge_cloze_number(777)
+    assert ids.card_key(NID, cloze=merged) == f"{NID}-c500"
+    for bad in (0, -1, True, 1.5, "3"):
+        with pytest.raises(ids.IdError):
+            ids.merge_cloze_number(bad)  # type: ignore[arg-type]
 
 
 def test_bs_item_form() -> None:
@@ -276,7 +325,7 @@ def test_bs_item_form() -> None:
 @given(
     st.text(alphabet="abcdefghijklmnopqrstuvwxyz234567", min_size=16, max_size=16),
     st.one_of(
-        st.integers(1, 999).map(lambda n: ("c", n)),
+        st.integers(1, 500).map(lambda n: ("c", n)),
         st.text(alphabet="0123456789abcdef", min_size=8, max_size=8).map(lambda t: ("t", t)),
     ),
 )

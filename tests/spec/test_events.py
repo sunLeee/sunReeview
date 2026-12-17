@@ -1320,7 +1320,7 @@ card_keys = st.builds(
     note_ids,
     st.one_of(
         st.text(HEX, min_size=8, max_size=8).map(lambda t: "t" + t),
-        st.integers(1, 999).map(lambda n: f"c{n}"),
+        st.integers(1, 500).map(lambda n: f"c{n}"),
     ),
 )
 event_refs = st.builds(

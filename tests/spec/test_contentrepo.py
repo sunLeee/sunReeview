@@ -657,6 +657,42 @@ def test_media_names_are_nfc_lowercase_and_collisions_get_a_hash_suffix() -> Non
             cr.media_relpath(bad)
 
 
+def test_plan_media_names_uses_the_fold_of_the_collision_check() -> None:
+    """CI-52: ``str.lower`` keeps ``\u00df`` but casefold maps it to ``ss``. One rule for both."""
+    sha = lambda b: hashlib.sha1(b).hexdigest()[:8]  # noqa: E731
+    assert "\u00df.png".lower() != "ss.png" and "\u00df.png".casefold() == "ss.png"
+    # Different content: both get the suffix, so neither stored name folds to the other.
+    plan = cr.plan_media_names([("\u00df.png", b"one"), ("ss.png", b"two")])
+    assert plan == {"\u00df.png": f"\u00df-{sha(b'one')}.png", "ss.png": f"ss-{sha(b'two')}.png"}
+    assert cr.find_case_collisions(f"media/{v}" for v in plan.values()) == []
+    assert cr.plan_media_names([("ss.png", b"two"), ("\u00df.png", b"one")]) == plan
+    # Same content: one file, named by the smallest normalised name, in any input order.
+    for items in (
+        [("\u00df.png", b"x"), ("ss.png", b"x")],
+        [("ss.png", b"x"), ("\u00df.png", b"x")],
+        [("SS.PNG", b"x"), ("\u1e9e.png", b"x")],
+    ):
+        one = cr.plan_media_names(items)
+        assert set(one.values()) == {"ss.png"}, one
+    # Three names in one group: the same content shares the stored name after the suffix.
+    three = cr.plan_media_names([("\u00df.png", b"x"), ("ss.png", b"x"), ("SS.png", b"y")])
+    assert three["\u00df.png"] == three["ss.png"] == f"ss-{sha(b'x')}.png"
+    assert three["SS.png"] == f"ss-{sha(b'y')}.png"
+    assert cr.find_case_collisions(f"media/{v}" for v in set(three.values())) == []
+    # Every plan is a legal tree: check_tree-style collision check finds nothing.
+    for stored in (plan, three):
+        cr.check_no_case_collisions(f"media/{v}" for v in set(stored.values()))
+
+
+def test_plan_media_names_never_returns_two_names_that_fold_together() -> None:
+    names = ["a.png", "A.PNG", "\u00df.png", "SS.png", "\u03c3.txt", "\u03a3.txt", "\u03c2.txt"]
+    for payload in ({}, {n: n.encode() for n in names}):
+        items = [(n, payload.get(n, b"same")) for n in names]
+        plan = cr.plan_media_names(items)
+        assert cr.plan_media_names(list(reversed(items))) == plan
+        cr.check_no_case_collisions(f"media/{v}" for v in set(plan.values()))
+
+
 # ---------------------------------------------------------------------------
 # aliases.json (4.4)
 # ---------------------------------------------------------------------------

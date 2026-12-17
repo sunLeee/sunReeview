@@ -360,36 +360,53 @@ def _suffixed(name: str, data: bytes) -> str:
 def plan_media_names(items: Sequence[tuple[str, bytes]]) -> dict[str, str]:
     """Map original media names to their stored names (4.2 rule 4).
 
-    Names are NFC and lowercase. If several different files share one normalised name,
-    every one of them gets ``stem-<sha1 first 8>.ext`` (sha1 of the file content), so the
-    result does not depend on the order of ``items``. Files with the same name and the same
-    content share one stored file. A name over 120 bytes or a Windows reserved name also
-    gets the suffix. The hash is taken over content because the contract does not say.
+    Names are NFC and lowercase. One rule decides which names clash: the fold of
+    ``find_case_collisions`` (NFC, casefold, NFC). Names with the same fold are one group,
+    so ``\u00df.png`` and ``ss.png`` are in one group although ``str.lower`` keeps them apart
+    (CI-52). If a group holds several contents, every file in it gets
+    ``stem-<sha1 first 8>.ext`` (sha1 of the file content), so the result does not depend on
+    the order of ``items``. Files of one group with the same content share one stored file,
+    named by the smallest normalised name of the group for that content. A name over
+    120 bytes or a Windows reserved name also gets the suffix. The hash is taken over content
+    because the contract does not say. No two stored names may share a fold.
     """
-    normalised: dict[str, str] = {}
-    contents: dict[str, dict[str, bytes]] = {}
+    folds: dict[str, str] = {}
     sha1_of: dict[str, str] = {}
     data_of: dict[str, bytes] = {}
+    group_contents: dict[str, set[str]] = {}
+    group_unsafe: dict[str, bool] = {}
+    canonical: dict[tuple[str, str], str] = {}
     for original, data in items:
         sha1 = hashlib.sha1(data, usedforsecurity=False).hexdigest()
         if sha1_of.setdefault(original, sha1) != sha1:
             raise RepoPathError(f"media name {original!r} is given twice with different content")
+        if original in data_of:
+            continue
         data_of[original] = data
         norm = normalize_media_name(original)
-        normalised[original] = norm
-        contents.setdefault(norm, {})[sha1] = data
+        fold = _fold(norm)
+        folds[original] = fold
+        group_contents.setdefault(fold, set()).add(sha1)
+        if len(norm.encode("utf-8")) > MEDIA_NAME_MAX_BYTES or is_reserved_name(norm):
+            group_unsafe[fold] = True
+        best = canonical.get((fold, sha1))
+        if best is None or norm < best:
+            canonical[(fold, sha1)] = norm
     out: dict[str, str] = {}
     for original in data_of:
-        norm = normalised[original]
-        clash = len(contents[norm]) > 1
-        too_long = len(norm.encode("utf-8")) > MEDIA_NAME_MAX_BYTES
-        if clash or too_long or is_reserved_name(norm):
-            out[original] = _suffixed(norm, data_of[original])
+        fold = folds[original]
+        name = canonical[(fold, sha1_of[original])]
+        if len(group_contents[fold]) > 1 or group_unsafe.get(fold, False):
+            out[original] = _suffixed(name, data_of[original])
         else:
-            out[original] = norm
-    owners: dict[str, str] = {}
+            out[original] = name
+    owners: dict[str, tuple[str, str]] = {}
     for original, stored in out.items():
-        if owners.setdefault(stored, sha1_of[original]) != sha1_of[original]:
+        key = _fold(stored)
+        owner = owners.setdefault(key, (stored, sha1_of[original]))
+        if owner[0] != stored:
+            raise RepoPathError(f"media names {owner[0]!r} and {stored!r} differ only in case")
+        if owner[1] != sha1_of[original]:
             raise RepoPathError(f"media name {stored!r} is taken by different content")
     return out
 

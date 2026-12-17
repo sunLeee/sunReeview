@@ -40,12 +40,13 @@ DECK_SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 DEVICE_ID_RE = re.compile(r"d-[a-z2-7]{12}")
 IMPORT_DEVICE_ID_RE = re.compile(r"i-[a-z2-7]{12}")
 ANY_DEVICE_ID_RE = re.compile(r"[di]-[a-z2-7]{12}")
-CARD_KEY_RE = re.compile(r"[a-z2-7]{16}-(t[0-9a-f]{8}|c[1-9][0-9]{0,2})")
-BS_ITEM_RE = re.compile(r"t[0-9a-f]{8}|c[1-9][0-9]{0,2}")
+# Cloze numbers are 1-500 (CI-13): Anki caps the cloze ord at 499 (rslib cardgen.rs:169).
+CARD_KEY_RE = re.compile(r"[a-z2-7]{16}-(t[0-9a-f]{8}|c([1-9][0-9]?|[1-4][0-9]{2}|500))")
+BS_ITEM_RE = re.compile(r"t[0-9a-f]{8}|c([1-9][0-9]?|[1-4][0-9]{2}|500)")
 EVENT_ID_RE = re.compile(r"([di]-[a-z2-7]{12}):([1-9][0-9]*)")
 
 CLOZE_MIN = 1
-CLOZE_MAX = 999
+CLOZE_MAX = 500
 
 WINDOWS_RESERVED_NAMES = frozenset(
     ["con", "prn", "aux", "nul"]
@@ -430,6 +431,21 @@ def cloze_from_ord(ord_: int) -> int:
 
 def ord_from_cloze(number: int) -> int:
     return number - 1
+
+
+def merge_cloze_number(number: int) -> tuple[int, bool]:
+    """Fold a cloze number from an import source into the allowed range (CI-13).
+
+    Anki gives every number above ``CLOZE_MAX`` the card with ord 499 (``c500``), so an
+    importer maps 501 and above to ``CLOZE_MAX``. Returns ``(number, merged)``. ``merged``
+    is true only when the number was above ``CLOZE_MAX``, so the caller can warn. Number
+    500 itself is normal and gives ``merged == False``. A number below 1 is an error.
+    """
+    if not isinstance(number, int) or isinstance(number, bool) or number < CLOZE_MIN:
+        raise IdError(f"cloze number must be at least {CLOZE_MIN}: {number!r}")
+    if number > CLOZE_MAX:
+        return CLOZE_MAX, True
+    return number, False
 
 
 # ---------------------------------------------------------------------------
