@@ -14,8 +14,6 @@ from types import ModuleType
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-GOLDEN_DIR = ROOT / "tests" / "golden"
-FIXTURE_DIR = ROOT / "tests" / "fixtures" / "v18"
 
 
 def _load_script(name: str) -> ModuleType:
