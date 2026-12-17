@@ -145,3 +145,25 @@ def test_d4_reset_over_http_needs_a_confirmation_and_a_good_id(tmp_path: Path) -
     with pytest.raises(NotFoundError):
         backend.reset_deck("../../etc")
     backend.close()
+
+
+def test_d3_rename_parent_is_matched_ignoring_case(tmp_path: Path) -> None:
+    backend, _ = imported_backend(tmp_path, answers=0)
+    ids_ = deck_ids(backend)
+    backend.rename_deck(ids_["Lang::Korean"], "lang::Hangul")  # the parent is "Lang"
+    assert sorted(deck_ids(backend)) == ["Lang", "Lang::Hangul"]
+    with pytest.raises(BadRequestError):  # "LANG::x" is inside the deck itself
+        backend.rename_deck(ids_["Lang"], "LANG::x")
+    backend.close()
+
+
+def test_d4_reset_confirm_must_be_true_not_one(tmp_path: Path) -> None:
+    backend, _ = imported_backend(tmp_path, answers=1)
+    client = client_for(backend)
+    deck = deck_ids(backend)["Lang"]
+    lines = log_lines(backend)
+    for bad in ({"confirm": 1}, {"confirm": 1.0}, {"confirm": True, "x": 1}):
+        res = client.post(f"/api/decks/{deck}/reset", json=bad, headers=JSON)
+        assert res.status_code == 400, bad
+    assert log_lines(backend) == lines
+    backend.close()

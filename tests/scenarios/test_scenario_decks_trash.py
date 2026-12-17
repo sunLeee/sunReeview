@@ -148,3 +148,82 @@ def test_delete_over_http_and_bad_ids(tmp_path: Path) -> None:
     assert res.status_code == 200 and res.json()["name"] == "Lang"
     assert len(client.get("/api/decks").json()["decks"]) == 2
     backend.close()
+
+
+def test_d1_failures_never_lose_or_duplicate_a_deck(tmp_path: Path, monkeypatch) -> None:
+    from sunreeview.app import trash as trash_mod
+
+    backend, _ = imported_backend(tmp_path, answers=3)
+    deck = deck_ids(backend)["Lang"]
+    trash_dir = tmp_path / "data" / "local" / "trash"
+    before = (log_lines(backend), backend.cache_digest(), sorted(backend.store.notes))
+
+    def same_as_before() -> None:
+        assert [d.name for d in backend.list_decks()] == ["Lang", "Lang::Korean"]
+        assert (log_lines(backend), backend.cache_digest(), sorted(backend.store.notes)) == before
+        assert backend.list_trash() == []
+        assert not trash_dir.exists() or [p.name for p in trash_dir.iterdir()] == []
+
+    # A failure while copying: the deck is untouched and no half item is left.
+    real_copy = trash_mod.shutil.copyfile
+    calls = []
+
+    def copy_fails(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 4:
+            raise OSError("disk full")
+        return real_copy(*args, **kwargs)
+
+    monkeypatch.setattr(trash_mod.shutil, "copyfile", copy_fails)
+    with pytest.raises(OSError):
+        backend.delete_deck(deck)
+    monkeypatch.setattr(trash_mod.shutil, "copyfile", real_copy)
+    same_as_before()
+
+    # A failure while taking the originals out (after the commit): the earlier deck folder
+    # is put back and the new item is dropped, so there is no copy in two places.
+    real_rename = trash_mod.os.rename
+    renames = []
+
+    def second_rename_fails(src, dst):
+        renames.append(1)
+        if len(renames) == 3:  # 1: the commit, 2: first deck out, 3: second deck out
+            raise OSError("busy")
+        return real_rename(src, dst)
+
+    monkeypatch.setattr(trash_mod.os, "rename", second_rename_fails)
+    with pytest.raises(OSError):
+        backend.delete_deck(deck)
+    monkeypatch.setattr(trash_mod.os, "rename", real_rename)
+    same_as_before()
+    backend.rebuild_cache()
+    assert backend.cache_digest() == before[1]
+    # And the delete works afterwards.
+    assert backend.delete_deck(deck)["decks"] == 2
+    backend.close()
+
+
+def test_d1_failed_restore_leaves_the_item_and_no_half_deck(tmp_path: Path, monkeypatch) -> None:
+    from sunreeview.app import trash as trash_mod
+
+    backend, _ = imported_backend(tmp_path, answers=2)
+    backend.delete_deck(deck_ids(backend)["Lang"])
+    [item] = backend.list_trash()
+    real_rename = trash_mod.os.rename
+    renames = []
+
+    def second_fails(src, dst):
+        renames.append(1)
+        if len(renames) == 2:
+            raise OSError("busy")
+        return real_rename(src, dst)
+
+    monkeypatch.setattr(trash_mod.os, "rename", second_fails)
+    with pytest.raises(Exception):  # noqa: B017
+        backend.restore_trash(item["trash_id"])
+    monkeypatch.setattr(trash_mod.os, "rename", real_rename)
+    assert list((tmp_path / "data" / "local" / "deck" / "decks").iterdir()) == []
+    assert [t["trash_id"] for t in backend.list_trash()] == [item["trash_id"]]
+    assert backend.restore_trash(item["trash_id"])["renamed"] is False
+    assert sorted(deck_ids(backend)) == ["Lang", "Lang::Korean"]
+    backend.close()

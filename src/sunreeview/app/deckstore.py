@@ -384,6 +384,19 @@ class DeckStore:
             )
         return next((d for d in self.decks.values() if d.path == path), None)
 
+    def match_case(self, path: tuple[str, ...]) -> tuple[str, ...]:
+        """The path spelled like the decks that already exist (names are compared ignoring case).
+
+        Without this, ``a::b`` next to a deck ``A`` would create a second deck ``a``.
+        """
+        out: list[str] = []
+        for part in path:
+            out.append(part)
+            found = self.find_deck(tuple(out), fold=True)
+            if found is not None:
+                out[-1] = found.path[-1]
+        return tuple(out)
+
     def subtree(self, deck_id: str) -> list[DeckInfo]:
         """The deck and all its sub decks, parents first."""
         root = self.decks[deck_id]
@@ -447,14 +460,18 @@ class DeckStore:
         """
         old = self.decks[deck_id]
         new_path = deck_path_of(new_path)
+        new_path = (*self.match_case(new_path[:-1]), new_path[-1])
         if len(new_path) + max(len(d.path) - len(old.path) for d in self.subtree(deck_id)) > (
             _MAX_DECK_DEPTH
         ):
             raise DeckStoreError("the deck path is too deep")
         if new_path[: len(old.path)] == old.path and len(new_path) > len(old.path):
             raise DeckStoreError("a deck cannot move into itself")
-        clash = self.find_deck(new_path, fold=True)
-        if clash is not None and clash.deck_id != deck_id:
+        want = tuple(p.casefold() for p in new_path)
+        if any(
+            d.deck_id != deck_id and tuple(p.casefold() for p in d.path) == want
+            for d in self.decks.values()
+        ):
             raise DeckNameTakenError("a deck with this name already exists")
         parent = self.ensure_deck(new_path[:-1]) if len(new_path) > 1 else None
         meta = json.loads(self.repo.read_bytes(cr.deck_json_relpath(old.slug)))

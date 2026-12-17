@@ -208,6 +208,6 @@ class DeckApi:
         _reject_query(request, set())
         deck_id = _deck_id(request)
         data = await _read_json_object(request)
-        if data != {"confirm": True}:
+        if set(data) != {"confirm"} or data["confirm"] is not True:  # not ``1``: 1 == True
             raise BadRequestError('Resetting cannot be undone. Send {"confirm": true} to confirm.')
         return JSONResponse(await self._call(backend.reset_deck, deck_id))

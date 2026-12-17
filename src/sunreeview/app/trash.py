@@ -132,13 +132,6 @@ def _copy_tree(src: Path, dst: Path) -> int:
     return copied
 
 
-def _remove_tree(path: Path) -> None:
-    """Remove a folder without following links. A link or a plain file is refused."""
-    if not _is_real_dir(path):
-        raise TrashError("not a plain folder")
-    shutil.rmtree(path)
-
-
 def _write_json(path: Path, value: Any) -> None:
     data = (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
     tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
@@ -246,6 +239,34 @@ def _new_trash_id(trash_root: Path, slug: str, moment: dt.datetime) -> str:
     return candidate
 
 
+def _take_out(
+    trash_root: Path, decks_root: Path, decks: Sequence[TrashedDeck], trash_id: str
+) -> None:
+    """Take the originals out of the live folder after the commit, each with one rename.
+
+    A rename cannot half-remove a deck. When one fails, the earlier ones are put back and the
+    new trash item is dropped, so the deck is neither lost nor in two places. The renamed
+    folders get a hidden name that ``list_entries`` cleans up if a crash stops the removal.
+    """
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for deck in decks:
+            src = decks_root / deck.slug
+            if not _is_real_dir(src):
+                raise TrashError("a deck folder is not a plain folder")
+            hidden = trash_root / f".purge-{trash_id}-{deck.slug}"
+            shutil.rmtree(hidden, ignore_errors=True)
+            os.rename(src, hidden)
+            moved.append((hidden, src))
+    except BaseException:
+        for hidden, src in reversed(moved):
+            os.rename(hidden, src)
+        shutil.rmtree(trash_root / trash_id, ignore_errors=True)
+        raise
+    for hidden, _ in moved:
+        shutil.rmtree(hidden, ignore_errors=True)
+
+
 def move_to_trash(
     trash_root: Path,
     decks_root: Path,
@@ -290,8 +311,7 @@ def move_to_trash(
         shutil.rmtree(staging, ignore_errors=True)
         raise
     _fsync_dir(trash_root)
-    for deck in decks:
-        _remove_tree(decks_root / deck.slug)
+    _take_out(trash_root, decks_root, decks, trash_id)
     return TrashEntry(
         trash_id,
         manifest["name"],
@@ -380,7 +400,7 @@ def restore(store: DeckStore, trash_root: Path, trash_id: str) -> RestoreResult:
     root_path = tuple(manifest["path"])
     if tuple(trashed[0]["path"]) != root_path:
         raise TrashBrokenError("the root deck is not first in the manifest")
-    parent_path = root_path[:-1]
+    parent_path = store.match_case(root_path[:-1])  # an existing parent keeps its spelling
     for d in trashed:
         deck_dir = folder / "decks" / d["slug"]
         if not _is_real_dir(deck_dir) or not (deck_dir / "deck.json").is_file():
@@ -430,8 +450,16 @@ def restore(store: DeckStore, trash_root: Path, trash_id: str) -> RestoreResult:
                 old_parent = meta.get("parent")
                 meta["parent"] = id_map.get(old_parent) if isinstance(old_parent, str) else None
             _write_json(target / "deck.json", meta)
-        for d in trashed:  # commit: each deck folder appears with one rename
-            os.rename(staging / slug_map[d["slug"]], decks_root / slug_map[d["slug"]])
+        placed: list[Path] = []
+        try:
+            for d in trashed:  # commit: each deck folder appears with one rename
+                dest = decks_root / slug_map[d["slug"]]
+                os.rename(staging / slug_map[d["slug"]], dest)
+                placed.append(dest)
+        except BaseException:
+            for dest in placed:  # the item still holds everything, so undo the half result
+                shutil.rmtree(dest, ignore_errors=True)
+            raise
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     _fsync_dir(decks_root)
