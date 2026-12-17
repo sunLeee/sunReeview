@@ -30,6 +30,16 @@ Profile P (git data, forks, pull requests) is served from an in-memory model, se
 * ``pulls`` (POST, list, single, ``/files``), ``issues/{n}/labels``, ``issues/{n}/comments``
 * ``PUT pulls/{n}/merge`` (``merge_method=merge`` only, ``sha`` pinned, real merge commit)
 
+Spike additions (docs/spike/github-contract-p.md, used by tests/spike_github): ``GET /rate_limit``,
+``PUT contents/{path}`` (create or update a file on a branch), ``DELETE git/refs/heads/{b}``,
+``POST``/``GET rulesets`` (a ruleset with ``non_fast_forward`` or ``deletion`` protects the default
+branch), ``GET actions/permissions/workflow``, ``GET actions/workflows/{file}``,
+``POST actions/workflows/{file}/dispatches`` (204; ``state.workflow_runner(state, repo)`` runs in a
+thread and the run ends after ``state.run_polls`` reads) and ``GET actions/runs``. With
+``state.oauth_app = True`` the device flow gives a ``gho_`` token with ``scope=public_repo`` and
+no refresh token, and ``GET /user`` shows ``x-oauth-scopes``. Every REST answer carries
+``x-ratelimit-*`` headers.
+
 Test helpers: ``state.create_repo``, ``state.files_at``, ``state.materialize``,
 ``state.fork_pending_polls`` (a new fork answers 404 for that many ``GET /repos/{o}/{r}``),
 ``state.fail_once[endpoint] = [mode, ...]`` (one failure per request, then normal).
@@ -126,6 +136,8 @@ class _Repo:
     next_number: int = 1
     pending_polls: int = 0
     collaborators: set[int] = field(default_factory=set)
+    rulesets: list[dict] = field(default_factory=list)
+    runs: list[dict] = field(default_factory=list)
     created_at: str = field(default_factory=_iso)
 
 
@@ -294,6 +306,7 @@ class _Token:
     app_client_id: str
     refresh: str | None = None
     expired: bool = False
+    scopes: str = ""
 
 
 @dataclass
@@ -321,6 +334,9 @@ class FakeGitHubState:
     fail: dict[str, str] = field(default_factory=dict)
     fail_once: dict[str, list[str]] = field(default_factory=dict)
     fork_pending_polls: int = 0
+    oauth_app: bool = False  # device flow answers like an OAuth App (gho_, scope, no refresh)
+    run_polls: int = 1  # reads of a workflow run that still show it as in progress
+    workflow_runner: object = None  # callable(state, full_name) played as the workflow job
     gh: _Hub = field(default_factory=_Hub)
     users: dict[int, str] = field(default_factory=dict)  # id -> login
     tokens: dict[str, _Token] = field(default_factory=dict)
@@ -341,12 +357,17 @@ class FakeGitHubState:
         self.users[user_id] = login
 
     def issue_user_token(
-        self, user_id: int, *, app_client_id: str | None = None, prefix: str = "ghu_"
+        self,
+        user_id: int,
+        *,
+        app_client_id: str | None = None,
+        prefix: str = "ghu_",
+        scopes: str = "",
     ) -> str:
         """Make a user token directly. A different ``app_client_id`` models another app."""
         token = prefix + secrets.token_hex(16)
         with self.lock:
-            self.tokens[token] = _Token(user_id, app_client_id or self.client_id)
+            self.tokens[token] = _Token(user_id, app_client_id or self.client_id, scopes=scopes)
         return token
 
     def expire_token(self, token: str) -> None:
@@ -465,6 +486,16 @@ _ROUTES: list[tuple[str, str, str, str]] = [
     ("DELETE", _REPO + r"/issues/(?P<n>\d+)/labels/(?P<name>.+)", "labels", "_r_label_del"),
     ("GET", _REPO + r"/issues/(?P<n>\d+)/comments", "comments", "_r_comments_get"),
     ("POST", _REPO + r"/issues/(?P<n>\d+)/comments", "comments", "_r_comment_add"),
+    # spike additions
+    ("GET", r"/rate_limit", "rate_limit", "_r_rate_limit"),
+    ("PUT", _REPO + r"/contents/(?P<path>.+)", "contents_put", "_r_contents_put"),
+    ("DELETE", _REPO + r"/git/refs/heads/(?P<b>.+)", "ref_delete", "_r_ref_delete"),
+    ("GET", _REPO + "/rulesets", "rulesets", "_r_rulesets_get"),
+    ("POST", _REPO + "/rulesets", "rulesets", "_r_rulesets_add"),
+    ("GET", _REPO + "/actions/permissions/workflow", "actions_perm", "_r_actions_perm"),
+    ("GET", _REPO + r"/actions/workflows/(?P<wf>[^/]+)", "workflow", "_r_workflow"),
+    ("POST", _REPO + r"/actions/workflows/(?P<wf>[^/]+)/dispatches", "dispatch", "_r_dispatch"),
+    ("GET", _REPO + "/actions/runs", "runs", "_r_runs"),
 ]
 
 
@@ -830,6 +861,10 @@ class _RestMixin:
             raise _ApiError(422, "Object does not exist")
         if not body.get("force") and not hub.is_ancestor(repo.refs[branch], sha):
             raise _ApiError(422, "Update is not a fast forward")
+        if self._protected(repo, branch, "non_fast_forward") and not hub.is_ancestor(
+            repo.refs[branch], sha
+        ):
+            raise _ApiError(422, "Cannot update this protected ref.")
         repo.refs[branch] = sha
         self._ok(200, self._ref_doc(hub.full_name(repo), branch, sha))
 
@@ -1209,6 +1244,130 @@ class _RestMixin:
         pr.comments.append(doc)
         self._ok(201, doc)
 
+    # --- spike additions (rate limit, contents write, rulesets, workflows) ---------
+    def _protected(self, repo: _Repo, branch: str, rule: str) -> bool:
+        if branch != repo.default_branch:
+            return False
+        return any(
+            rule in [r["type"] for r in rs.get("rules", [])] and rs.get("enforcement") == "active"
+            for rs in repo.rulesets
+        )
+
+    def _r_rate_limit(self, hub, g, q, body, name):
+        self._ok(200, {"resources": {"core": {"limit": 5000, "remaining": 4990, "used": 10}}})
+
+    def _r_contents_put(self, hub, g, q, body, name):
+        repo = self._repo(hub, g, name)
+        self._writable(repo, 404)
+        branch = body.get("branch") or repo.default_branch
+        tip = repo.refs.get(branch)
+        if tip is None:
+            raise _ApiError(404, "Branch not found")
+        try:
+            data = base64.b64decode(body.get("content", ""), validate=True)
+        except ValueError:
+            raise _ApiError(422, "content is not valid Base64") from None
+        flat = hub.flatten(hub.commit_tree(tip))
+        old = flat.get(g["path"])
+        if old is not None and body.get("sha") != old[1]:
+            raise _ApiError(409, f"{g['path']} does not match {old[1]}")
+        if old is None and body.get("sha"):
+            raise _ApiError(422, "sha was supplied but the file does not exist")
+        flat[g["path"]] = (FILE_MODE, hub.put_blob(data))
+        hub.tick()
+        who = {"name": hub.login(repo.owner_id), "email": "op@example.invalid"}
+        commit = hub.put_commit(hub.build_tree(flat), [tip], str(body.get("message", "")), who)
+        repo.refs[branch] = commit
+        content = {"path": g["path"], "sha": flat[g["path"]][1], "type": "file"}
+        self._ok(200 if old else 201, {"content": content, "commit": {"sha": commit}})
+
+    def _r_ref_delete(self, hub, g, q, body, name):
+        repo = self._repo(hub, g, name)
+        self._writable(repo)
+        if g["b"] not in repo.refs:
+            raise _ApiError(422, "Reference does not exist")
+        if self._protected(repo, g["b"], "deletion"):
+            raise _ApiError(403, "Cannot delete this protected ref.")
+        del repo.refs[g["b"]]
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _r_rulesets_get(self, hub, g, q, body, name):
+        repo = self._repo(hub, g, name)
+        self._ok(200, [{"id": r["id"], "name": r["name"]} for r in repo.rulesets])
+
+    def _r_rulesets_add(self, hub, g, q, body, name):
+        repo = self._repo(hub, g, name)
+        self._writable(repo, 403)
+        doc = dict(body, id=len(repo.rulesets) + 1)
+        repo.rulesets.append(doc)
+        self._ok(201, doc)
+
+    def _r_actions_perm(self, hub, g, q, body, name):
+        self._repo(hub, g, name)
+        self._ok(
+            200, {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}
+        )
+
+    def _r_workflow(self, hub, g, q, body, name):
+        repo = self._repo(hub, g, name)
+        if f".github/workflows/{g['wf']}" not in self.state.files_at(hub.full_name(repo)):
+            raise _ApiError(404, "Not Found")
+        self._ok(
+            200,
+            {"id": 1, "name": g["wf"], "state": "active", "path": f".github/workflows/{g['wf']}"},
+        )
+
+    def _r_dispatch(self, hub, g, q, body, name):
+        repo = self._repo(hub, g, name)
+        self._writable(repo, 403)
+        full = hub.full_name(repo)
+        if f".github/workflows/{g['wf']}" not in self.state.files_at(full):
+            raise _ApiError(404, "Not Found")
+        run = {
+            "id": 9000 + len(repo.runs) + 1,
+            "event": "workflow_dispatch",
+            "head_branch": body.get("ref", repo.default_branch),
+            "status": "queued",
+            "conclusion": None,
+            "created_at": _iso(hub.tick()),
+            "run_started_at": _iso(hub.tick()),
+            "updated_at": _iso(hub.tick()),
+            "_polls": self.state.run_polls,
+        }
+        repo.runs.append(run)
+        runner = self.state.workflow_runner
+
+        def job() -> None:
+            try:
+                if callable(runner):
+                    runner(self.state, full)
+                run["_result"] = "success"
+            except Exception:  # noqa: BLE001 - a failing job is a failed run
+                run["_result"] = "failure"
+
+        run["_thread"] = threading.Thread(target=job, daemon=True)
+        run["_thread"].start()
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _r_runs(self, hub, g, q, body, name):
+        repo = self._repo(hub, g, name)
+        shown = []
+        for run in repo.runs:
+            if q.get("event") and run["event"] != q["event"]:
+                continue
+            thread = run["_thread"] if "_thread" in run else None
+            if thread is not None and not thread.is_alive() and run["_polls"] <= 0:
+                run["status"], run["conclusion"] = "completed", run.get("_result", "success")
+            else:
+                run["_polls"] -= 1
+                run["status"] = "in_progress"
+            shown.append({k: v for k, v in run.items() if not k.startswith("_")})
+        self._ok(200, {"total_count": len(shown), "workflow_runs": list(reversed(shown))})
+
 
 class _Handler(_RestMixin, BaseHTTPRequestHandler):
     server_version = "FakeGitHub"
@@ -1223,7 +1382,8 @@ class _Handler(_RestMixin, BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
-        for key, value in (headers or {}).items():
+        merged = {"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4999", **(headers or {})}
+        for key, value in merged.items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(raw)
@@ -1307,7 +1467,11 @@ class _Handler(_RestMixin, BaseHTTPRequestHandler):
         if info is None or info.expired or info.user_id not in st.users:
             self._send(401, {"message": "Bad credentials"})
             return
-        self._send(200, {"id": info.user_id, "login": st.users[info.user_id]})
+        self._send(
+            200,
+            {"id": info.user_id, "login": st.users[info.user_id]},
+            {"x-oauth-scopes": info.scopes} if info.scopes else None,
+        )
 
     def _device_code(self) -> None:
         form = self._form()
@@ -1349,6 +1513,10 @@ class _Handler(_RestMixin, BaseHTTPRequestHandler):
 
     def _new_pair(self, user_id: int) -> dict:
         st = self.state
+        if st.oauth_app:
+            access = "gho_" + secrets.token_hex(16)
+            st.tokens[access] = _Token(user_id, st.client_id, scopes="public_repo")
+            return {"access_token": access, "token_type": "bearer", "scope": "public_repo"}
         access = "ghu_" + secrets.token_hex(16)
         refresh = "ghr_" + secrets.token_hex(24)
         st.tokens[access] = _Token(user_id, st.client_id, refresh)

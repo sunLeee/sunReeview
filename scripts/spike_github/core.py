@@ -1,13 +1,18 @@
-"""Shared core of the profile R spike tooling (standard library only).
+"""Shared core of the GitHub spike tooling (standard library only).
+
+Two families of items exist. The profile P items (``s8``, ``k2``, ``k1``, ``k3``; fork and pull
+request, no server) are the current ones and the only ones that ``all`` runs. The profile R
+items (``s1``, ``s2``, ``s7``, ``s9``, ``s10``, ``s11``, ``k6``, ``k12``; relay server) are
+``legacy``: the code stays and each can still be run by name, but ``all`` skips them.
 
 Module contract (item modules)
 ------------------------------
-Each item id (``s1``, ``s2``, ``s7``, ``s9``, ``s10``, ``s11``, ``k6``, ``k12``) is served by one
-module. The mapping is :data:`ITEM_MODULES`::
+Each item id is served by one module. The mapping is :data:`ITEM_MODULES`::
 
-    s1, s2, k12 -> scripts.spike_github.s_git
-    s7, s9, s10 -> scripts.spike_github.s_user
-    s11, k6     -> scripts.spike_github.s_commit
+    s8, k2, k1, k3 -> scripts.spike_github.s_pr          (profile P)
+    s1, s2, k12    -> scripts.spike_github.s_git         (legacy)
+    s7, s9, s10    -> scripts.spike_github.s_user        (legacy)
+    s11, k6        -> scripts.spike_github.s_commit      (legacy)
 
 The CLI imports a module lazily, only when one of its items is asked for. A module must define,
 for every item it serves (``<item>`` is the lower-case id, for example ``s10`` or ``k12``)::
@@ -69,6 +74,10 @@ __all__ = [
     "FORBIDDEN_REPO",
     "ITEM_IDS",
     "ITEM_MODULES",
+    "LEGACY_ALL_ORDER",
+    "LEGACY_ITEM_IDS",
+    "LEARNER_TOKEN_FILE_ENV",
+    "OPS_TOKEN_FILE_ENV",
     "LOCAL_HOSTS",
     "MISMATCH",
     "PACKAGE",
@@ -143,12 +152,21 @@ MISMATCH = "불일치(대안 기록)"
 UNCONFIRMED = "미확인"
 VERDICTS = (CONFIRMED, MISMATCH, UNCONFIRMED)
 
-# The eight profile R items, in the order of docs/spike/github-contract.md.
-ITEM_IDS = ("S1", "S2", "S7", "S9", "S10", "S11", "K6", "K12")
-# Order suggested by section 1.6 of the contract document. K6 goes last and needs a flag.
-ALL_ORDER = ("S7", "S10", "S9", "S2", "K12", "S1", "S11", "K6")
+# The profile P items the tool runs, in the order of docs/spike/github-contract-p.md (S1 and S12
+# of that report are done by hand and are not tool items). ``all`` runs them in ALL_ORDER:
+# S8 makes the fork and the learner token, K2 sets the ruleset, K1 installs and runs the
+# validator under that ruleset, K3 reads the workflow runs afterwards.
+ITEM_IDS = ("S8", "K1", "K2", "K3")
+ALL_ORDER = ("S8", "K2", "K1", "K3")
+# The eight profile R items (relay server). They are legacy: ``all`` never runs them.
+LEGACY_ITEM_IDS = ("S1", "S2", "S7", "S9", "S10", "S11", "K6", "K12")
+LEGACY_ALL_ORDER = ("S7", "S10", "S9", "S2", "K12", "S1", "S11", "K6")
 # Lower-case item id -> module name. A name without a dot is relative to this package.
 ITEM_MODULES: dict[str, str] = {
+    "s8": "s_pr",
+    "k2": "s_pr",
+    "k1": "s_pr",
+    "k3": "s_pr",
     "s1": "s_git",
     "s2": "s_git",
     "k12": "s_git",
@@ -158,6 +176,10 @@ ITEM_MODULES: dict[str, str] = {
     "s11": "s_commit",
     "k6": "s_commit",
 }
+
+# Default places of the two account tokens (a path of a 0600 file; the value is never an env var).
+OPS_TOKEN_FILE_ENV = "SPIKE_OPS_TOKEN_FILE"
+LEARNER_TOKEN_FILE_ENV = "SPIKE_LEARNER_TOKEN_FILE"
 
 USER_AGENT = "sunreeview-spike/0"
 API_VERSION = "2022-11-28"
@@ -529,6 +551,9 @@ def load_config(
     ``SPIKE_APP_ID``/``APP_ID``, ``SPIKE_CLIENT_ID``/``CLIENT_ID``,
     ``SPIKE_INSTALLATION_ID``/``INSTALLATION_ID``, ``SPIKE_OPS_LOGIN``/``OPS_LOGIN``,
     ``SPIKE_LEARNER_LOGIN``/``LEARNER_LOGIN``. Explicit arguments win.
+    ``SPIKE_OPS_TOKEN_FILE`` and ``SPIKE_LEARNER_TOKEN_FILE`` name 0600 files that become the
+    secrets ``ops-token`` and ``learner-token`` (a ``--secret-env`` or ``--secret-file`` of the
+    same name wins). Like any secret file they are checked by :func:`check_safety`.
 
     ``web_base`` and ``git_base`` follow ``api_base`` when it is a local fake server, so that a
     fake never causes a request to the real host. A base URL that is neither local nor the real
@@ -557,6 +582,12 @@ def load_config(
             raise ConfigError(problem)
 
     secrets: dict[str, SecretSource] = {}
+    for secret_name, env_name in (
+        ("ops-token", OPS_TOKEN_FILE_ENV),
+        ("learner-token", LEARNER_TOKEN_FILE_ENV),
+    ):
+        if environ.get(env_name):
+            secrets[secret_name] = SecretSource(file=Path(environ[env_name]).expanduser())
     for kind, specs in (("env", secret_env), ("file", secret_file)):
         for spec in specs:
             name, source = parse_secret_spec(kind, spec)

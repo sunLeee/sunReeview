@@ -1,11 +1,14 @@
-"""Command line of the profile R spike tooling.
+"""Command line of the GitHub spike tooling (profile P: fork and pull request, no server).
 
 Usage::
 
     uv run python -m scripts.spike_github <item> [--dry-run | --run] [options]
 
-``<item>`` is one of s1, s2, s7, s9, s10, s11, k6, k12, ``all`` or ``status``. The default is a
-dry run that only prints the plan. A real run needs the guards of ``core.require_safe_to_run``.
+``<item>`` is one of s8, k2, k1, k3 (profile P), ``all`` (those four), ``status`` or
+``setup-check``. The profile R items s1, s2, s7, s9, s10, s11, k6, k12 are *legacy*: they still
+run by name, but ``all`` skips them. The default is a dry run that only prints the plan and
+sends nothing. A real run needs the guards of ``core.require_safe_to_run``. ``setup-check``
+reads (only with ``--run`` and only after the guards) and lists in Korean what is still missing.
 ``report`` (``python -m scripts.spike_github report [--evidence-dir DIR] [--write [REPORT]]``)
 turns the evidence into a preview or into proposals in the report; it has its own options and
 never touches the network (see ``report.py``; its exit codes are 0, 2 and 3 only).
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import importlib
 import os
 import re
 import sys
@@ -39,17 +43,20 @@ _SECRET_OPTION_RE = re.compile(r"^--[^=]*(token|secret|password|passwd|jwt|priva
 
 
 def _item_choices() -> list[str]:
-    return [*core.ITEM_MODULES, "all", "status"]
+    return [*core.ITEM_MODULES, "all", "status", "setup-check"]
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m scripts.spike_github",
-        description="Run the profile R GitHub spike items (docs/spike/github-automation.md).",
+        description="Run the profile P GitHub spike items (docs/spike/github-automation.md).",
         allow_abbrev=False,
     )
     parser.add_argument("item", choices=_item_choices(), type=str.lower)
-    parser.epilog = "Also: 'report' (preview or write proposals from the evidence), see report.py."
+    parser.epilog = (
+        "Also: 'report' (preview or write proposals from the evidence), see report.py. "
+        "Legacy profile R items: " + ", ".join(i.lower() for i in core.LEGACY_ITEM_IDS) + "."
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="print the plan only (default)")
     mode.add_argument("--run", action="store_true", help="really run (needs every guard)")
@@ -57,18 +64,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--web-base", default=None, help="base of the device flow endpoints")
     parser.add_argument("--git-base", default=None, help="base of the git HTTPS remote")
     parser.add_argument("--repo", default=None, help="OWNER/sunreeview-spike... temporary repo")
-    parser.add_argument("--app-id", default=None)
-    parser.add_argument("--client-id", default=None)
-    parser.add_argument("--installation-id", default=None)
+    parser.add_argument("--app-id", default=None, help="legacy (profile R)")
+    parser.add_argument("--client-id", default=None, help="client id of the OAuth App")
+    parser.add_argument("--installation-id", default=None, help="legacy (profile R)")
     parser.add_argument("--ops-login", default=None)
     parser.add_argument("--learner-login", default=None)
-    parser.add_argument("--app-key-file", default=None, help="default: $SPIKE_DIR/app-key.pem")
+    parser.add_argument(
+        "--app-key-file", default=None, help="legacy (profile R); default: $SPIKE_DIR/app-key.pem"
+    )
     parser.add_argument(
         "--secret-env",
         action="append",
         default=[],
         metavar="NAME=ENVVAR",
-        help="read the secret NAME from the environment variable ENVVAR",
+        help="read the secret NAME (ops-token, learner-token) from the environment variable ENVVAR",
     )
     parser.add_argument(
         "--secret-file",
@@ -77,7 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME=PATH",
         help="read the secret NAME from a 0600 file",
     )
-    parser.add_argument("--allow-rate-limit-probe", action="store_true", help="needed for k6")
+    parser.add_argument("--allow-rate-limit-probe", action="store_true", help="legacy k6 only")
     parser.add_argument("--timeout", type=float, default=30.0, help="HTTP timeout in seconds")
     return parser
 
@@ -105,7 +114,7 @@ def _item_parser(hooks: Sequence[core.ItemHooks]) -> argparse.ArgumentParser:
 
 
 def _selected_items(item: str) -> list[str]:
-    if item == "all":
+    if item == "all":  # the legacy profile R items are never part of all
         return [i.lower() for i in core.ALL_ORDER]
     return [item]
 
@@ -139,8 +148,8 @@ def _print_status(cfg: core.SpikeConfig, out: TextIO) -> int:
             " | ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)), file=out
         )
     print(
-        "The suggested verdict is a hint. Write the result in docs/spike/github-contract.md "
-        "by hand after reading the evidence.",
+        "The suggested verdict is a hint. Write the result in docs/spike/github-contract-p.md "
+        "by hand after reading the evidence. S1 and S12 of that report are done by hand.",
         file=out,
     )
     return EXIT_OK
@@ -165,6 +174,48 @@ def _dry_run(
     else:
         print("\nAll guards pass. Use --run to execute.", file=out)
     return EXIT_OK
+
+
+def _setup_check(
+    cfg: core.SpikeConfig,
+    env: Mapping[str, str],
+    now: Callable[[], float],
+    sleep: Callable[[float], None],
+    out: TextIO,
+    err: TextIO,
+    *,
+    run: bool,
+) -> int:
+    """List what is missing. Reads only, only after the guards; a dry run sends nothing."""
+    module = importlib.import_module(f"{core.PACKAGE}.s_pr")
+    if not run:
+        print("[dry-run] No request is sent and nothing is written.", file=out)
+        print(module.describe_setup_check(), file=out)
+        problems = core.check_safety(cfg)
+        if problems:
+            print("\nConditions that --run would still refuse:", file=out)
+            for problem in problems:
+                print(f"  - {problem}", file=out)
+        else:
+            print("\nAll guards pass. Use --run to check.", file=out)
+        return EXIT_OK
+    try:
+        core.require_safe_to_run(cfg)
+    except core.SafetyError as exc:
+        print("refused: the safety guard did not pass.", file=err)
+        for violation in exc.violations:
+            print(f"  - {core.redact_text(violation)}", file=err)
+        return EXIT_REFUSED
+    ctx = core.RunContext(
+        cfg=cfg, environ=env, now=now, sleep=sleep, log=lambda m: print(m, file=err)
+    )
+    try:
+        code, text = module.run_setup_check_text(cfg, ctx)
+    except core.SpikeError as exc:
+        print(f"error: {core.redact_text(str(exc))}", file=err)
+        return EXIT_ERROR
+    print(core.redact_text(text), file=out)
+    return EXIT_OK if code == 0 else EXIT_NOT_CONFIRMED
 
 
 def main(
@@ -225,6 +276,11 @@ def main(
             parser.error(f"unrecognized arguments: {' '.join(rest)}")
         return _print_status(cfg, out)
 
+    if args.item == "setup-check":
+        if rest:
+            parser.error(f"unrecognized arguments: {' '.join(rest)}")
+        return _setup_check(cfg, env, now, sleep, out, err, run=args.run)
+
     try:
         hooks = {item: core.load_item(item) for item in items}
     except core.SpikeError as exc:
@@ -238,16 +294,6 @@ def main(
     options.update(vars(item_args))
     cfg = dataclasses.replace(cfg, options=options)
 
-    if args.item == "all" and "k6" in items:
-        if cfg.allow_rate_limit_probe:
-            print(
-                "K6 is not part of all: S11 has just used up the counters. Run it alone about "
-                "an hour later: k6 --run --allow-rate-limit-probe",
-                file=out,
-            )
-        else:
-            print("K6 is skipped: it needs --allow-rate-limit-probe.", file=out)
-        items = [i for i in items if i != "k6"]
     if not args.run:
         return _dry_run(cfg, items, hooks, out)
 

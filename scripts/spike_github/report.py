@@ -1,10 +1,14 @@
-"""Move the spike evidence JSON files into the report ``docs/spike/github-contract.md``.
+"""Move the spike evidence JSON files into the report ``docs/spike/github-contract-p.md``.
 
 Usage::
 
     uv run python -m scripts.spike_github report --evidence-dir "$SPIKE_DIR/evidence"
     uv run python -m scripts.spike_github report --evidence-dir "$SPIKE_DIR/evidence" \\
-        --write docs/spike/github-contract.md
+        --write docs/spike/github-contract-p.md
+
+The items are the profile P items of the tool (S8, K1, K2, K3; ``core.ITEM_IDS``). S1 and S12 of
+that report are done by hand and are never touched. ``--legacy`` selects the profile R items and
+the report ``docs/spike/github-contract.md`` instead.
 
 (``python -m scripts.spike_github.report`` takes the same options.)
 
@@ -54,7 +58,8 @@ EXIT_REFUSED = 3
 
 SUMMARY_MARKER = "[spike 도구 제안]"
 PROPOSAL_LABEL = "결과(제안)"
-DEFAULT_REPORT = core.PROJECT_ROOT / "docs" / "spike" / "github-contract.md"
+DEFAULT_REPORT = core.PROJECT_ROOT / "docs" / "spike" / "github-contract-p.md"
+LEGACY_REPORT = core.PROJECT_ROOT / "docs" / "spike" / "github-contract.md"
 WITHHELD = "(비밀값 형태가 있어 출력하지 않습니다)"
 
 MAX_LISTED_STEPS = 4
@@ -235,9 +240,9 @@ def build_item_report(item: str, evidence_dir: Path) -> ItemReport:
     return ItemReport(item, "ok", candidate, summary)
 
 
-def build_reports(evidence_dir: Path) -> list[ItemReport]:
-    """One :class:`ItemReport` per item, in the order of the report (``core.ITEM_IDS``)."""
-    return [build_item_report(item, evidence_dir) for item in core.ITEM_IDS]
+def build_reports(evidence_dir: Path, items: Sequence[str] = core.ITEM_IDS) -> list[ItemReport]:
+    """One :class:`ItemReport` per item, in the order given (default ``core.ITEM_IDS``)."""
+    return [build_item_report(item, evidence_dir) for item in items]
 
 
 def render_preview(reports: Sequence[ItemReport]) -> str:
@@ -484,7 +489,7 @@ def apply_reports(text: str, reports: Sequence[ItemReport]) -> ApplyResult:
             lines.insert(index, new_line)
         changes[report.item] = Change(report.item, "written")
 
-    ordered = tuple(changes[item] for item in core.ITEM_IDS if item in changes)
+    ordered = tuple(changes[r.item] for r in reports if r.item in changes)
     return ApplyResult(newline.join(lines), ordered)
 
 
@@ -574,7 +579,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m scripts.spike_github report",
         description=(
             "Preview (default) or write the evidence summaries and result proposals into "
-            "docs/spike/github-contract.md. The '- 결과:' lines are never changed."
+            "docs/spike/github-contract-p.md. The '- 결과:' lines are never changed."
         ),
         allow_abbrev=False,
     )
@@ -582,7 +587,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--evidence-dir",
         type=Path,
         default=None,
-        help="directory with s1.json ... k12.json (default: $SPIKE_DIR/evidence)",
+        help="directory with s8.json ... k3.json (default: $SPIKE_DIR/evidence)",
+    )
+    parser.add_argument(
+        "--legacy",
+        action="store_true",
+        help="the profile R items and docs/spike/github-contract.md (the relay design)",
     )
     parser.add_argument(
         "--write",
@@ -625,7 +635,7 @@ def main(
     if not evidence_dir.is_dir():
         return _refuse(err, f"the evidence directory does not exist: {evidence_dir}")
 
-    reports = build_reports(evidence_dir)
+    reports = build_reports(evidence_dir, core.LEGACY_ITEM_IDS if args.legacy else core.ITEM_IDS)
     leaking = [r for r in reports if r.leaks]
     print(render_preview(reports), file=out)
     if leaking:
@@ -642,6 +652,8 @@ def main(
         return _refuse(err, "nothing was written because of the secret-like text above")
 
     report_path: Path = args.write
+    if args.legacy and report_path == DEFAULT_REPORT:
+        report_path = LEGACY_REPORT
     try:
         old_text = report_path.read_bytes().decode("utf-8")  # keep CRLF as it is
     except (OSError, UnicodeDecodeError) as exc:
