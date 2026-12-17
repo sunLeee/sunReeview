@@ -16,6 +16,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import IO, Any
 
+from sunreeview.store.fsutil import replace_file
+
 if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
     import msvcrt
 else:
@@ -96,8 +98,10 @@ class InstanceLock:
     def write_info(self, port: int) -> None:
         """Record where the running instance listens. Holds no secret."""
         tmp = self.info_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"pid": os.getpid(), "port": port}), encoding="utf-8")
-        os.replace(tmp, self.info_path)
+        tmp.write_text(
+            json.dumps({"pid": os.getpid(), "port": port}), encoding="utf-8", newline="\n"
+        )
+        replace_file(tmp, self.info_path)
 
     def read_info(self) -> dict[str, Any] | None:
         """Return the info of the instance that holds the lock, or None if unreadable."""

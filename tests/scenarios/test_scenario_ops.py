@@ -146,7 +146,7 @@ def write_learner(
         enrolled_decks=(EnrolledDeck(deck="m5xk2r7tq3ab", at="2026-12-01T00:00:00Z"),),
         rev=1, updated_at="2026-12-01T00:00:00Z",
     )  # fmt: skip
-    (folder / "profile.json").write_text(profile.dumps(), encoding="utf-8")
+    (folder / "profile.json").write_text(profile.dumps(), encoding="utf-8", newline="\n")
 
 
 def test_unconsented_and_erased_learners_show_no_metrics(tmp_path: Path) -> None:
@@ -164,7 +164,7 @@ def test_unconsented_and_erased_learners_show_no_metrics(tmp_path: Path) -> None
     write_learner(records, 106, alias=aliases[106], items=CONSENT_ITEMS, card=secret_cards[106])
     roster = Roster.loads((records / "roster.yml").read_text(encoding="utf-8"))
     roster = roster.with_status(108, "active", on=TODAY, enrolled=TODAY - timedelta(days=5))
-    (records / "roster.yml").write_text(roster.dumps(), encoding="utf-8")
+    (records / "roster.yml").write_text(roster.dumps(), encoding="utf-8", newline="\n")
 
     with client_for(records) as api:
         listing = api.get("/api/ops/learners").json()
@@ -211,7 +211,9 @@ def test_one_damaged_learner_does_not_stop_the_list(tmp_path: Path) -> None:
             target.write_bytes(b"".join(lines))
         else:
             target.write_bytes(b"\xff\xfe\x00 not a log \x80\n" * 5)
-    (records / "learners" / "103" / "profile.json").write_text("{broken", encoding="utf-8")
+    (records / "learners" / "103" / "profile.json").write_text(
+        "{broken", encoding="utf-8", newline="\n"
+    )
 
     with client_for(records) as api:
         response = api.get("/api/ops/learners")

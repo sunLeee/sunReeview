@@ -76,6 +76,8 @@ from sunreeview.ids import (
     new_device_id,
     split_event_id,
 )
+from sunreeview.store import fsutil
+from sunreeview.store.fsutil import O_BINARY, replace_file
 from sunreeview.store.lines import parse_stored_line
 
 # Both lock modules are typed ``Any`` because each exists on one platform family only, and
@@ -122,8 +124,6 @@ __all__ = [
 ]
 
 _FILE_MODE = 0o644
-_O_BINARY = getattr(os, "O_BINARY", 0)
-"""Windows opens ``os.open`` descriptors in text mode (LF becomes CRLF) unless this is set."""
 _LOCK_BYTES = 1
 """Length of the byte region that ``msvcrt.locking`` locks at offset 0 of the lock file."""
 _F_FULLFSYNC = 51
@@ -195,10 +195,12 @@ def full_fsync(fd: int) -> None:
 
 
 def fsync_dir(path: Path) -> None:
-    """Flush a directory entry (a new file or folder) to stable storage."""
-    if sys.platform == "win32":
-        # Windows cannot open a directory with ``os.open`` and has no directory fsync. NTFS
-        # journals the entry itself; the file data was flushed through its own handle.
+    """Flush a directory entry (a new file or folder) to stable storage.
+
+    Windows cannot open a directory with ``os.open`` and has no directory fsync: it is a no-op
+    there. NTFS journals the entry itself; the file data was flushed through its own handle.
+    """
+    if fsutil.IS_WINDOWS:
         return
     fd = os.open(path, os.O_RDONLY)
     try:
@@ -280,7 +282,7 @@ class WriterLock:
         if msvcrt is None and fcntl is None:
             raise NotImplementedError("writer lock is not implemented on this platform (K10)")
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | _O_BINARY, _FILE_MODE)
+        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | O_BINARY, _FILE_MODE)
         deadline = time.monotonic() + timeout
         while True:
             try:
@@ -655,9 +657,9 @@ class EventLogWriter:
         if created_dir:
             self._events_dir.mkdir(parents=True, exist_ok=True)
         creating = self._latest != name
-        flags = os.O_WRONLY | os.O_APPEND
+        flags = os.O_WRONLY | os.O_APPEND | O_BINARY
         flags |= os.O_CREAT | os.O_EXCL if creating else 0
-        fd = os.open(path, flags | _O_BINARY, _FILE_MODE)
+        fd = os.open(path, flags, _FILE_MODE)
         try:
             size = os.fstat(fd).st_size
             try:
@@ -728,7 +730,7 @@ class EventLogWriter:
         becomes empty: its only content is a truncated line, which readers ignore.
         """
         try:
-            fd = os.open(path, os.O_RDWR | _O_BINARY)
+            fd = os.open(path, os.O_RDWR | O_BINARY)
         except FileNotFoundError:
             return 0
         try:
@@ -962,7 +964,7 @@ def _hits(merged: list[tuple[int, int]], lo: int, hi: int) -> bool:
 def _write_file_atomic(path: Path, data: bytes, *, durable: bool) -> None:
     """Write ``data`` to ``path`` through a temporary file, flush it and rename it over."""
     tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _O_BINARY, _FILE_MODE)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, _FILE_MODE)
     try:
         try:
             _write_all(fd, data)
@@ -970,7 +972,7 @@ def _write_file_atomic(path: Path, data: bytes, *, durable: bool) -> None:
                 full_fsync(fd)
         finally:
             os.close(fd)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)

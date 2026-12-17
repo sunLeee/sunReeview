@@ -66,4 +66,4 @@ def first_run_pending(data_dir: Path) -> bool:
 
 def mark_first_run_done(data_dir: Path) -> None:
     ensure_data_dir(data_dir)
-    (data_dir / FIRST_RUN_MARKER).write_text("1\n", encoding="utf-8")
+    (data_dir / FIRST_RUN_MARKER).write_text("1\n", encoding="utf-8", newline="\n")

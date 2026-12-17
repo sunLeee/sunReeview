@@ -50,6 +50,7 @@ from sunreeview.render.textutil import field_is_empty, strip_html
 from sunreeview.render.types import CardTemplate, Field, Notetype, RenderError
 from sunreeview.render.types import Note as RenderNote
 from sunreeview.store import contentrepo as cr
+from sunreeview.store.fsutil import replace_file
 from sunreeview.web.backend import BackendError, NotFoundError
 
 FIELD_MAX_CHARS = 200_000
@@ -456,8 +457,8 @@ class NotesMixin:
         path = self._local_root() / "notemeta.json"
         tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
         try:
-            tmp.write_text(json.dumps(self._meta(), sort_keys=True), encoding="utf-8")
-            os.replace(tmp, path)
+            tmp.write_text(json.dumps(self._meta(), sort_keys=True), encoding="utf-8", newline="\n")
+            replace_file(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
         self._note_meta_dirty = False
@@ -724,7 +725,7 @@ class NotesMixin:
             cr.check_relpath(new_rel)
             target = store.repo.root / new_rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(store.repo.root / entry.rel, target)
+            replace_file(store.repo.root / entry.rel, target)
             entry.rel, entry.deck_id = new_rel, prep.deck.deck_id
             store._index.paths[nid] = new_rel
         entry.note = cr.Note.loads(data)
@@ -762,7 +763,7 @@ class NotesMixin:
         target = trash / f"{nid}-{stamp}.json"
         source = store.repo.root / entry.rel
         try:
-            os.replace(source, target)
+            replace_file(source, target)
         except OSError:
             shutil.move(str(source), str(target))
         store.notes.pop(nid, None)

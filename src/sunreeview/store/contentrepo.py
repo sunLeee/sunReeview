@@ -40,6 +40,7 @@ from sunreeview.events import (
 )
 from sunreeview.events import EventError as _EventError
 from sunreeview.store import gitattributes
+from sunreeview.store.fsutil import replace_file
 from sunreeview.store.profile import Profile
 
 # ---------------------------------------------------------------------------
@@ -669,7 +670,7 @@ class RepoRoot:
         try:
             with open(tmp, "xb") as handle:
                 handle.write(data)
-            os.replace(tmp, path)
+            replace_file(tmp, path)
         finally:
             if os.path.lexists(tmp):
                 os.unlink(tmp)

@@ -1,3 +1,6 @@
+# Text files are LF in the work tree on every platform. Event lines, roster.yml and the
+# templates are LF-only by contract, so a Windows checkout must not convert them to CRLF.
+* text=auto eol=lf
 # Vendored files are pinned by sha256 in third_party/vendor.toml, so no line-ending conversion.
 src/sunreeview/web/static/vendor/** -text
 third_party/** -text

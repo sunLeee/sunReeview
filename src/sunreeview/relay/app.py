@@ -270,7 +270,11 @@ class RelayService:
         target = folder / f"{learner_id}.json"
         if not target.exists():
             stamp = datetime.fromtimestamp(self.now(), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-            target.write_text(json.dumps({"github_id": learner_id, "requested_at": stamp}) + "\n")
+            target.write_text(
+                json.dumps({"github_id": learner_id, "requested_at": stamp}) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
             log.warning("erasure requested learner=%d", learner_id)
 
     # -- flush (merge and push) -------------------------------------------
