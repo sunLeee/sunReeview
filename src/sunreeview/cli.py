@@ -15,8 +15,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from sunreeview import relay, web
 from sunreeview import verify as verify_mod
-from sunreeview import web
 
 EXIT_OK = 0
 EXIT_VIOLATION = 1
@@ -47,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     v.add_argument("records", type=Path, help="records folder (holds events/<device id>/)")
     web.register(sub)  # adds the ``serve`` subcommand (handler stored in args.handler)
+    relay.register(sub)  # adds the ``relay`` subcommand
     return parser
 
 
