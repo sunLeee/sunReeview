@@ -617,7 +617,12 @@ dialog .btn:not(.primary):not(.ghost) { background: var(--surface-3); border-col
   dialog .btn:not(.primary):not(.ghost):hover:not(:disabled) { background: var(--surface-2); }
 }
 .dialog-body { padding: var(--s4); display: grid; gap: var(--s3); }
-.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+/* The head sticks while a long dialog (shortcuts, card info) scrolls, so the close icon stays. */
+.dialog-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
+  position: sticky; top: 0; z-index: 2; background: var(--surface-3);
+  margin-top: calc(-1 * var(--s4)); padding: var(--s4) 0 var(--s2);
+}
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: var(--s1); }
 
 .dropzone {
@@ -926,6 +931,8 @@ dialog.wide { width: min(720px, calc(100vw - 32px)); }
 }
 
 @media (max-width: 640px) {
+  /* A wide dialog is a full-width sheet here too (it comes after the sheet rule above). */
+  dialog.wide { width: 100vw; }
   .sc-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
     clip: rect(0 0 0 0); }
   .sc-table, .sc-table tbody { display: block; }
