@@ -920,7 +920,7 @@
 
   wireFormatBar(document.querySelector("#editor .nb-format"), $("editor"));
 
-  /* ---------- card preview (sandboxed iframe, no allow-same-origin) ---------- */
+  /* ---------- card preview (sandboxed iframe, opaque origin) ---------- */
 
   var preview = { side: "q", ord: 0, no: 0 };
 
