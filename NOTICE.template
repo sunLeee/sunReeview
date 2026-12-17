@@ -77,6 +77,13 @@ Anki 저장소의 CONTRIBUTORS 파일을 봅니다.
 5. 저장소에 vendor한 파일
 ================================================================================
 
+KaTeX(수식 렌더러)는 MIT 라이선스입니다. 전문은 src/sunreeview/web/static/vendor/katex/LICENSE에
+있습니다. KaTeX 글꼴(woff2)은 SIL Open Font License 1.1(https://openfontlicense.org)입니다.
+글꼴의 저작권 표시는 "Copyright (c) 2009-2010, Design Science, Inc. (<www.mathjax.org>),
+Copyright (c) 2014-2018 Khan Academy (<www.khanacademy.org>), with Reserved Font Name
+KaTeX_AMS, KaTeX_Caligraphic, KaTeX_Fraktur, KaTeX_Main, KaTeX_Math, KaTeX_SansSerif,
+KaTeX_Script, KaTeX_Size1, KaTeX_Size2, KaTeX_Size3, KaTeX_Size4, KaTeX_Typewriter"입니다.
+
 @@VENDOR@@
 
 ================================================================================

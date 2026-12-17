@@ -45,7 +45,14 @@ from sunreeview.web.backend import (
     StudyState,
 )
 from sunreeview.web.paths import UnsafePathError, ensure_safe_path
-from sunreeview.web.security import CARD_CSP, MEDIA_CSP, BodyTooLargeError, error_response
+from sunreeview.web.security import (
+    CARD_ASSET_PREFIX,
+    CARD_CSP,
+    MEDIA_CSP,
+    BodyTooLargeError,
+    card_csp_with_assets,
+    error_response,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 UPLOAD_PATH = "/api/import/upload"
@@ -61,7 +68,25 @@ _STATIC_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
 }
+# What /card/assets/ serves (see security.CARD_ASSET_PREFIX): KaTeX files and the math script.
+_CARD_ASSET_ROOTS = ("katex/", "mathrender.js")
+_CARD_ASSET_TYPES = {k: v for k, v in _STATIC_TYPES.items() if k in (".js", ".css", ".woff2")}
+# A card side that may hold math gets the KaTeX files; other cards load nothing extra.
+_MATH_MARKERS = re.compile(r"\\[(\[]|\$\$|\\begin\{")
+_ASSET_BASE = CARD_ASSET_PREFIX
+_MATH_HEAD = (
+    f'<link rel="stylesheet" href="{_ASSET_BASE}katex/katex.min.css">'
+    f'<script src="{_ASSET_BASE}katex/katex.min.js"></script>'
+    f'<script src="{_ASSET_BASE}katex/contrib/auto-render.min.js"></script>'
+    f'<script src="{_ASSET_BASE}katex/contrib/mhchem.min.js"></script>'
+    f'<script src="{_ASSET_BASE}mathrender.js"></script>'
+)
+_MATH_SCRIPT = (
+    "<script>if (window.SrMath) { window.SrMath.render(document.getElementById('sr-card')); }"
+    "</script>"
+)
 _UNSAFE_NAME_CHARS = re.compile(r"[^\w.\- ]")
 
 # Base style of a card frame. The card CSS comes after it and wins.
@@ -107,13 +132,20 @@ def build_frame_document(inner_html: str, css: str, *, dark: bool = False) -> st
     night = " nightMode night_mode" if dark else ""
     root = ' class="night_mode"' if dark else ""
     css_text = css.replace("</style", "<\\/style")
+    math = has_math(inner_html)
     return (
         f'<!doctype html><html lang="en"{root}><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"{_MATH_HEAD if math else ''}"
         f"<style>{_FRAME_BASE_CSS}</style><style>{css_text}</style></head>"
         f'<body class="card{night}"><div id="sr-card">{inner_html}</div>'
-        f"<script>{_FRAME_SCRIPT}</script></body></html>"
+        f"{_MATH_SCRIPT if math else ''}<script>{_FRAME_SCRIPT}</script></body></html>"
     )
+
+
+def has_math(inner_html: str) -> bool:
+    """True if the rendered side holds a math delimiter, so the frame needs the KaTeX files."""
+    return _MATH_MARKERS.search(inner_html) is not None
 
 
 def clean_upload_name(raw: str) -> str:
@@ -162,6 +194,7 @@ class StudyApi:
             Route("/", self._index, methods=["GET"]),
             Route("/static/{path:path}", self._static, methods=["GET"]),
             Route("/card/frame/{frame_id}", self._frame, methods=["GET"]),
+            Route(CARD_ASSET_PREFIX + "{path:path}", self._card_asset, methods=["GET"]),
             Route("/api/decks", self._guard(self._decks), methods=["GET"]),
             Route("/api/study/next", self._guard(self._next), methods=["GET"]),
             Route("/api/study/answer", self._guard(self._answer), methods=["POST"]),
@@ -231,7 +264,35 @@ class StudyApi:
             return error_response("not_found", 404)
         dark = request.query_params.get("dark") == "1"
         document = build_frame_document(parts[0], parts[1], dark=dark)
-        return HTMLResponse(document, headers={"Content-Security-Policy": CARD_CSP})
+        csp = CARD_CSP
+        if has_math(parts[0]):
+            # The Host header passed the allowlist check in the security middleware.
+            csp = card_csp_with_assets(f"{request.url.scheme}://{request.headers['host']}")
+        return HTMLResponse(document, headers={"Content-Security-Policy": csp})
+
+    async def _card_asset(self, request: Request) -> Response:
+        """KaTeX files and mathrender.js for card frames (no token, see security.py)."""
+        path = request.path_params["path"]
+        if not any(path == root or path.startswith(root) for root in _CARD_ASSET_ROOTS):
+            return error_response("not_found", 404)
+        try:
+            target = ensure_safe_path(
+                STATIC_DIR, path if path == "mathrender.js" else f"vendor/{path}"
+            )
+        except UnsafePathError:
+            return error_response("path_not_allowed", 403)
+        media_type = _CARD_ASSET_TYPES.get(target.suffix.lower())
+        if media_type is None or not target.is_file():
+            return error_response("not_found", 404)
+        # Fonts are fetched in CORS mode by a document with an opaque origin ("null").
+        return FileResponse(
+            target,
+            media_type=media_type,
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "public, max-age=3600",
+            },
+        )
 
     def _store_frame(self, inner_html: str, css: str) -> str:
         frame_id = secrets.token_urlsafe(16)
