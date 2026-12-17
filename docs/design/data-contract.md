@@ -1961,7 +1961,7 @@ Critique 12번은 oracle wheel이 핵심인데 검증되지 않았다고 지적�
 | 항목 | 값 | 근거 |
 |---|---|---|
 | wheel | `anki==26.11` 정확히 pin. 26.12b1과 main은 피합니다. | OW conditions |
-| oracle venv | Python 3.13 고정 | 위임 5. OW는 3.12 또는 3.13을 권합니다. |
+| oracle venv | Python 3.13 고정 (대체됨: Python 3.11 유지, 2026-12-17. 3.11 기본, 3.12~3.14에서도 통과) | 위임 5. OW는 3.12 또는 3.13을 권했습니다. |
 | 시스템 Python 3.15 | abi3 wheel의 import 호환 미검증 | OW, delegated-decisions.md 12절 |
 | 실행 환경 | `ANKI_TEST_MODE=1`. 로컬 02:00-04:00에는 실행을 거부합니다. | OW, V1:815 |
 | 격리 | oracle dependency group 전용. `src/`에서 import 금지. 코드 vendoring 금지. | OW conditions, 위임 11 |
@@ -1992,7 +1992,7 @@ Critique 12번은 oracle wheel이 핵심인데 검증되지 않았다고 지적�
 
 위임 5의 spike S4와 같습니다. S4는 2026-12-17에 통과했습니다. 아래 6단계는 계획 때의 절차이고, 실제 smoke test는 9단계입니다(13.1절). Phase 1 exit check를 `--collect-only`에서 이 smoke test로 바꿉니다.
 
-1. oracle venv(Python 3.13)에 `anki==26.11`을 설치합니다.
+1. oracle venv(Python 3.13, 대체됨: Python 3.11 유지, 2026-12-17)에 `anki==26.11`을 설치합니다.
 2. `ANKI_TEST_MODE=1`로 collection을 만듭니다.
 3. 카드 하나에 `answer_card`로 답합니다. 전후의 card 필드와 revlog 행을 JSON으로 저장합니다.
 4. V18 apkg를 export합니다.

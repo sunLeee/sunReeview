@@ -57,7 +57,7 @@ P는 `DEC` 결정 2.6과 충돌합니다.
 
 | 번호 | 주제 | 제안 | 상태 |
 |---|---|---|---|
-| 5 | Python 의존성과 git | 최소 3.12, 빌드 3.14, zstd는 adapter 1개, Rust 필수 의존 없음, dulwich 단일 경로, git 번들 안 함 | delegated |
+| 5 | Python 의존성과 git | 최소 3.12, 빌드 3.14 (대체됨: Python 3.11 유지, 2026-12-17), zstd는 adapter 1개, Rust 필수 의존 없음, dulwich 단일 경로, git 번들 안 함 | delegated |
 | 6 | 대상 OS와 서명 | macOS arm64 우선, Intel 최선 노력, Windows x64, Linux 최선 노력. 외부 배포 전에 macOS와 Windows 서명 | delegated |
 | 7 | GitHub 인증과 호스트 | device flow 사용자 토큰, 만료 토큰과 refresh 필수, GitHub.com만 지원 | delegated |
 | 8 | 인력과 일정 | 사람 1명과 AI worker 병렬. 공수와 달력 기간을 분리. 순차 일정이 약속 | delegated |
@@ -72,8 +72,8 @@ P는 `DEC` 결정 2.6과 충돌합니다.
 
 ### 2-1. 제안
 
-1. `requires-python`을 `>=3.12`로 올립니다. 빌드는 3.14에 고정합니다. 3.15는 실패를 허용하는 CI 작업입니다.
-2. zstd는 adapter 모듈 1개로 감쌉니다. 3.14 이상이면 표준 라이브러리를 쓰고, 아니면 선택 extra `zstandard`를 씁니다.
+1. `requires-python`을 `>=3.12`로 올립니다. 빌드는 3.14에 고정합니다. 3.15는 실패를 허용하는 CI 작업입니다 (대체됨: Python 3.11 유지, 2026-12-17).
+2. zstd는 adapter 모듈 1개로 감쌉니다. 3.14 이상이면 표준 라이브러리를 쓰고, 아니면 선택 extra `zstandard`를 씁니다. 대체됨: Python 3.11 유지(2026-12-17). 3.11에서는 `zstandard`가 필요합니다. 앱 쪽 의존성 확정은 Phase 3입니다.
 3. 런타임 필수 의존성에 Rust로 만든 wheel을 두지 않습니다. 선택 가속 모듈은 허용합니다.
 4. 웹 스택은 Starlette, uvicorn(h11), Jinja2입니다. FastAPI와 pydantic은 쓰지 않습니다.
 5. git은 dulwich 단일 경로입니다. git 바이너리를 번들하지 않고 사용자 설치도 요구하지 않습니다.
@@ -84,11 +84,11 @@ P는 `DEC` 결정 2.6과 충돌합니다.
 | 항목 | 값 | 근거 |
 |---|---|---|
 | 현재 상태 | `requires-python >=3.11`, `.python-version` 3.11, `dependencies = []` | `pyproject.toml`, `.python-version` 직접 읽음 |
-| 최소 Python | 3.12 | 3.11은 2027-10-31 EOL (`PK`, 제3자 endoflife.date). TR:R-pkg-3 |
-| 빌드 Python | 3.14 | PyInstaller 6.22.3 onedir 빌드가 3.14.6에서 25초에 성공 (`PK`) |
-| 3.15 | 선택 CI | PyInstaller 6.21.0부터 3.15 지원 (`PK`). 핀은 모두 3.16 미만 (`PKV`) |
-| oracle venv | 3.13 고정, `anki==26.11` | wheel은 cp310-abi3. 3.15 호환은 미검증 (`OW` conditions) |
-| zstd | adapter 1개 | 표준 zstd는 3.14부터 존재 (`AM07` risks). V18 가져오기에 필요 (TR:H5) |
+| 최소 Python | 3.12 (대체됨: Python 3.11 유지, 2026-12-17) | 3.11은 2027-10-31 EOL이라 그 전에 다시 정해야 합니다 (`PK`, 제3자 endoflife.date). TR:R-pkg-3 |
+| 빌드 Python | 3.14 (대체됨: Python 3.11 유지, 2026-12-17) | PyInstaller 6.22.3 onedir 빌드가 3.14.6에서 25초에 성공 (`PK`). 3.11의 PyInstaller 빌드와 Windows tzdata는 미검증이고 Phase 1 Lane D spike에서 확인합니다 |
+| 3.15 | 선택 CI (대체됨: Python 3.11 유지, 2026-12-17) | PyInstaller 6.21.0부터 3.15 지원 (`PK`). 핀은 모두 3.16 미만 (`PKV`) |
+| oracle venv | 3.13 고정 (대체됨: Python 3.11 유지, 2026-12-17. 3.11 기본, 3.12~3.14에서도 통과), `anki==26.11` | wheel은 cp310-abi3. 3.15 호환은 미검증 (`OW` conditions) |
+| zstd | adapter 1개 | 표준 zstd는 3.14부터 존재 (`AM07` risks). 3.11에서는 `zstandard`가 필요합니다. V18 가져오기에 필요 (TR:H5) |
 | C 확장 | `zstandard`는 선택 extra만 | V1:250은 C 확장을 `zstandard` 하나로 한정 |
 | Rust 원칙 | 필수 의존만 제한 | V1:1042 위험 행. dulwich의 Rust 모듈은 선택 가속 (`GA`) |
 | 웹 스택 | Starlette + uvicorn(h11) + Jinja2 | V1:238-240. pydantic-core는 Rust 기반이고 universal2 wheel이 없음 (`PK`). TR:R-pkg-2 |
@@ -186,7 +186,7 @@ flowchart TD
 - R에서는 클라이언트가 git 없이 동작하므로, git 설치 문제가 학습자 쪽에서 사라집니다. Apple git은 Command Line Tools가 있어야 동작합니다 (`PKV`).
 - P와 교사 게시에는 git이 필요합니다. dulwich는 설치 의존이 없고 번들 크기가 작습니다.
 - merge3를 빼면 GPL-2.0-or-later 의존 하나가 줄어듭니다. dulwich의 merge와 rebase만 merge3를 요구합니다 (`GA`).
-- zstd adapter는 3.14 빌드 번들에서 C 확장을 없앨 수 있습니다. 단 PyInstaller가 표준 zstd 모듈을 수집하는지는 미검증입니다.
+- zstd adapter는 3.14 빌드 번들에서 C 확장을 없앨 수 있습니다 (대체됨: Python 3.11 유지, 2026-12-17). 3.11에서는 `zstandard`가 필요해 C 확장이 남습니다. 단 PyInstaller가 표준 zstd 모듈을 수집하는지는 미검증입니다.
 - Starlette를 유지하면 pydantic-core 문제가 사라집니다. 연구의 측정 빌드는 FastAPI를 썼으므로 번들 크기 41 MB는 그대로 쓰지 않습니다 (`PK`).
 
 ### 2-6. 되돌리기
@@ -811,7 +811,7 @@ Phase 1에서 임시 GitHub 계정으로 확인합니다.
 |---|---|---|---|
 | S1 | dulwich로 토큰 인증 단일 브랜치 HTTPS push (실제 GitHub) | P, 교사 게시 | 5 |
 | S2 | 설치 토큰으로 비공개 리포 archive 다운로드 | R | 5 |
-| S3 | Python 3.14 표준 zstd가 PyInstaller 번들에서 동작. V18 .apkg 해제 | 공통 | 5 |
+| S3 | Python 3.14 표준 zstd가 PyInstaller 번들에서 동작 (대체됨: Python 3.11 유지, 2026-12-17. 3.11에서는 `zstandard`로 확인). V18 .apkg 해제 | 공통 | 5 |
 | S4 | `anki==26.11` smoke test 통과(2026-12-17, macOS arm64, Python 3.12~3.14): collection 생성, answer_card, V18 export, 기본 FSRS params 21개. ANKI_TEST_MODE=1 필수. 미검증은 Linux, Windows, Python 3.15, FSRS 복습 이력 카드 | 공통 | 5, 9 |
 | S5 | frozen 앱이 깨끗한 Mac에서 격리(quarantine)된 다운로드로 시작하는 시간 | 공통 | 6 |
 | S6 | Windows 빌드(pythonnet, WebView2)와 Smart App Control이 켜진 Windows 11 | 공통 | 6 |
