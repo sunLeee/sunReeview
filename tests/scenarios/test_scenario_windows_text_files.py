@@ -34,7 +34,11 @@ def crt_text_mode(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
     real_open, real_write = os.open, os.write
 
     def fake_open(path: object, flags: int, mode: int = 0o777, **kw: object) -> int:
-        fd = real_open(path, flags & ~FAKE_BINARY, mode, **kw)  # type: ignore[arg-type]
+        # On a real Windows host the CRT translates by itself unless the real O_BINARY is set.
+        real_flags = (flags & ~FAKE_BINARY) | (
+            getattr(os, "O_BINARY", 0) if flags & FAKE_BINARY else 0
+        )
+        fd = real_open(path, real_flags, mode, **kw)  # type: ignore[arg-type]
         (binary_fds.add if flags & FAKE_BINARY else binary_fds.discard)(fd)
         return fd
 

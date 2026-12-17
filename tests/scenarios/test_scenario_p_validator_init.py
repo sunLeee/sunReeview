@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -43,6 +44,8 @@ def test_v4_skeleton_matches_contract_and_pyz_runs_without_sunreeview(tmp_path):
     world = make_world(tmp_path / "w")
     try:
         env = {"PYTHONPATH": "", TOKEN_ENV: world.token}
+        if "SYSTEMROOT" in os.environ:  # Windows needs it to open any socket
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
         cmd = [sys.executable, "-S", "-I", str(pyz), "--repo", REPO, "--api-base", world.base]
         done = subprocess.run(
             [*cmd, "--token-env", TOKEN_ENV, "--once"], capture_output=True, text=True, env=env

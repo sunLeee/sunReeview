@@ -22,7 +22,8 @@ def _tree(root: Path) -> dict[str, str]:
     return {
         str(p.relative_to(root)): hashlib.sha1(p.read_bytes()).hexdigest()
         for p in sorted(root.rglob("*"))
-        if p.is_file()
+        # The writer lock file is byte-range locked on Windows: no other handle may read it.
+        if p.is_file() and p.name != "lock"
     }
 
 
