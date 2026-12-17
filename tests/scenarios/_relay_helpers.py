@@ -97,7 +97,7 @@ class Operator:
     def write(self, rel: str, text: str, message: str) -> None:
         target = self.work / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        target.write_text(text, encoding="utf-8", newline="\n")
         git(self.work, "add", "--", rel)
         git(self.work, "commit", "-q", "-m", message)
 

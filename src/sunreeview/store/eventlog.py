@@ -74,6 +74,8 @@ from sunreeview.ids import (
     new_device_id,
     split_event_id,
 )
+from sunreeview.store import fsutil
+from sunreeview.store.fsutil import O_BINARY, replace_file
 from sunreeview.store.lines import parse_stored_line
 
 try:  # POSIX only. Windows support is not implemented (6.10 rule 6).
@@ -178,7 +180,12 @@ def full_fsync(fd: int) -> None:
 
 
 def fsync_dir(path: Path) -> None:
-    """Flush a directory entry (a new file or folder) to stable storage."""
+    """Flush a directory entry (a new file or folder) to stable storage.
+
+    Windows cannot open a directory with ``os.open`` and has no such flush: it is a no-op there.
+    """
+    if fsutil.IS_WINDOWS:
+        return
     fd = os.open(path, os.O_RDONLY)
     try:
         try:
@@ -613,7 +620,7 @@ class EventLogWriter:
         if created_dir:
             self._events_dir.mkdir(parents=True, exist_ok=True)
         creating = self._latest != name
-        flags = os.O_WRONLY | os.O_APPEND
+        flags = os.O_WRONLY | os.O_APPEND | O_BINARY
         flags |= os.O_CREAT | os.O_EXCL if creating else 0
         fd = os.open(path, flags, _FILE_MODE)
         try:
@@ -682,7 +689,7 @@ class EventLogWriter:
         becomes empty: its only content is a truncated line, which readers ignore.
         """
         try:
-            fd = os.open(path, os.O_RDWR)
+            fd = os.open(path, os.O_RDWR | O_BINARY)
         except FileNotFoundError:
             return 0
         try:
@@ -914,7 +921,7 @@ def _hits(merged: list[tuple[int, int]], lo: int, hi: int) -> bool:
 def _write_file_atomic(path: Path, data: bytes, *, durable: bool) -> None:
     """Write ``data`` to ``path`` through a temporary file, flush it and rename it over."""
     tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _FILE_MODE)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, _FILE_MODE)
     try:
         try:
             _write_all(fd, data)
@@ -922,7 +929,7 @@ def _write_file_atomic(path: Path, data: bytes, *, durable: bool) -> None:
                 full_fsync(fd)
         finally:
             os.close(fd)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)

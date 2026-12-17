@@ -39,6 +39,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from sunreeview.store.fsutil import replace_file
+
 DEFAULT_API_BASE = "https://api.github.com"
 DEFAULT_BRANCH = "main"
 DEFAULT_INTERVAL_MINUTES = 30
@@ -227,8 +229,8 @@ class RecordsMirror:
         tmp = self._state_path.with_name(self._state_path.name + ".tmp")
         try:
             tmp.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(self._state, sort_keys=True), encoding="utf-8")
-            os.replace(tmp, self._state_path)
+            tmp.write_text(json.dumps(self._state, sort_keys=True), encoding="utf-8", newline="\n")
+            replace_file(tmp, self._state_path)
         except OSError:
             with contextlib.suppress(OSError):
                 tmp.unlink()
@@ -305,6 +307,10 @@ class RecordsMirror:
             git,
             "-c",
             "core.symlinks=false",
+            "-c",
+            # Windows git defaults to autocrlf=true, which would turn LF files into CRLF ones
+            # (2026-12-17 decision: Windows support). Records files are LF only by contract.
+            "core.autocrlf=false",
             "-c",
             f"core.hooksPath={os.devnull}",
             "-c",
@@ -481,7 +487,7 @@ class RecordsMirror:
             if base not in dest.parent.resolve().parents and dest.parent.resolve() != base:
                 raise MirrorError(E_FOLDER, "A folder inside the records folder is a link.")
             dest.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(src, dest)
+            replace_file(src, dest)
             changed.add(rel)
         for root, dirs, names in os.walk(self.folder, topdown=False):
             for name in names:

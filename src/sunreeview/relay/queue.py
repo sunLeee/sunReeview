@@ -23,6 +23,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from sunreeview.store.fsutil import O_BINARY, replace_file
+
 
 class BusyError(Exception):
     """The write gate could not be taken in time."""
@@ -70,7 +72,7 @@ class SerialGate:
 
 def _atomic_write(path: Path, data: bytes) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, 0o600)
     try:
         view = memoryview(data)
         while view:
@@ -78,7 +80,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
         os.fsync(fd)
     finally:
         os.close(fd)
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 @dataclass(frozen=True, slots=True)

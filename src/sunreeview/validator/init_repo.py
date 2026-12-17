@@ -14,7 +14,7 @@ from pathlib import Path
 
 from sunreeview.store import contentrepo as cr
 from sunreeview.store.gitattributes import RECORDS_GITATTRIBUTES
-from sunreeview.validator.build import build_pyz
+from sunreeview.validator.build import build_pyz, read_lf_bytes
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 _B32 = "abcdefghijklmnopqrstuvwxyz234567"
@@ -51,9 +51,9 @@ def init_records_repo(
     files: dict[str, bytes] = {
         ".gitattributes": RECORDS_GITATTRIBUTES.encode("utf-8"),
         "course.json": _fill((TEMPLATES / "course.json").read_text("utf-8"), values).encode(),
-        "roster.yml": (TEMPLATES / "roster.yml").read_bytes(),
+        "roster.yml": read_lf_bytes(TEMPLATES / "roster.yml"),
         "README.md": _fill((TEMPLATES / "README.md").read_text("utf-8"), md_values).encode(),
-        ".github/workflows/validate-records.yml": (TEMPLATES / "validate-records.yml").read_bytes(),
+        ".github/workflows/validate-records.yml": read_lf_bytes(TEMPLATES / "validate-records.yml"),
     }
     folder.mkdir(parents=True, exist_ok=True)
     for rel, data in files.items():

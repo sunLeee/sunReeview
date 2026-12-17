@@ -39,6 +39,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sunreeview.store.fsutil import O_BINARY, replace_file
+
 try:  # POSIX only, like the writer lock (6.10 rule 6).
     import fcntl
 except ImportError:  # pragma: no cover - exercised only on Windows
@@ -223,14 +225,14 @@ class TokenStore:
     def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(f".{self.path.name}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, 0o600)
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(json.dumps(data, sort_keys=True).encode("utf-8"))
                 handle.flush()
                 os.fsync(handle.fileno())
             os.chmod(tmp, 0o600)
-            os.replace(tmp, self.path)
+            replace_file(tmp, self.path)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)

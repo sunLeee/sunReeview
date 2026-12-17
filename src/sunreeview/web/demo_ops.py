@@ -265,6 +265,7 @@ def build_demo_records(out: Path, today: date) -> Path:
             merge_interval_s=3600,
         ).dumps(),
         encoding="utf-8",
+        newline="\n",
     )
     entries = [
         RosterEntry(
@@ -275,10 +276,12 @@ def build_demo_records(out: Path, today: date) -> Path:
         )
         for gid, _alias, kind in LEARNERS
     ]
-    (out / "roster.yml").write_text(Roster(tuple(entries)).dumps(), encoding="utf-8")
+    (out / "roster.yml").write_text(Roster(tuple(entries)).dumps(), encoding="utf-8", newline="\n")
     decks = {k: {"name": name, "cards": n} for k, (name, n) in DECKS.items()}
     (out / "ops-decks.json").write_text(
-        json.dumps({"decks": decks}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps({"decks": decks}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     for gid, alias, kind in LEARNERS:
@@ -313,7 +316,7 @@ def build_demo_records(out: Path, today: date) -> Path:
         _write_events(out, gid, sim)
         folder = out / "learners" / str(gid)
         profile = _profile(gid, alias, today, sync=kind != "sync_off", off_day=off_day)
-        (folder / "profile.json").write_text(profile.dumps(), encoding="utf-8")
+        (folder / "profile.json").write_text(profile.dumps(), encoding="utf-8", newline="\n")
     return out
 
 
