@@ -473,7 +473,7 @@ def run_study_checks(work: Path, report: Report) -> None:
             return
         jar = {"Cookie": f"{COOKIE_NAME}={cookie.group(1)}"}  # type: ignore[union-attr]
 
-        for path in ("/api/decks", "/api/study/next"):
+        for path in ("/api/decks", "/api/study/next", "/api/stats", "/stats"):
             status, _, _ = request(port, "GET", path)
             report.check(f"study: no token: GET {path} is 401", status == 401, f"{status}")
 
@@ -483,6 +483,9 @@ def run_study_checks(work: Path, report: Report) -> None:
             ("/static/style.css", b"--accent"),
             ("/static/i18n.js", b"srI18n"),
             ("/static/favicon.svg", b"<svg"),
+            ("/stats", b"/static/stats.js"),
+            ("/static/stats.js", b"sunReeview stats page"),
+            ("/static/stats.css", b"--accent"),
             ("/health", b"ok"),
         ):
             status, _, body = request(port, "GET", path, headers=jar)
@@ -493,6 +496,20 @@ def run_study_checks(work: Path, report: Report) -> None:
         status, _, body = request(port, "GET", "/api/decks", headers=jar)
         decks = json.loads(body)["decks"] if status == 200 else []
         report.check("study: GET /api/decks is 200 with 2 decks", status == 200 and len(decks) == 2)
+        status, hdrs, body = request(port, "GET", "/api/stats", headers=jar)
+        keys = set(json.loads(body)) if status == 200 else set()
+        report.check(
+            "study: GET /api/stats is 200 with the chart keys",
+            status == 200 and {"today", "daily", "heatmap", "states", "forecast"} <= keys,
+            f"{status}",
+        )
+        status, hdrs, _ = request(port, "GET", "/stats", headers=jar)
+        csp = hdrs.get("content-security-policy", "")
+        report.check(
+            "study: /stats page has the strict CSP (no inline script or style)",
+            status == 200 and "script-src 'self'" in csp and "'unsafe-inline'" not in csp,
+            csp,
+        )
         status, _, body = request(port, "GET", "/api/study/next", headers=jar)
         card = json.loads(body).get("card") if status == 200 else None
         report.check("study: GET /api/study/next gives a card", status == 200 and bool(card))

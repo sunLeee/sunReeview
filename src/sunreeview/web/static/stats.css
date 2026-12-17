@@ -1,0 +1,127 @@
+/* sunReeview stats page. Colors are the tokens of style.css, so light and dark follow it. */
+
+
+.stats-head { display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin: 12px 0 18px; }
+.deck-pick { display: flex; align-items: center; gap: 10px; }
+.deck-pick label { font-weight: 600; color: var(--muted); font-size: 0.9rem; }
+
+.stat-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat-card, .chart-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.stat-card { padding: 16px 18px; }
+.stat-label { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.stat-value { font-size: 2rem; font-weight: 700; line-height: 1.2; margin: 4px 0 2px;
+  font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.stat-sub { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+
+.queue-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;
+  margin: 14px 2px 0; color: var(--muted); font-size: 0.95rem; }
+.queue-strip .q { font-weight: 700; font-variant-numeric: tabular-nums; }
+.q-new { color: var(--new); }
+.q-learn { color: var(--learn); }
+.q-review { color: var(--review); }
+
+.chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
+  margin-top: 18px; }
+.chart-card { padding: 16px 18px 12px; min-width: 0; }
+.chart-card.wide { grid-column: 1 / -1; }
+.chart-card h2 { font-size: 1.05rem; }
+.chart-sub { color: var(--muted); font-size: 0.85rem; margin: 2px 0 10px; }
+.chart-wrap { position: relative; }
+.chart-empty { color: var(--muted); text-align: center; padding: 36px 8px; margin: 0;
+  border: 1px dashed var(--border); border-radius: 10px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; padding: 0;
+  list-style: none; font-size: 0.85rem; color: var(--text); }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.legend .num { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+
+.chart { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { font-family: var(--font); }
+.axis-text { fill: var(--muted); font-size: 11px; }
+.grid-line { stroke: var(--border); stroke-width: 1; }
+.base-line { stroke: var(--muted); stroke-width: 1; opacity: 0.5; }
+.hit { fill: transparent; }
+.hit:hover { fill: var(--surface-2); opacity: 0.6; }
+.zero-mark { fill: var(--muted); opacity: 0.8; }
+.center-num { fill: var(--text); font-size: 26px; font-weight: 700; text-anchor: middle; }
+.center-sub { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+.row-label { fill: var(--text); font-size: 13px; font-weight: 600; }
+.row-value { fill: var(--text); font-size: 12px; }
+.row-track { fill: var(--surface-2); }
+
+/* Series colors (token + semantic). The donut and bars share them. */
+.s-new { fill: var(--new); background: var(--new); }
+.s-learn { fill: var(--learn); background: var(--learn); }
+.s-review { fill: var(--review); background: var(--review); }
+.s-accent { fill: var(--accent); background: var(--accent); }
+.s-again { fill: var(--again-solid); background: var(--again-solid); }
+.s-hard { fill: var(--hard-solid); background: var(--hard-solid); }
+.s-good { fill: var(--good-solid); background: var(--good-solid); }
+.s-easy { fill: var(--easy-solid); background: var(--easy-solid); }
+.st-new { fill: var(--new); background: var(--new); }
+.st-learning { fill: var(--hard-solid); background: var(--hard-solid); }
+.st-young { fill: var(--review); background: var(--review); opacity: 0.55; }
+.st-mature { fill: var(--review); background: var(--review); }
+.st-suspended { fill: var(--muted); background: var(--muted); }
+.st-buried { fill: var(--muted); background: var(--muted); opacity: 0.4; }
+
+/* Heat map: one hue, five levels by opacity. */
+.heat { fill: var(--accent); }
+.heat-0 { fill: var(--surface-2); stroke: var(--border); stroke-width: 1; }
+.heat-1 { fill-opacity: 0.28; }
+.heat-2 { fill-opacity: 0.5; }
+.heat-3 { fill-opacity: 0.75; }
+.heat-4 { fill-opacity: 1; }
+.heat-scale { display: flex; align-items: center; gap: 4px; justify-content: flex-end;
+  color: var(--muted); font-size: 0.8rem; margin-top: 4px; }
+.heat-scale svg { width: 14px; height: 14px; }
+.heat-wrap { max-width: 460px; }
+
+.retention { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.retention .stat-value { font-size: 1.6rem; margin: 0; }
+
+.tip {
+  position: absolute; z-index: 5; pointer-events: none; min-width: 120px; max-width: 240px;
+  background: var(--text); color: var(--bg); border-radius: 10px; padding: 8px 10px;
+  box-shadow: var(--shadow); font-size: 0.82rem; line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.tip[hidden] { display: none; }
+.tip-title { font-weight: 700; margin-bottom: 2px; }
+.tip-row { display: flex; align-items: center; gap: 6px; }
+.tip-row .chip { outline: 1px solid var(--bg); }
+.tip-row b { margin-left: auto; padding-left: 12px; }
+
+details.table-view { margin-top: 10px; }
+details.table-view summary { cursor: pointer; color: var(--muted); font-size: 0.85rem;
+  font-weight: 600; }
+.table-scroll { overflow-x: auto; max-height: 260px; overflow-y: auto; margin-top: 6px; }
+.table-view table { border-collapse: collapse; width: 100%; font-size: 0.82rem;
+  font-variant-numeric: tabular-nums; }
+.table-view th, .table-view td { text-align: right; padding: 3px 8px;
+  border-bottom: 1px solid var(--border); white-space: nowrap; }
+.table-view th:first-child, .table-view td:first-child { text-align: left; }
+.table-view th { color: var(--muted); font-weight: 600; position: sticky; top: 0;
+  background: var(--surface); }
+
+@media (max-width: 760px) {
+  .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart-grid { grid-template-columns: minmax(0, 1fr); }
+  .stat-value { font-size: 1.6rem; }
+  .stats-head { align-items: flex-start; }
+}
+
+.donut-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.donut { width: 190px; flex: none; }
+.donut-row .legend { flex-direction: column; flex: 1 1 160px; gap: 6px; font-size: 0.9rem; margin: 0; }
+.donut-row .legend .num { margin-left: auto; padding-left: 12px; }
+.donut-row .legend li { width: 100%; }
+
+@media (max-width: 760px) {
+  .chart.bars .axis-text { font-size: 22px; }
+}
