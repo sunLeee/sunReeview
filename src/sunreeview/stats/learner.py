@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
@@ -65,15 +65,21 @@ def learner_stats(
     *,
     deck: str | None = None,
     card_decks: Mapping[str, str] | None = None,
+    live_cards: Container[str] | None = None,
 ) -> dict[str, Any]:
-    """All learner statistics of one deck (``None``: every deck) as a JSON-ready dict."""
+    """All learner statistics of one deck (``None``: every deck) as a JSON-ready dict.
+
+    ``live_cards`` is the card universe of the deck checkout. Cards outside it are orphans
+    (contract 7.8, for example cards of a deleted deck): their answers stay in the counts of
+    the past, but they are not part of the card states, the queue and the forecast.
+    """
     day0 = date.fromisoformat(today)
     daily_start = day0 - timedelta(days=DAILY_DAYS - 1)
     heat_start = _monday(day0) - timedelta(weeks=HEATMAP_WEEKS - 1)
     count_rows = _bucket_counts(conn, min(daily_start, heat_start), day0, deck)
     rating_rows = _rating_rows(conn, daily_start, tz_offset_min, deck)
     decks_of = _card_decks(conn, deck, card_decks)
-    cards = _read_cards(conn, deck, decks_of)
+    cards = _read_cards(conn, deck, decks_of, live_cards)
     return {
         "deck": "all" if deck is None else deck,
         "today": _today_summary(conn, day0, deck, count_rows, rating_rows, cards, tz_offset_min),
@@ -145,13 +151,18 @@ def _card_decks(
 
 
 def _read_cards(
-    conn: sqlite3.Connection, deck: str | None, decks_of: Mapping[str, str] | None
+    conn: sqlite3.Connection,
+    deck: str | None,
+    decks_of: Mapping[str, str] | None,
+    live_cards: Container[str] | None = None,
 ) -> list[tuple[dict[str, Any] | None, bool, str | None]]:
     """``(schedule, suspended, buried_day)`` of each card in the deck (all cards for None)."""
     out: list[tuple[dict[str, Any] | None, bool, str | None]] = []
     for key, sched, susp, bury_day in conn.execute(
         "SELECT card_key, sched, susp, bury_day FROM cards"
     ):
+        if live_cards is not None and key not in live_cards:
+            continue
         if deck is not None and (decks_of or {}).get(key) != deck:
             continue
         out.append((None if sched is None else json.loads(sched), bool(susp), bury_day))

@@ -44,6 +44,10 @@ class DeckStoreError(ValueError):
     """A note or deck cannot be stored. The caller turns it into a warning."""
 
 
+class DeckNameTakenError(DeckStoreError):
+    """Another deck already has the wanted name."""
+
+
 @dataclass(frozen=True, slots=True)
 class DeckInfo:
     deck_id: str
@@ -366,6 +370,45 @@ class DeckStore:
         )
         return ntid
 
+    def find_deck(self, path: tuple[str, ...], *, fold: bool = False) -> DeckInfo | None:
+        """The deck with exactly this path (``fold``: ignore case), or ``None``.
+
+        A deck keeps its id and its folder after a rename, so the path, not the derived id,
+        tells which deck a name belongs to.
+        """
+        if fold:
+            want = tuple(p.casefold() for p in path)
+            return next(
+                (d for d in self.decks.values() if tuple(p.casefold() for p in d.path) == want),
+                None,
+            )
+        return next((d for d in self.decks.values() if d.path == path), None)
+
+    def subtree(self, deck_id: str) -> list[DeckInfo]:
+        """The deck and all its sub decks, parents first."""
+        root = self.decks[deck_id]
+        out = [d for d in self.decks.values() if d.path[: len(root.path)] == root.path]
+        return sorted(out, key=lambda d: (len(d.path), d.path))
+
+    def _free_deck_id(self, full: str) -> str:
+        deck_id = ids.derived_base32_id("deck", full)
+        salt = 1
+        while deck_id in self.decks:  # taken by a deck that was renamed away from this name
+            salt += 1
+            deck_id = ids.derived_base32_id("deck", f"{full}\0{salt}")
+        return deck_id
+
+    def _free_slug(self, full: str) -> str:
+        base = _SLUG_BAD.sub("-", full.lower().encode("ascii", "ignore").decode()).strip("-")
+        digest = hashlib.sha1(full.encode(), usedforsecurity=False).hexdigest()[:8]
+        slug = f"{base[:40].strip('-') or 'deck'}-{digest}"
+        used = {d.slug for d in self.decks.values()} | set(self.repo.list_dir("decks"))
+        candidate, n = slug, 1
+        while candidate in used:
+            n += 1
+            candidate = f"{slug}-{n}"
+        return candidate
+
     def ensure_deck(self, path: tuple[str, ...], description: str = "") -> DeckInfo:
         """Store a deck and all its parents. Return the deck of the full path."""
         path = deck_path_of(path)
@@ -376,15 +419,11 @@ class DeckStore:
         for depth in range(1, len(path) + 1):
             sub = path[:depth]
             full = DECK_SEP.join(sub)
-            deck_id = ids.derived_base32_id("deck", full)
-            info = self.decks.get(deck_id)
+            info = self.find_deck(sub)
             wanted = description if depth == len(path) else ""
             if info is None or (wanted and info.description != wanted):
-                base = _SLUG_BAD.sub("-", full.lower().encode("ascii", "ignore").decode()).strip(
-                    "-"
-                )
-                digest = hashlib.sha1(full.encode(), usedforsecurity=False).hexdigest()[:8]
-                slug = f"{base[:40].strip('-') or 'deck'}-{digest}"
+                deck_id = info.deck_id if info else self._free_deck_id(full)
+                slug = info.slug if info else self._free_slug(full)
                 meta = {
                     "format_version": 1,
                     "deck_id": deck_id,
@@ -396,9 +435,35 @@ class DeckStore:
                 self.repo.write_bytes(cr.deck_json_relpath(slug), _json_bytes(meta))
                 info = DeckInfo(deck_id, slug, sub, meta["description"])
                 self.decks[deck_id] = info
-            parent_id = deck_id
+            parent_id = info.deck_id
         assert info is not None
         return info
+
+    def rename_deck(self, deck_id: str, new_path: tuple[str, ...]) -> DeckInfo:
+        """Give a deck a new path. Sub decks follow because they point at their parent.
+
+        The deck keeps its id and its folder, so notes, history and options stay attached.
+        Raise ``DeckStoreError`` when the name is taken or lies inside the deck itself.
+        """
+        old = self.decks[deck_id]
+        new_path = deck_path_of(new_path)
+        if len(new_path) + max(len(d.path) - len(old.path) for d in self.subtree(deck_id)) > (
+            _MAX_DECK_DEPTH
+        ):
+            raise DeckStoreError("the deck path is too deep")
+        if new_path[: len(old.path)] == old.path and len(new_path) > len(old.path):
+            raise DeckStoreError("a deck cannot move into itself")
+        clash = self.find_deck(new_path, fold=True)
+        if clash is not None and clash.deck_id != deck_id:
+            raise DeckNameTakenError("a deck with this name already exists")
+        parent = self.ensure_deck(new_path[:-1]) if len(new_path) > 1 else None
+        meta = json.loads(self.repo.read_bytes(cr.deck_json_relpath(old.slug)))
+        meta["name"] = new_path[-1]
+        meta["parent"] = parent.deck_id if parent else None
+        self.repo.write_bytes(cr.deck_json_relpath(old.slug), _json_bytes(meta))
+        self.decks = {}
+        self._load_decks()
+        return self.decks[deck_id]
 
     def put_note(self, imp: ImportedNote, ntid: str, deck: DeckInfo) -> tuple[str, bool]:
         """Store one note. Return (``added``, ``updated`` or ``skipped``, guid was replaced).

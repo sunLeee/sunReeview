@@ -1,0 +1,58 @@
+/* Deck management: the "..." menu on deck rows, confirm dialogs and the trash dialog.
+ * Colors come from the variables of style.css, so light and dark themes both work. */
+
+@media (min-width: 641px) {
+  .deck-head, .deck-row { grid-template-columns: minmax(0, 1fr) repeat(3, 64px) 176px; }
+}
+
+/* The menu opens below the button, so the table must not clip it. */
+.deck-table { overflow: visible; }
+.deck-head { border-radius: var(--radius) var(--radius) 0 0; }
+.deck-list .deck-row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+
+.deck-action { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+@media (max-width: 640px) {
+  .deck-action { justify-content: flex-start; }
+}
+
+.dm-wrap { position: relative; display: inline-flex; }
+.dm-more { min-width: 40px; padding: 8px 10px; font-size: 1.25rem; line-height: 1; }
+
+.dm-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px;
+  display: grid; padding: 6px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
+}
+.dm-item {
+  font: inherit; text-align: left; color: inherit; background: transparent; border: 0;
+  padding: 10px 12px; border-radius: 8px; cursor: pointer; min-height: 40px;
+}
+.dm-item:hover, .dm-item:focus-visible { background: var(--surface-2); }
+.dm-item.danger { color: var(--error-fg); }
+
+.dm-head-actions { display: flex; gap: 8px; align-items: center; }
+
+.btn.danger { background: var(--again-solid); border-color: var(--again-solid); color: #fff; }
+.btn.danger:hover { filter: brightness(0.92); background: var(--again-solid); }
+.btn.danger-outline { color: var(--error-fg); border-color: var(--error-bd); background: var(--error-bg); }
+.btn.danger-outline:hover { filter: brightness(0.96); background: var(--error-bg); }
+
+.dm-dialog .dm-lead { font-weight: 600; margin: 0; }
+.dm-dialog p { margin: 0; }
+.dm-dialog .notice[hidden] { display: none; }
+
+.dm-trash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px;
+  max-height: 50vh; overflow: auto; }
+.dm-trash-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-2);
+}
+.dm-trash-info { min-width: 0; }
+.dm-trash-name { font-weight: 600; overflow-wrap: anywhere; }
+.dm-trash-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+@media (max-width: 640px) {
+  .dm-trash-row { flex-direction: column; align-items: stretch; }
+  .dm-trash-actions { justify-content: flex-start; }
+}
