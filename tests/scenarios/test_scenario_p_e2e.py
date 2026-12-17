@@ -10,7 +10,17 @@ import base64
 
 import pytest
 from _fake_github import start_fake_github
-from _p_e2e_helpers import call, commit_files, fork_and_branch, open_pr, read_file
+from _p_e2e_helpers import (
+    OPERATOR_REPO,
+    Operator,
+    PLearner,
+    call,
+    commit_files,
+    dashboard_answers,
+    fork_and_branch,
+    open_pr,
+    read_file,
+)
 
 OP, ADA, BOB = 1, 31337, 4242
 REPO = "op/records"
@@ -173,3 +183,122 @@ def test_f3_conflict_upstream_sync_and_materialize(gh, tmp_path):
     out = state.materialize(REPO, tmp_path / "records")
     assert (out / "README.md").read_text() == "records\n"
     assert (out / "learners" / "31337" / "e.jsonl").read_text() == "op\n"
+
+
+# --- E1-E4: the real learner app, the real validator, the real dashboard, a fake GitHub -------
+
+ADA_ID, BOB_ID = 31337, 4242
+
+
+@pytest.fixture
+def world(tmp_path):
+    op = Operator(tmp_path, [ADA_ID, BOB_ID])
+    ada = PLearner(op, tmp_path, ADA_ID, "ada", "d-aaaaaaaaaaaa")
+    bob = PLearner(op, tmp_path, BOB_ID, "bob", "d-bbbbbbbbbbbb")
+    try:
+        yield op, ada, bob
+    finally:
+        op.stop()
+
+
+def test_e1_two_learners_sync_validate_merge_and_the_dashboard_agrees(world, monkeypatch):
+    op, ada, bob = world
+    for learner, count in ((ada, 3), (bob, 5)):
+        learner.login_and_consent()
+        learner.study(count)
+        res = learner.sync()
+        assert res["ok"] and res["committed"], res
+    open_prs = op.state.pulls(OPERATOR_REPO, "open")
+    assert sorted(p.user_id for p in open_prs) == [BOB_ID, ADA_ID]
+
+    out = op.sweep(monkeypatch)
+    assert len(out) == 2 and all("merged" in line for line in out), out
+    assert op.state.pulls(OPERATOR_REPO, "open") == []
+    files = op.main_files()
+    assert f"learners/{ADA_ID}/profile.json" in files and f"learners/{BOB_ID}/profile.json" in files
+
+    reader = op.dashboard()
+    assert dashboard_answers(reader, ADA_ID) == ada.local_answers() == 3
+    assert dashboard_answers(reader, BOB_ID) == bob.local_answers() == 5
+    # The apps see the merge on their next sync and do not open another pull request.
+    for learner in (ada, bob):
+        res = learner.sync()
+        assert res["ok"] and not res["committed"], res
+    assert op.state.pulls(OPERATOR_REPO, "open") == []
+    # A merged PR is over: new lines open a new PR on the same branch, and it merges too.
+    ada.study(2)
+    res = ada.sync()
+    assert res["ok"] and res["committed"], res
+    assert len(op.state.pulls(OPERATOR_REPO, "open")) == 1
+    op.sweep(monkeypatch)
+    assert len(op.state.pulls(OPERATOR_REPO, "all")) == 3
+    assert dashboard_answers(op.dashboard("records2"), ADA_ID) == 5 == ada.local_answers()
+
+
+def test_e2_open_pull_requests_do_not_block_each_other(world, monkeypatch):
+    op, ada, bob = world
+    for learner in (ada, bob):
+        learner.login_and_consent()
+        learner.study(2)
+        assert learner.sync()["ok"]
+    ada.study(2)  # more lines while her PR is still open: the push updates that PR
+    assert ada.sync()["ok"]
+    assert len(op.state.pulls(OPERATOR_REPO, "open")) == 2
+
+    op.sweep(monkeypatch)
+    merged = op.state.pulls(OPERATOR_REPO, "all")
+    assert [p.merged for p in merged] == [True, True] and not any(p.labels for p in merged)
+    tip = op.state.gh.objects[op.state.branch_sha(OPERATOR_REPO)][1]
+    assert len(tip["parents"]) == 2  # real merge commits, no conflict, no 409
+    reader = op.dashboard()
+    assert dashboard_answers(reader, ADA_ID) == 4 == ada.local_answers()
+    assert dashboard_answers(reader, BOB_ID) == 2
+
+
+def test_e3_writing_into_another_learners_folder_is_rejected(world, monkeypatch):
+    op, ada, bob = world
+    for learner in (ada, bob):
+        learner.login_and_consent()
+        learner.study(2)
+        assert learner.sync()["ok"]
+    op.sweep(monkeypatch)
+    before = op.state.branch_sha(OPERATOR_REPO)
+    bob_file = next(p for p in op.main_files() if p.startswith(f"learners/{BOB_ID}/events/"))
+    # Ada edits Bob's folder in her own fork and opens a pull request by hand.
+    op.state.push_files("ada/records", f"learner/{ADA_ID}", {bob_file: "forged\n"})
+    ada_token = op.state.issue_user_token(ADA_ID)
+    forged = open_pr(op.base, ada_token, OPERATOR_REPO, "ada", f"learner/{ADA_ID}", "mine")
+    assert forged.status == 201
+    # Ada also opens a pull request from Bob's fork branch: author and head owner differ.
+    bob_fork = op.state.repo("bob/records")
+    bob_fork.refs["extra"] = bob_fork.refs[f"learner/{BOB_ID}"]
+    op.state.push_files("bob/records", "extra", {f"learners/{BOB_ID}/note.txt": "x\n"})
+    other = open_pr(op.base, ada_token, OPERATOR_REPO, "bob", "extra", "bobs")
+    assert other.status == 201
+    op.sweep(monkeypatch)
+    pulls = op.state.repo(OPERATOR_REPO).pulls
+    for number, code in ((forged.doc["number"], "E_AUTHOR"), (other.doc["number"], "E_AUTHOR")):
+        pr = pulls[number]
+        assert not pr.merged and pr.state == "open" and pr.labels == ["rejected"], pr
+        assert any(code in c["body"] for c in pr.comments), [c["body"] for c in pr.comments]
+    assert op.state.branch_sha(OPERATOR_REPO) == before
+    assert op.main_files()[bob_file] != b"forged\n"
+
+
+def test_e4_offline_app_comes_back_and_one_pull_request_carries_everything(world, monkeypatch):
+    op, ada, _bob = world
+    ada.login_and_consent()
+    ada.study(3)
+    op.state.fail["*"] = "500"  # GitHub is unreachable for the app
+    assert not ada.sync()["ok"]
+    ada.study(4)
+    assert not ada.sync()["ok"]
+    assert op.state.pulls(OPERATOR_REPO) == []
+    op.state.fail.clear()
+    res = ada.sync()
+    assert res["ok"] and res["committed"], res
+    open_prs = op.state.pulls(OPERATOR_REPO, "open")
+    assert len(open_prs) == 1
+    op.sweep(monkeypatch)
+    assert open_prs[0].merged
+    assert dashboard_answers(op.dashboard(), ADA_ID) == 7 == ada.local_answers()
