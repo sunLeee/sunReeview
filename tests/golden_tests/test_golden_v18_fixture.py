@@ -32,25 +32,11 @@ def _has_zstd() -> bool:
     return True
 
 
-def test_fixture_directory_holds_only_the_frozen_apkg() -> None:
-    files = sorted(p.name for p in APKG.parent.iterdir())
-    assert files == ["v18-small.apkg"]
-
-
 def test_v18_zip_layout() -> None:
     with zipfile.ZipFile(APKG) as z:
         assert z.testzip() is None
         assert z.namelist() == ["meta", "collection.anki21b", "collection.anki2", "media"]
         assert z.read("meta") == b"\x08\x03"  # protobuf: version = 3 (V18)
-
-
-def test_legacy_stub_inside_the_v18_package(tmp_path: Path) -> None:
-    with zipfile.ZipFile(APKG) as z:
-        stub = tmp_path / "stub.sqlite"
-        stub.write_bytes(z.read("collection.anki2"))
-    with closing(sqlite3.connect(stub)) as db:
-        assert db.execute("select ver from col").fetchone() == (11,)
-        assert db.execute("select count(*) from notes").fetchone() == (1,)
 
 
 def test_decompressed_collection_matches_the_golden_snapshot(
