@@ -19,7 +19,6 @@ from sunreeview.web.app import create_app
 from sunreeview.web.security import (
     APP_CSP,
     CARD_CSP,
-    COOKIE_NAME,
     validate_bind_host,
 )
 
@@ -47,7 +46,7 @@ def test_launch_value_is_exchanged_for_a_cookie(app, anon: TestClient) -> None:
     assert response.status_code == 303
     assert response.headers["location"] == "/"
     cookie = response.headers["set-cookie"]
-    assert cookie.startswith(f"{COOKIE_NAME}=")
+    assert cookie.startswith(f"{app.state.policy.cookie_name}=")
     assert "HttpOnly" in cookie
     assert "SameSite=strict" in cookie
     assert launch not in cookie  # the cookie is not the launch value
@@ -161,7 +160,7 @@ def test_tokens_never_reach_the_log(app, caplog: pytest.LogCaptureFixture) -> No
         c.get("/", headers={"Host": "evil.example"})
         c.post("/api/probe", json={}, headers={"Origin": "http://evil.example"})
         c.get("/media/%2e%2e/x")
-        c.cookies.set(COOKIE_NAME, session)
+        c.cookies.set(app.state.policy.cookie_name, session)
         c.get("/card?launch=zzz")
         c.get("/media/%2e%2e/x")
         c.post("/api/probe", json={}, headers={"Origin": "http://evil.example"})

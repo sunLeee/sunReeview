@@ -45,8 +45,9 @@ def resolve_stats_backend(backend: object | None) -> StatsBackend | None:
     if isinstance(backend, StatsBackend):
         return backend
     from sunreeview.web.demo_backend import DemoBackend
+    from sunreeview.web.demo_settings import DemoSettingsBackend
 
-    if type(backend) is DemoBackend:
+    if type(backend) in (DemoBackend, DemoSettingsBackend):
         from sunreeview.web.demo_stats import DemoStats
 
         return DemoStats(backend)

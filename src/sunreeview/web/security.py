@@ -41,6 +41,8 @@ from sunreeview import catalog
 
 LOOPBACK_HOST = "127.0.0.1"
 COOKIE_NAME = "sunreeview_session"
+"""Prefix of the session cookie. Cookies are shared by every port of 127.0.0.1, so the name has
+the port in it: two running apps must not overwrite each other's session."""
 LAUNCH_PARAM = "launch"
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SAFE_METHODS = frozenset({"GET", "HEAD"})
@@ -181,6 +183,10 @@ class SecurityPolicy:
         return self.upload_limits.get(path, self.max_body_bytes)
 
     @property
+    def cookie_name(self) -> str:
+        return f"{COOKIE_NAME}_{self.port}"
+
+    @property
     def allowed_hosts(self) -> frozenset[str]:
         return frozenset({f"{LOOPBACK_HOST}:{self.port}", f"localhost:{self.port}"})
 
@@ -260,7 +266,7 @@ class SecurityMiddleware:
             else:
                 await self._reject(scope, receive, send, 401, "launch_value_invalid")
             return
-        if not policy.tokens.check_session(Request(scope).cookies.get(COOKIE_NAME)):
+        if not policy.tokens.check_session(Request(scope).cookies.get(policy.cookie_name)):
             await self._reject(scope, receive, send, 401, "token_required")
             return
 
@@ -329,7 +335,7 @@ class SecurityMiddleware:
             location += "?" + urlencode(rest)
         response = Response(status_code=303, headers={"Location": location})
         response.set_cookie(
-            COOKIE_NAME,
+            self.policy.cookie_name,
             self.policy.tokens.session_cookie_value(),
             httponly=True,
             samesite="strict",

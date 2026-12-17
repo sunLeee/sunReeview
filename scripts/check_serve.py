@@ -28,7 +28,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 PORT_DEADLINE = 10.0
-COOKIE_NAME = "sunreeview_session"
+COOKIE_NAME = "sunreeview_session"  # the real name has the port: sunreeview_session_<port>
 # The server's default body cap is 1 MiB; this is well above it.
 OVERSIZE = 2 * 1024 * 1024
 
@@ -80,7 +80,7 @@ def oversize_post(port: int, cookie: str, origin: str) -> int:
     """POST a body above the cap. The server may answer and close before it reads it all."""
     head = (
         f"POST /api/probe HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
-        f"Cookie: {COOKIE_NAME}={cookie}\r\nOrigin: {origin}\r\n"
+        f"Cookie: {COOKIE_NAME}_{port}={cookie}\r\nOrigin: {origin}\r\n"
         f"Content-Type: application/json\r\nContent-Length: {OVERSIZE}\r\n\r\n"
     ).encode()
     with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
@@ -110,7 +110,7 @@ def raw_post(port: int, cookie: str, origin: str, extra_headers: str, chunks: by
     """POST with hand-written headers (http.client would not send a contradicting pair)."""
     head = (
         f"POST /api/probe HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
-        f"Cookie: {COOKIE_NAME}={cookie}\r\nOrigin: {origin}\r\n{extra_headers}\r\n"
+        f"Cookie: {COOKIE_NAME}_{port}={cookie}\r\nOrigin: {origin}\r\n{extra_headers}\r\n"
     ).encode()
     with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
         sock.sendall(head + chunks)
@@ -299,7 +299,7 @@ def run_checks(work: Path, report: Report) -> None:
         split = urlsplit(launch_url)
         status, headers, _ = request(port, "GET", f"{split.path or '/'}?{split.query}")
         cookie_header = headers.get("set-cookie", "")
-        cookie_match = re.match(rf"{COOKIE_NAME}=([^;]+)", cookie_header)
+        cookie_match = re.match(rf"{COOKIE_NAME}_{port}=([^;]+)", cookie_header)
         report.check(
             "launch value is traded for a cookie (303)", status == 303 and bool(cookie_match)
         )
@@ -315,10 +315,10 @@ def run_checks(work: Path, report: Report) -> None:
         report.check("session cookie differs from launch value", session != launch)
         status, _, _ = request(port, "GET", f"/?launch={launch}")
         report.check("reusing the launch value is refused (401)", status == 401, f"{status}")
-        auth = {"Cookie": f"{COOKIE_NAME}={session}"}
+        auth = {"Cookie": f"{COOKIE_NAME}_{port}={session}"}
         status, _, _ = request(port, "GET", "/", headers=auth)
         report.check("session cookie is accepted", status == 200, f"{status}")
-        status, _, _ = request(port, "GET", "/", headers={"Cookie": f"{COOKIE_NAME}=wrong"})
+        status, _, _ = request(port, "GET", "/", headers={"Cookie": f"{COOKIE_NAME}_{port}=wrong"})
         report.check("wrong cookie is 401", status == 401, f"{status}")
 
         # requirement 5: Origin
@@ -468,10 +468,10 @@ def run_study_checks(work: Path, report: Report) -> None:
         launch_url = launch_file.read_text(encoding="utf-8").strip()
         split = urlsplit(launch_url)
         status, headers, _ = request(port, "GET", f"{split.path or '/'}?{split.query}")
-        cookie = re.search(rf"{COOKIE_NAME}=([^;]+)", headers.get("set-cookie", ""))
+        cookie = re.search(rf"{COOKIE_NAME}_{port}=([^;]+)", headers.get("set-cookie", ""))
         if not report.check("study: launch exchange gives a cookie", status == 303 and cookie):
             return
-        jar = {"Cookie": f"{COOKIE_NAME}={cookie.group(1)}"}  # type: ignore[union-attr]
+        jar = {"Cookie": f"{COOKIE_NAME}_{port}={cookie.group(1)}"}  # type: ignore[union-attr]
 
         for path in ("/api/decks", "/api/study/next", "/api/stats", "/stats"):
             status, _, _ = request(port, "GET", path)

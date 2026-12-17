@@ -124,7 +124,8 @@ def run_serve(args: argparse.Namespace) -> int:
             repo=repo if ops else None,
             refresh_minutes=getattr(args, "refresh_minutes", 30),
         )
-    if demo:
+    if demo or args.media_dir is not None:
+        # --media-dir is the skeleton mode: serve that folder under /media/, no study backend.
         return server.serve(**common)
     paths.ensure_data_dir(data_dir)
     state = ShellState(data_dir=data_dir)
