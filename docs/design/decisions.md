@@ -17,7 +17,9 @@
 2. refresh에는 client secret이 필요하다고 봅니다. 그래서 갱신을 앱에 넣기 어렵습니다.
 3. 만료를 끄면 갱신 코드가 필요 없고, 8시간마다 다시 로그인하지 않아도 됩니다.
 
-미확인 가정: "refresh에는 client secret이 필요하다"는 부분은 확인하지 못했습니다. 추정입니다. `s8 --s8-probe-refresh`가 client_id만으로 refresh grant를 한 번 보내 응답의 상태와 오류 코드를 기록합니다. secret 없이 갱신이 되면 이 결정을 다시 봅니다.
+확인 완료: 위 가정은 2026-12-17 스파이크에서 맞는 것으로 확인했습니다. 아래 "실제 확인" 줄을 봅니다.
+
+실제 확인: refresh는 client_secret이 필요합니다. 비밀값 없는 refresh 요청은 `incorrect_client_credentials`로 거부되었습니다(2026-12-17 스파이크). 그래서 앱의 refresh 코드를 제거했습니다.
 
 영향: 토큰이 만료되지 않으므로 앱은 401을 받으면 다시 로그인하게 합니다. 토큰을 취소하는 길은 학습자의 `Authorized OAuth Apps` 화면입니다.
 

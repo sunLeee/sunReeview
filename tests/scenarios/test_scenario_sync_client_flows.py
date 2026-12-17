@@ -244,13 +244,14 @@ def test_c4_off_on_seal_epoch_and_relogin(tmp_path: Path) -> None:
         assert status["epoch"] == 4 and second in status["sealed_devices"]
         assert status["unsent_lines"] == 0
 
-        # A revoked token: 401, the refresh fails too, the learner must log in again.
+        # A revoked token: 401, no refresh is tried, the learner must log in again.
         third = me.device
         me.study(9)
         world.revoked = True
         denied = me.mgr.sync_now()
         assert not denied["ok"] and denied["relogin_required"]
         assert denied["error"]["code"] == "E_AUTH"
+        assert world.refreshes == 0
         status = me.mgr.sync_status()
         assert status["relogin_required"] and not status["logged_in"]
         assert me.own_files(third)  # the local line is still there
@@ -277,8 +278,8 @@ def _line(seq: int, ivl: int, model: bytes) -> bytes:
     return ev.serialize_line(make_rev(seq, ts, ivl), device_id=DEV_A)
 
 
-def test_c5_rejection_refresh_erasure_and_logout(tmp_path: Path) -> None:
-    """A 422 is shown and not retried, a token near expiry rotates, erasure and logout work."""
+def test_c5_rejection_erasure_and_logout(tmp_path: Path) -> None:
+    """A 422 is shown and not retried, erasure and logout work."""
     world = World()
     with FakeServer(world) as server:
         me = Learner(tmp_path, server)
@@ -295,13 +296,7 @@ def test_c5_rejection_refresh_erasure_and_logout(tmp_path: Path) -> None:
         assert world.files == {} and me.mgr.sync_status()["unsent_lines"] == 2
         assert me.mgr.sync_status()["last_error"]["code"] == "E_SCHEMA"
 
-        # Eight hours later the access token is old: it rotates before the call (S9).
-        me.clock.advance(8 * 3600 - 300)
-        first_refresh = world.refresh_token
         assert me.mgr.sync_now()["sent_lines"] == 2
-        assert world.refreshes == 1 and world.refresh_token != first_refresh
-        stored = json.loads((tmp_path / "sunreeview" / "sync-auth.json").read_text())
-        assert stored["refresh_token"] == world.refresh_token  # the new pair is saved
         assert me.mgr.sync_status()["last_error"] is None
 
         # Erasure while the relay is down stays open and is sent by the next sync (T11).
@@ -318,3 +313,39 @@ def test_c5_rejection_refresh_erasure_and_logout(tmp_path: Path) -> None:
         status = me.mgr.sync_status()
         assert status["logged_in"] is False and status["github_id"] is None
         assert me.own_files()  # local learning records stay
+
+
+def test_c6_expired_token_and_old_token_file_need_a_login_without_refresh(tmp_path: Path) -> None:
+    """A token past its expires_at ends the login with no refresh request; records stay."""
+    world = World()
+    with FakeServer(world) as server:
+        me = Learner(tmp_path, server)
+        me.login()
+        me.consent()
+        me.study(1, 2)
+        assert me.mgr.sync_now()["sent_lines"] == 2
+
+        # The old token file holds a refresh token: it is read without a problem and dropped.
+        auth = tmp_path / "sunreeview" / "sync-auth.json"
+        stored = json.loads(auth.read_text())
+        assert "refresh_token" not in stored  # a new login never writes one
+        stored.update(refresh_token="ghr_old", refresh_expires_at=1.0e12)
+        auth.write_text(json.dumps(stored))
+        me.study(3)
+        assert me.mgr.sync_now()["sent_lines"] == 1
+
+        # Eight hours later the token (it has an expires_at) is expired: log in again.
+        me.study(4)
+        me.clock.advance(8 * 3600 + 1)
+        denied = me.mgr.sync_now()
+        assert not denied["ok"] and denied["relogin_required"]
+        assert world.refreshes == 0
+        status = me.mgr.sync_status()
+        assert status["relogin_required"] and not status["logged_in"]
+        assert "refresh_token" not in json.loads(auth.read_text())
+        assert me.own_files()  # the local lines are still there
+
+        me.login()
+        assert me.mgr.sync_status()["relogin_required"] is False
+        assert me.mgr.sync_now()["sent_lines"] == 1
+        assert world.refreshes == 0
