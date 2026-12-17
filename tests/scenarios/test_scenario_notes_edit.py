@@ -44,7 +44,7 @@ def test_n1_add_study_edit_keeps_the_learning_record(tmp_path: Path) -> None:
     assert after["fields"]["Back"] == "hello"
     assert [c["card_id"] for c in after["cards"]] == [card["card_id"]]
     assert after["cards"][0]["state"] != "new"
-    info = backend.card_info(card["card_id"])
+    info = backend.card_details(card["card_id"])
     assert [h["rating"] for h in info["history"]] == [3]
     preview = client.get(f"/api/notes/{note['note_id']}/preview", params={"card": 0}).json()
     assert "salut" in preview["question_html"] and "bonjour" not in preview["answer_html"]

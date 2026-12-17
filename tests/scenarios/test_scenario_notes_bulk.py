@@ -52,7 +52,7 @@ def test_n3_bulk_tags_move_suspend_delete_and_hostile_input(tmp_path: Path) -> N
     study = backend.next_card().card
     assert study is not None
     backend.answer(study.card_id, 3, ms=10, card_token=study.card_token)
-    gone = backend.card_info(study.card_id)["note_id"]
+    gone = backend.card_details(study.card_id)["note_id"]
     assert client.delete(f"/api/notes/{gone}", headers={"Origin": ORIGIN}).status_code == 204
     assert client.get(f"/api/notes/{gone}").status_code == 404
     trash = list((tmp_path / "data" / "local" / "trash").glob(f"{gone}-*.json"))
