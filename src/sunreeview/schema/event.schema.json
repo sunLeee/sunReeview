@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "event.schema.json",
+  "title": "One event line of a sunReeview event file (6.1-6.7)",
+  "type": "object",
+  "required": [
+    "k"
+  ],
+  "properties": {
+    "k": {
+      "enum": [
+        "rev",
+        "ovr",
+        "undo",
+        "cfg"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "k": {
+            "const": "rev"
+          }
+        },
+        "required": [
+          "k"
+        ]
+      },
+      "then": {
+        "$ref": "rev.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "k": {
+            "const": "ovr"
+          }
+        },
+        "required": [
+          "k"
+        ]
+      },
+      "then": {
+        "$ref": "ovr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "k": {
+            "const": "undo"
+          }
+        },
+        "required": [
+          "k"
+        ]
+      },
+      "then": {
+        "$ref": "undo.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "k": {
+            "const": "cfg"
+          }
+        },
+        "required": [
+          "k"
+        ]
+      },
+      "then": {
+        "$ref": "cfg.schema.json"
+      }
+    }
+  ]
+}

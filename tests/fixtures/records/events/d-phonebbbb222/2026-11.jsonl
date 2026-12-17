@@ -1,0 +1,12 @@
+{"v":1,"seq":1,"ts":1795946400000,"k":"cfg","key":"rollover","scope":"all","val":4}
+{"v":1,"seq":2,"ts":1795946400001,"k":"cfg","key":"app","scope":"all","val":"0.1.0"}
+{"v":1,"seq":3,"ts":1795946400002,"k":"ovr","op":"bury","tgt":"e4ajq7ngxz5k2mrw-t9f3a1c07","val":true,"day":"2026-11-29","off":540}
+{"v":1,"seq":4,"ts":1795960800000,"k":"rev","card":"j4ajq7ngxz5k2mrw-t5d0e77b2","rating":2,"rk":1,"fq":"day","did":"n5xk2r7tq3ab","ms":14258,"ivl":-600,"lastivl":1,"fac":0,"day":"2026-11-29","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-laptopaaaa22:15","after":{"ty":2,"qu":2,"due":"2026-11-29","ivl":1,"fac":0,"left":0,"s":26.9506,"d":2.6774,"lrt":1797471123}}
+{"v":1,"seq":5,"ts":1795982400000,"k":"rev","card":"h4ajq7ngxz5k2mrw-t9f3a1c07","rating":1,"rk":1,"fq":"day","did":"m5xk2r7tq3ab","ms":19949,"ivl":-600,"lastivl":0,"fac":0,"day":"2026-11-29","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-laptopaaaa22:37","after":{"ty":3,"qu":1,"due":1797558600,"ivl":1,"fac":0,"left":1001,"s":0.9,"d":4.1}}
+{"v":1,"seq":6,"ts":1795989600000,"k":"undo","tgt":5}
+{"v":1,"seq":7,"ts":1796032800000,"k":"undo","tgt":4}
+{"v":1,"seq":8,"ts":1796040000000,"k":"undo","tgt":3}
+{"v":1,"seq":9,"ts":1796047200000,"k":"rev","card":"g4ajq7ngxz5k2mrw-t9f3a1c07","rating":1,"rk":0,"fq":"learn","did":"n5xk2r7tq3ab","ms":3202,"ivl":1,"lastivl":3,"fac":0,"day":"2026-11-30","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-laptopaaaa22:44","after":{"ty":3,"qu":1,"due":1797558600,"ivl":1,"fac":0,"left":1001,"s":0.9,"d":4.1}}
+{"v":1,"seq":10,"ts":1796054400000,"k":"ovr","op":"flag","tgt":"e4ajq7ngxz5k2mrw-t9f3a1c07","val":4}
+{"v":1,"seq":11,"ts":1796068800000,"k":"rev","card":"j4ajq7ngxz5k2mrw-t5d0e77b2","rating":1,"rk":0,"fq":"learn","did":"n5xk2r7tq3ab","ms":12065,"ivl":-600,"lastivl":0,"fac":0,"day":"2026-11-30","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-phonebbbb222:4","after":{"ty":3,"qu":1,"due":1797558600,"ivl":1,"fac":0,"left":1001,"s":0.9,"d":4.1}}
+{"v":1,"seq":12,"ts":1796076000000,"k":"ovr","op":"sched","tgt":"g4ajq7ngxz5k2mrw-t5d0e77b2","val":{"why":"forget","rc":true},"pe":"d-laptopaaaa22:41","after":{"ty":0,"qu":0,"due":1024,"ivl":0,"fac":0,"left":0,"s":null,"d":null}}

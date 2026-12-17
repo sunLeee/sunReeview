@@ -5,7 +5,15 @@ description = "sunReeview: a spaced-repetition flashcard app ported from Anki to
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "starlette>=0.40",
+    "uvicorn>=0.30",
+    "tzdata; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+# Window mode only. The headless server does not need it.
+desktop = ["pywebview"]
 
 [project.scripts]
 sunreeview = "sunreeview:main"
@@ -16,14 +24,45 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.177.0",
+    "httpx",
     "pytest>=9.2.0",
+    "pyyaml",
     "ruff>=0.17.7",
+]
+# PyInstaller bundling (Phase 1 cost measurement).
+build = [
+    "pyinstaller>=6.22,<6.23",
 ]
 # Dev/test-only oracle (AGPL wheel). App code must never import anki.
 oracle = [
     "anki==26.11",
     "zstandard; python_version < '3.14'",
 ]
+
+[tool.hatch.build.targets.sdist]
+# Hatch reads only the root .gitignore, and hypothesis hides its own folder with a nested one,
+# so the tool caches are listed here. tests/golden_tests, tests/fixtures/v18 and
+# scripts/regen_golden.py go with tests/golden: the fixture is output of the AGPL oracle (its
+# legal note in PROVENANCE.json is open) and the tests and script need tests/golden to run.
+exclude = [
+    "/tests/oracle",
+    "/tests/golden",
+    "/tests/golden_tests",
+    "/tests/fixtures/v18",
+    "/scripts/regen_golden.py",
+    "/docs",
+    "/.claude",
+    "/.github",
+    "/.hypothesis",
+    "/.mypy_cache",
+    "/.pytest_cache",
+    "/.ruff_cache",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sunreeview"]
+exclude = ["/tests/oracle", "/tests/golden", "/docs", "/.claude", "/.github"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -34,8 +73,8 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-# Tool scripts under .claude/ and read-only shucle clones are not project code.
-extend-exclude = [".claude", "src/shucle-*"]
+# Tool scripts under .claude/ are not project code.
+extend-exclude = [".claude"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "TID251"]

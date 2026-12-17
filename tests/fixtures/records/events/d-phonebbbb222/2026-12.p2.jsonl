@@ -1,0 +1,6 @@
+{"v":1,"seq":39,"ts":1796371200000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":4,"rk":0,"fq":"learn","did":"n5xk2r7tq3ab","ms":5312,"ivl":1,"lastivl":3,"fac":0,"day":"2026-12-04","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-laptopaaaa22:35","after":{"ty":2,"qu":2,"due":"2026-12-04","ivl":4,"fac":0,"left":0,"s":9.1731,"d":2.6892,"lrt":1797471123}}
+{"v":1,"seq":40,"ts":1796378400000,"k":"undo","tgt":12}
+{"v":1,"seq":41,"ts":1796392800000,"k":"rev","card":"h4ajq7ngxz5k2mrw-t5d0e77b2","rating":4,"rk":0,"fq":"new","did":"m5xk2r7tq3ab","ms":11889,"ivl":3,"lastivl":0,"fac":0,"day":"2026-12-04","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-laptopaaaa22:13","after":{"ty":2,"qu":2,"due":"2026-12-04","ivl":1,"fac":0,"left":0,"s":11.2002,"d":6.1269,"lrt":1797471123}}
+{"v":1,"seq":42,"ts":1796407200000,"k":"rev","card":"f4ajq7ngxz5k2mrw-t5d0e77b2","rating":3,"rk":1,"fq":"review","did":"n5xk2r7tq3ab","ms":3090,"ivl":6,"lastivl":3,"fac":0,"day":"2026-12-04","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-laptopaaaa22:31","after":{"ty":2,"qu":2,"due":"2026-12-04","ivl":4,"fac":0,"left":0,"s":25.7133,"d":4.0975,"lrt":1797471123}}
+{"v":1,"seq":43,"ts":1796421600000,"k":"ovr","op":"tag","tgt":"i4ajq7ngxz5k2mrw","val":{"n":"marked","on":true}}
+{"v":1,"seq":44,"ts":1796436000000,"k":"undo","tgt":21}

@@ -1,0 +1,70 @@
+"""Command line of sunReeview. The only subcommand so far is ``verify`` (contract 8.4).
+
+    sunreeview verify [--level L0|L1|L2|L3] [--cache CACHE.sqlite] [--repair] RECORDS
+
+``RECORDS`` is the records folder (the one that holds ``events/<device id>/``). The levels
+are cumulative: ``--level L2`` runs L0, L1 and L2. The exit code is 0 when nothing is wrong
+and 1 when a level found a violation. L3 only warns. Usage errors exit with 2.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from sunreeview import verify as verify_mod
+
+EXIT_OK = 0
+EXIT_VIOLATION = 1
+EXIT_USAGE = 2
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="sunreeview", description="sunReeview command line")
+    sub = parser.add_subparsers(dest="command", required=True)
+    v = sub.add_parser("verify", help="check a records folder (contract 8.4)")
+    v.add_argument(
+        "--level",
+        type=verify_mod.parse_level,
+        default="L1",
+        metavar="{L0,L1,L2,L3}",
+        help="highest level to run; the lower levels run too (default: L1)",
+    )
+    v.add_argument(
+        "--cache",
+        type=Path,
+        default=None,
+        help="cache file that L2 compares with a full rebuild",
+    )
+    v.add_argument(
+        "--repair",
+        action="store_true",
+        help="L2: throw a wrong cache file away and rebuild it",
+    )
+    v.add_argument("records", type=Path, help="records folder (holds events/<device id>/)")
+    return parser
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    report = verify_mod.verify(args.records, args.level, cache_path=args.cache, repair=args.repair)
+    for finding in report.findings:
+        print(finding.format())
+    errors, warnings = len(report.errors), len(report.warnings)
+    verdict = "OK" if report.ok else "FAILED"
+    print(f"verify {report.level}: {verdict} ({errors} error(s), {warnings} warning(s))")
+    return report.exit_code
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command line. Returns the process exit code."""
+    parser = build_parser()
+    try:
+        args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
+    except SystemExit as exc:  # argparse exits with 2 on a usage error and 0 on --help
+        return int(exc.code) if isinstance(exc.code, int) else EXIT_USAGE
+    if args.command == "verify":
+        return _cmd_verify(args)
+    parser.print_usage(sys.stderr)  # pragma: no cover - argparse requires a command
+    return EXIT_USAGE  # pragma: no cover

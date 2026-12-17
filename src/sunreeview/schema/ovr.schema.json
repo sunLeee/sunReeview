@@ -1,0 +1,377 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ovr.schema.json",
+  "title": "ovr event: learner override (6.5)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "seq",
+    "ts",
+    "k",
+    "op",
+    "tgt",
+    "val"
+  ],
+  "properties": {
+    "v": {
+      "$ref": "common.schema.json#/$defs/v"
+    },
+    "seq": {
+      "$ref": "common.schema.json#/$defs/seq"
+    },
+    "ts": {
+      "$ref": "common.schema.json#/$defs/ts"
+    },
+    "k": {
+      "const": "ovr"
+    },
+    "op": {
+      "enum": [
+        "susp",
+        "bury",
+        "flag",
+        "tag",
+        "sched",
+        "extend"
+      ]
+    },
+    "tgt": {
+      "type": "string"
+    },
+    "val": {},
+    "pe": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/event_ref"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "after": {
+      "$ref": "after.schema.json"
+    },
+    "day": {
+      "$ref": "common.schema.json#/$defs/day"
+    },
+    "off": {
+      "$ref": "common.schema.json#/$defs/off"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "susp"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tgt": {
+            "$ref": "common.schema.json#/$defs/card_key"
+          },
+          "val": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "after"
+              ]
+            },
+            {
+              "required": [
+                "pe"
+              ]
+            },
+            {
+              "required": [
+                "day"
+              ]
+            },
+            {
+              "required": [
+                "off"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "bury"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tgt": {
+            "$ref": "common.schema.json#/$defs/card_key"
+          },
+          "val": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "day",
+          "off"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "after"
+              ]
+            },
+            {
+              "required": [
+                "pe"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "flag"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tgt": {
+            "$ref": "common.schema.json#/$defs/card_key"
+          },
+          "val": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7
+          }
+        },
+        "required": [],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "after"
+              ]
+            },
+            {
+              "required": [
+                "pe"
+              ]
+            },
+            {
+              "required": [
+                "day"
+              ]
+            },
+            {
+              "required": [
+                "off"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "tag"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tgt": {
+            "$ref": "common.schema.json#/$defs/note_id"
+          },
+          "val": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "n",
+              "on"
+            ],
+            "properties": {
+              "n": {
+                "enum": [
+                  "marked",
+                  "leech"
+                ]
+              },
+              "on": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "required": [],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "after"
+              ]
+            },
+            {
+              "required": [
+                "pe"
+              ]
+            },
+            {
+              "required": [
+                "day"
+              ]
+            },
+            {
+              "required": [
+                "off"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "sched"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tgt": {
+            "$ref": "common.schema.json#/$defs/card_key"
+          },
+          "val": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "why",
+              "rc"
+            ],
+            "properties": {
+              "why": {
+                "enum": [
+                  "forget",
+                  "setdue",
+                  "repos",
+                  "resched",
+                  "import"
+                ]
+              },
+              "rc": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "day"
+              ]
+            },
+            {
+              "required": [
+                "off"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "extend"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tgt": {
+            "$ref": "common.schema.json#/$defs/deck_id"
+          },
+          "val": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "new",
+              "rev"
+            ],
+            "properties": {
+              "new": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rev": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "required": [
+          "day",
+          "off"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "after"
+              ]
+            },
+            {
+              "required": [
+                "pe"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

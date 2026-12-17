@@ -1,0 +1,5 @@
+{"v":1,"seq":1,"ts":1795852800001,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":1,"ms":0,"ivl":10,"lastivl":5,"fac":2500,"sched":"import"}
+{"v":1,"seq":2,"ts":1795852800002,"k":"rev","card":"e4ajq7ngxz5k2mrw-t5d0e77b2","rating":3,"rk":1,"ms":0,"ivl":10,"lastivl":5,"fac":2500,"sched":"import"}
+{"v":1,"seq":3,"ts":1795852800003,"k":"rev","card":"f4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":1,"ms":0,"ivl":10,"lastivl":5,"fac":2500,"sched":"import"}
+{"v":1,"seq":4,"ts":1795852800004,"k":"rev","card":"f4ajq7ngxz5k2mrw-t5d0e77b2","rating":3,"rk":1,"ms":0,"ivl":10,"lastivl":5,"fac":2500,"sched":"import"}
+{"v":1,"seq":5,"ts":1795852800005,"k":"undo","tgt":3,"td":"i-importzzzz22","to":4}

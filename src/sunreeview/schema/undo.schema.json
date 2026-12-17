@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "undo.schema.json",
+  "title": "undo event: compensating event (6.6)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "seq",
+    "ts",
+    "k",
+    "tgt"
+  ],
+  "x-note": "Rule 3 (without td, tgt < seq) and the per-target uniqueness (V09) need the whole stream and are checked by the parser and validator.",
+  "properties": {
+    "v": {
+      "$ref": "common.schema.json#/$defs/v"
+    },
+    "seq": {
+      "$ref": "common.schema.json#/$defs/seq"
+    },
+    "ts": {
+      "$ref": "common.schema.json#/$defs/ts"
+    },
+    "k": {
+      "const": "undo"
+    },
+    "tgt": {
+      "$ref": "common.schema.json#/$defs/seq"
+    },
+    "td": {
+      "$ref": "common.schema.json#/$defs/import_device_id"
+    },
+    "to": {
+      "$ref": "common.schema.json#/$defs/seq"
+    }
+  },
+  "dependentRequired": {
+    "to": [
+      "td"
+    ]
+  }
+}

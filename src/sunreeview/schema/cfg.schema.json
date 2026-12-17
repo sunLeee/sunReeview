@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cfg.schema.json",
+  "title": "cfg event: learner setting (6.7)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "seq",
+    "ts",
+    "k",
+    "key",
+    "scope",
+    "val"
+  ],
+  "properties": {
+    "v": {
+      "$ref": "common.schema.json#/$defs/v"
+    },
+    "seq": {
+      "$ref": "common.schema.json#/$defs/seq"
+    },
+    "ts": {
+      "$ref": "common.schema.json#/$defs/ts"
+    },
+    "k": {
+      "const": "cfg"
+    },
+    "key": {
+      "enum": [
+        "rollover",
+        "fsrs",
+        "new_limit",
+        "review_limit",
+        "dr",
+        "fsrs_params",
+        "app"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "pattern": "^(all|d:[a-z2-7]{12}|p:[a-z2-7]{12})$"
+    },
+    "val": {}
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "key": {
+            "const": "rollover"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^all$"
+          },
+          "val": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 23
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "key": {
+            "const": "fsrs"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^all$"
+          },
+          "val": {
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "key": {
+            "const": "new_limit"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^(d|p):[a-z2-7]{12}$"
+          },
+          "val": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9999
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "key": {
+            "const": "review_limit"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^(d|p):[a-z2-7]{12}$"
+          },
+          "val": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9999
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "key": {
+            "const": "dr"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^(all|d:[a-z2-7]{12}|p:[a-z2-7]{12})$"
+          },
+          "val": {
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 0.7,
+                "maximum": 0.99
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "key": {
+            "const": "fsrs_params"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^(all|p:[a-z2-7]{12})$"
+          },
+          "val": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "oneOf": [
+                  {
+                    "minItems": 17,
+                    "maxItems": 17
+                  },
+                  {
+                    "minItems": 19,
+                    "maxItems": 19
+                  },
+                  {
+                    "minItems": 21,
+                    "maxItems": 21
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "key": {
+            "const": "app"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^all$"
+          },
+          "val": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]{1,20})?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

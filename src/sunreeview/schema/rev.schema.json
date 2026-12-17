@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rev.schema.json",
+  "title": "rev event: review answer (6.3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "seq",
+    "ts",
+    "k",
+    "card",
+    "rating",
+    "rk",
+    "ms",
+    "ivl",
+    "lastivl",
+    "fac",
+    "sched"
+  ],
+  "x-required-on-non-import-devices": [
+    "fq",
+    "did",
+    "day",
+    "off",
+    "cv",
+    "after"
+  ],
+  "x-note": "The fields above are optional (absent or null) only in lines of import devices (i-). The device id comes from the file path, so a JSON schema cannot express this; the parser checks it.",
+  "properties": {
+    "v": {
+      "$ref": "common.schema.json#/$defs/v"
+    },
+    "seq": {
+      "$ref": "common.schema.json#/$defs/seq"
+    },
+    "ts": {
+      "$ref": "common.schema.json#/$defs/ts"
+    },
+    "k": {
+      "const": "rev"
+    },
+    "card": {
+      "$ref": "common.schema.json#/$defs/card_key"
+    },
+    "rating": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "rk": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "fq": {
+      "enum": [
+        "new",
+        "learn",
+        "day",
+        "review",
+        null
+      ]
+    },
+    "did": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/deck_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "odid": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/deck_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3600000
+    },
+    "ivl": {
+      "$ref": "common.schema.json#/$defs/safe_int"
+    },
+    "lastivl": {
+      "$ref": "common.schema.json#/$defs/safe_int"
+    },
+    "fac": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "rr": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/unit_float"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "day": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/day"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "off": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/off"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sched": {
+      "enum": [
+        "sm2",
+        "fsrs6",
+        "import"
+      ]
+    },
+    "cv": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/cv"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "bs": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "common.schema.json#/$defs/bs_item"
+      }
+    },
+    "lk": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "pe": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/event_ref"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "after": {
+      "oneOf": [
+        {
+          "$ref": "after.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

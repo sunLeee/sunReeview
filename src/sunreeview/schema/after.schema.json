@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "after.schema.json",
+  "title": "after object: full scheduling state (6.4)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ty",
+    "qu",
+    "due",
+    "ivl",
+    "fac",
+    "left",
+    "s",
+    "d"
+  ],
+  "properties": {
+    "ty": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "qu": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "due": {
+      "description": "qu 0: position (int). qu 1: epoch seconds (int). qu 2 or 3: YYYY-MM-DD. null allowed.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "$ref": "common.schema.json#/$defs/day"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ivl": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fac": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "left": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "s": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "d": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "dr": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "dec": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "lrt": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "pos": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "odue": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "qu": {
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "qu"
+        ]
+      },
+      "then": {
+        "properties": {
+          "due": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
