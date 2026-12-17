@@ -1,8 +1,12 @@
 """Read-only JSON routes and the page of the operator dashboard (plan v2 4.6).
 
-``sunreeview serve --ops --records <folder>`` mounts these routes. Every route is a GET and
+``sunreeview serve --ops --records <folder>`` mounts these routes. Almost every route is a GET and
 nothing here writes a file. With ``--repo`` a mirror keeps the folder up to date: the answers
 carry its status (``records``), and ``POST /api/ops/records/refresh`` fetches now.
+
+``POST /api/ops/dispatch`` asks GitHub to run the validator workflow once (operator token
+needed; 429 with the seconds left inside 60 seconds of the last call). ``GET /api/ops/dispatch``
+says whether it can run and ``GET /api/ops/dispatch/run`` shows the newest run.
 
 A read runs in a worker thread, one at a time. An unexpected error becomes a fixed sentence
 (the text and the traceback only go to the log).
@@ -19,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from sunreeview.app.ops_dispatch import DispatchError
 from sunreeview.ids import GITHUB_ID_RE
 from sunreeview.stats.metrics import CATALOG
 from sunreeview.stats.teacher import OpsReader
@@ -34,6 +39,14 @@ class MirrorLike(Protocol):
     def trigger(self) -> None: ...
 
 
+class DispatchLike(Protocol):
+    def availability(self) -> dict[str, Any]: ...
+
+    def dispatch(self) -> None: ...
+
+    def run_status(self) -> dict[str, Any]: ...
+
+
 class OpsApi:
     def __init__(
         self,
@@ -42,9 +55,11 @@ class OpsApi:
         logger: Any,
         root_page: bool,
         mirror: MirrorLike | None = None,
+        dispatcher: DispatchLike | None = None,
     ) -> None:
         self.reader = reader
         self._mirror = mirror
+        self._dispatcher = dispatcher
         self._logger = logger
         self._lock = threading.Lock()
         self._root_page = root_page
@@ -61,6 +76,12 @@ class OpsApi:
             routes += [
                 Route("/api/ops/records", self._guard(self._records), methods=["GET"]),
                 Route("/api/ops/records/refresh", self._guard(self._refresh), methods=["POST"]),
+            ]
+        if self._dispatcher is not None:
+            routes += [
+                Route("/api/ops/dispatch", self._guard(self._dispatch_info), methods=["GET"]),
+                Route("/api/ops/dispatch", self._guard(self._dispatch), methods=["POST"]),
+                Route("/api/ops/dispatch/run", self._guard(self._dispatch_run), methods=["GET"]),
             ]
         if self._root_page:
             routes.insert(0, Route("/", self._page, methods=["GET"]))
@@ -102,6 +123,34 @@ class OpsApi:
         assert self._mirror is not None
         self._mirror.trigger()
         return JSONResponse({"accepted": True}, status_code=202)
+
+    async def _dispatch_info(self, request: Request) -> Response:
+        assert self._dispatcher is not None
+        return JSONResponse(self._dispatcher.availability())
+
+    async def _dispatch(self, request: Request) -> Response:
+        """Run the validator workflow once now. The Origin rule of the middleware covers POST."""
+        assert self._dispatcher is not None
+        try:
+            await run_in_threadpool(self._dispatcher.dispatch)
+        except DispatchError as err:
+            return self._dispatch_error(err)
+        return JSONResponse({"accepted": True}, status_code=202)
+
+    async def _dispatch_run(self, request: Request) -> Response:
+        assert self._dispatcher is not None
+        try:
+            return JSONResponse(await run_in_threadpool(self._dispatcher.run_status))
+        except DispatchError as err:
+            return self._dispatch_error(err)
+
+    @staticmethod
+    def _dispatch_error(err: DispatchError) -> Response:
+        detail = {"reason": err.reason, "retry_after": err.retry_after}
+        response = json_error(err.code, err.message, err.status, detail)
+        if err.retry_after is not None:
+            response.headers["Retry-After"] = str(err.retry_after)
+        return response
 
     async def _learners(self, request: Request) -> Response:
         return JSONResponse(self._with_records(await self._call(self.reader.learners)))

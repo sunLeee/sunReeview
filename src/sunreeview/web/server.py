@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import html
+import logging
 import os
 import signal
 import socket
@@ -29,6 +30,7 @@ from starlette.routing import Route
 
 from sunreeview import catalog
 from sunreeview.stats.teacher import OpsReader
+from sunreeview.store.contentrepo import RepoFormatError, RepoPathError
 from sunreeview.web.app import create_app
 from sunreeview.web.backend import StudyBackend
 from sunreeview.web.instance import InstanceLock, app_data_dir
@@ -226,10 +228,18 @@ def serve(
                 token=os.environ.get("SUNREEVIEW_GITHUB_TOKEN"),
             )
             records = mirror_loop.folder
+        dispatcher = None
         if records is not None:
+            from sunreeview.app.ops_dispatch import WorkflowDispatcher
             from sunreeview.stats.teacher import OpsReader
 
             ops = OpsReader(records)
+            dispatcher = WorkflowDispatcher(
+                _records_repo_resolver(repo, ops),
+                token=os.environ.get("SUNREEVIEW_GITHUB_TOKEN"),
+                api_base=api_base or "https://api.github.com",
+                logger=logging.getLogger("sunreeview.ops"),
+            )
             if mirror_loop is not None:
                 mirror_loop.attach(ops.invalidate)
                 mirror_loop.start()
@@ -249,7 +259,25 @@ def serve(
             sync_wiring=sync_wiring,
             ops=ops,
             ops_mirror=mirror_loop,
+            ops_dispatch=dispatcher,
         )
+
+
+def _records_repo_resolver(repo: str | None, ops: Any) -> Callable[[], str | None]:
+    """The records repository: the ``--repo`` value, else ``records_repo`` of course.json."""
+
+    def resolve() -> str | None:
+        if repo is not None:
+            from sunreeview.app.records_sync import parse_repo_spec
+
+            if parse_repo_spec(repo) is not None:
+                return repo
+        try:
+            return ops.repo.course().records_repo  # type: ignore[no-any-return]
+        except (RepoPathError, RepoFormatError, OSError):
+            return None
+
+    return resolve
 
 
 def _serve(
@@ -268,6 +296,7 @@ def _serve(
     sync_wiring: SyncWiring | None,
     ops: OpsReader | None,
     ops_mirror: Any = None,
+    ops_dispatch: Any = None,
 ) -> int:
     sync_backend = None
     on_stop: Callable[[], None] | None = None
@@ -306,6 +335,7 @@ def _serve(
             extra_routes=extra_routes,
             ops=ops,
             ops_mirror=ops_mirror,
+            ops_dispatch=ops_dispatch,
             sync_backend=sync_backend,
         )
         policy = app.state.policy

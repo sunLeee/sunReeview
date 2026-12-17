@@ -23,7 +23,7 @@ from sunreeview.web.backend import StudyBackend
 from sunreeview.web.deck_api import DeckApi
 from sunreeview.web.media_api import MAX_MEDIA_BYTES, MEDIA_UPLOAD_PATH, MediaApi
 from sunreeview.web.notes_api import NotesApi
-from sunreeview.web.ops_api import MirrorLike, OpsApi
+from sunreeview.web.ops_api import DispatchLike, MirrorLike, OpsApi
 from sunreeview.web.paths import UnsafePathError, ensure_safe_path
 from sunreeview.web.security import (
     CARD_CSP,
@@ -72,6 +72,7 @@ def create_app(
     extra_routes: Sequence[Route] = (),
     ops: OpsReader | None = None,
     ops_mirror: MirrorLike | None = None,
+    ops_dispatch: DispatchLike | None = None,
     sync_backend: SyncBackend | None = None,
 ) -> Starlette:
     """Build the app for a server that listens on ``127.0.0.1:<port>``.
@@ -136,7 +137,13 @@ def create_app(
         Route("/card/content/sample", sample_card, methods=["GET"]),
         Route("/api/probe", probe, methods=["POST"]),
         *(
-            OpsApi(ops, logger=policy.logger, root_page=backend is None, mirror=ops_mirror).routes()
+            OpsApi(
+                ops,
+                logger=policy.logger,
+                root_page=backend is None,
+                mirror=ops_mirror,
+                dispatcher=ops_dispatch,
+            ).routes()
             if ops
             else []
         ),
