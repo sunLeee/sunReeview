@@ -628,11 +628,15 @@ class ForkPrTransport:
         if response.status == 404:
             self._create_branch(tip)
             return "recreated"
-        # Not a fast-forward (the operator changed our folder): delete and make it again.
-        gone = self._call("DELETE", f"/repos/{fork}/git/refs/heads/{_q(self.branch)}")
-        if gone.status not in (200, 204, 404, 422):
-            raise self._fail(gone, "delete branch")
-        self._create_branch(tip)
+        # Not a fast-forward (the branch holds commits that main lacks): move it by force.
+        # Only this recreate path uses force=true; the commits of a sync never do.
+        response = self._call(
+            "PATCH",
+            f"/repos/{fork}/git/refs/heads/{_q(self.branch)}",
+            {"sha": tip, "force": True},
+        )
+        if response.status != 200:
+            raise self._fail(response, "reset branch")
         return "recreated"
 
     def finish(self) -> dict[str, Any] | None:
