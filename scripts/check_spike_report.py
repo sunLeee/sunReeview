@@ -23,10 +23,11 @@ lines (``- 증거: ...`` and ``- 대안: ...``) may continue on the following li
 that marks an item as 확인 or 불일치 without evidence only gets a warning, unless
 ``--strict`` is given.
 
-Two report kinds exist. The kind is read from a marker comment such as
-``<!-- spike-report: github-contract -->`` (or taken from the file name, or from ``--kind``).
+Three report kinds exist. The kind is read from a marker comment such as
+``<!-- spike-report: github-contract-p -->`` (or taken from the file name, or from ``--kind``).
 
-* ``github-contract``: profile R items S1, S2, S7, S9, S10, S11, K6, K12 (exit check 14).
+* ``github-contract-p``: profile P items S1, S8, S12, K1, K2, K3 (fork and pull request).
+* ``github-contract``: profile R items S1, S2, S7, S9, S10, S11, K6, K12 (exit check 14, legacy).
 * ``window-macos``: window spike items W1-W5 (exit check 13). On success the script also
   prints which mode is the default: window mode if W1 (file picker) and W2 (download)
   are both 확인, browser mode otherwise.
@@ -48,6 +49,7 @@ ALLOWED_RESULTS = (CONFIRMED, MISMATCH, UNCONFIRMED)
 # kind -> ordered required item ids (plan v2 7.6 exit checks 13 and 14, section 7.13).
 REQUIRED_ITEMS: dict[str, tuple[str, ...]] = {
     "github-contract": ("S1", "S2", "S7", "S9", "S10", "S11", "K6", "K12"),
+    "github-contract-p": ("S1", "S8", "S12", "K1", "K2", "K3"),
     "window-macos": ("W1", "W2", "W3", "W4", "W5"),
 }
 
@@ -127,6 +129,8 @@ def detect_kind(text: str, path: Path, forced: str | None) -> str | None:
     if match:
         return match.group(1)
     name = path.name.lower()
+    if "github-contract-p" in name:
+        return "github-contract-p"
     if "github" in name:
         return "github-contract"
     if "window" in name:

@@ -1016,9 +1016,15 @@ def test_suggest_verdict():
 
 
 def test_item_constants_follow_the_contract_document():
-    assert core.ITEM_IDS == ("S1", "S2", "S7", "S9", "S10", "S11", "K6", "K12")
-    assert core.ALL_ORDER == ("S7", "S10", "S9", "S2", "K12", "S1", "S11", "K6")
+    assert core.ITEM_IDS == ("S8", "K1", "K2", "K3")
+    assert core.ALL_ORDER == ("S8", "K2", "K1", "K3")
+    assert core.LEGACY_ITEM_IDS == ("S1", "S2", "S7", "S9", "S10", "S11", "K6", "K12")
+    assert core.LEGACY_ALL_ORDER == ("S7", "S10", "S9", "S2", "K12", "S1", "S11", "K6")
     assert {k: v for k, v in core.ITEM_MODULES.items()} == {
+        "s8": "s_pr",
+        "k2": "s_pr",
+        "k1": "s_pr",
+        "k3": "s_pr",
         "s1": "s_git",
         "s2": "s_git",
         "k12": "s_git",
@@ -1154,20 +1160,12 @@ def test_cli_run_records_a_crash_as_unconfirmed(layout, fake_items, monkeypatch)
     assert fake_token() not in text + out + err
 
 
-def test_cli_all_uses_the_documented_order_and_skips_k6(layout, fake_items):
+def test_cli_all_runs_the_profile_p_items_and_skips_the_legacy_ones(layout, fake_items):
     code, out, _ = _run_cli(["all", "--run", "--api-base", "http://127.0.0.1:9"], _env(layout))
     assert code == 0
-    assert fake_items == ["s7", "s10", "s9", "s2", "k12", "s1", "s11"]
-    assert "K6 is skipped" in out
-    assert not (layout[1] / "evidence" / "k6.json").exists()
-
-
-def test_cli_all_never_runs_k6_even_with_the_flag(layout, fake_items):
-    argv = ["all", "--run", "--allow-rate-limit-probe", "--api-base", "http://127.0.0.1:9"]
-    code, out, _ = _run_cli(argv, _env(layout))
-    assert code == 0
-    assert fake_items == ["s7", "s10", "s9", "s2", "k12", "s1", "s11"]
-    assert "K6 is not part of all" in out
+    assert fake_items == ["s8", "k2", "k1", "k3"]
+    assert not (layout[1] / "evidence" / "s7.json").exists()
+    assert (layout[1] / "evidence" / "k3.json").exists()
 
 
 def test_cli_k6_alone_needs_the_flag(layout, fake_items):
@@ -1179,25 +1177,30 @@ def test_cli_k6_alone_needs_the_flag(layout, fake_items):
     assert code == 0 and fake_items == ["k6"]
 
 
-def test_cli_all_dry_run_prints_every_plan_and_the_k6_skip(layout, fake_items):
+def test_cli_legacy_items_still_run_by_name(layout, fake_items):
+    code, _, _ = _run_cli(["s7", "--run", "--api-base", "http://127.0.0.1:9"], _env(layout))
+    assert code == 0 and fake_items == ["s7"]
+
+
+def test_cli_all_dry_run_prints_every_plan_of_profile_p(layout, fake_items):
     code, out, _ = _run_cli(["all", "--api-base", "http://127.0.0.1:9"], _env(layout))
     assert code == 0 and fake_items == []
-    for item in ("s7", "s10", "s9", "s2", "k12", "s1", "s11"):
+    for item in ("s8", "k2", "k1", "k3"):
         assert f"plan for {item}" in out
-    assert "K6 is skipped" in out and "plan for k6" not in out
+    assert "plan for s7" not in out and "plan for k6" not in out
 
 
-def test_cli_status_shows_all_eight_items(layout, fake_items):
-    _run_cli(["s7", "--run", "--api-base", "http://127.0.0.1:9"], _env(layout))
+def test_cli_status_shows_the_profile_p_items(layout, fake_items):
+    _run_cli(["s8", "--run", "--api-base", "http://127.0.0.1:9"], _env(layout))
     code, out, _ = _run_cli(["status"], _env(layout))
     assert code == 0
     lines = out.splitlines()
     for item in core.ITEM_IDS:
         assert any(line.startswith(item) for line in lines), item
-    s7 = next(line for line in lines if line.startswith("S7"))
-    assert "recorded" in s7 and "확인" in s7 and "1/1" in s7
-    s1 = next(line for line in lines if line.startswith("S1 "))
-    assert "no evidence" in s1 and "미확인" in s1
+    s8 = next(line for line in lines if line.startswith("S8"))
+    assert "recorded" in s8 and "확인" in s8 and "1/1" in s8
+    k1 = next(line for line in lines if line.startswith("K1"))
+    assert "no evidence" in k1 and "미확인" in k1
 
 
 def test_cli_reports_a_missing_item_module(layout, monkeypatch):
