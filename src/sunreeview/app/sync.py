@@ -1,0 +1,963 @@
+"""The sync engine of the learner app (contract 9.3, 9.4, 9.6, 10.1 to 10.3, 11.2 to 11.4).
+
+``SyncManager`` is what the web UI calls. It owns no event writing: the event files of the own
+device are written by the study code (the one writer, 6.10). The manager reads them, sends the
+tail the server does not have, receives the files of other devices and keeps the bookkeeping
+(``sync-state.json``, ``device.json``). The local files are the source of truth: a line is never
+removed or changed here, and a failed send leaves everything as it was (R9: outbox until ack).
+
+Where things live (``data_dir`` is the app data folder; the layout is ``LocalLayout.for_user``)::
+
+    <data_dir>/sunreeview/sync-auth.json          tokens, 0600 (see devflow.py)
+    <data_dir>/sunreeview/<github id>/records/profile.json
+    <data_dir>/sunreeview/<github id>/sync-state.json, device.json
+
+Network failures never raise out of a public method: the result dict has ``ok`` False and an
+``error`` with a ``code``. Assumptions about the relay and GitHub are marked ``ASSUMPTION(S<n>)``
+and the GitHub ones are all in ``devflow.py`` (the relay answer shapes are here, marked R-api).
+
+Only the standard library is used.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import threading
+import time
+import urllib.parse
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sunreeview import events as ev
+from sunreeview.app.devflow import (
+    DeviceCode,
+    DeviceFlow,
+    Http,
+    HttpResponse,
+    NetworkError,
+    ReloginRequired,
+    TokenStore,
+    urllib_http,
+)
+from sunreeview.app.syncstate import DeviceInfo, FileOffset, SyncState, atomic_write
+from sunreeview.ids import DEVICE_ID_RE, new_device_id
+from sunreeview.store import cache as ca
+from sunreeview.store import profile as pf
+from sunreeview.store import rebuild as rb
+from sunreeview.store.eventlog import (
+    LocalLayout,
+    WriterLockError,
+    list_devices,
+    resolve_device_fork,
+)
+
+__all__ = ["CONSENT_VERSION", "SyncManager"]
+
+CONSENT_VERSION = "2026-12-a"
+"""The consent text version this app shows. ``course.json`` ``min_consent`` must not exceed it."""
+
+MAX_RETRIES = 5
+"""Retries after the first try (9.3: 1, 2, 4, 8, 16 seconds with +-50% jitter)."""
+RETRY_AFTER_CAP_S = 300.0
+CHUNK_LINES = 2000
+CHUNK_BYTES = 512 * 1024
+"""One request carries at most 2,000 lines or 512 KiB, whichever is smaller (9.3)."""
+MAX_ROUNDS = 6
+
+CONSENT_TEXT: Mapping[str, tuple[str, str]] = {
+    "card_id": ("카드 id", "Card id"),
+    "rating": ("복습 평가", "Review rating"),
+    "timestamp": ("시각", "Time of the review"),
+    "duration": ("소요 시간", "Time spent"),
+    "sched_state": ("스케줄러 상태", "Scheduler state"),
+    "device_id": ("장치 id", "Device id"),
+    "utc_offset": ("UTC 오프셋", "UTC offset"),
+    "app_version": ("앱 버전", "App version"),
+    "deck_version": ("덱 버전", "Deck version"),
+}
+
+NOT_COLLECTED_TEXT: Mapping[str, tuple[str, str]] = {
+    "card_body_edits": ("카드 본문 수정", "Card body edits"),
+    "free_text": ("자유 입력 텍스트", "Free text"),
+    "ip_address": ("IP 주소", "IP address"),
+    "device_name": ("장치 이름", "Device name"),
+    "location": ("위치", "Location"),
+    "iana_timezone_name": ("시간대 이름", "Time zone name"),
+}
+
+AUDIENCE = (
+    "수집한 기록은 운영자와 릴레이 운영자가 봅니다. 이 앱은 당신의 저장소에 접근하지 않습니다.",
+    "The operator and the relay operator can see the data."
+    " This app has no access to your repositories.",
+)
+
+
+class _Abort(Exception):
+    """Stop the sync run with an error dict (it ends up in ``result['error']``)."""
+
+    def __init__(self, error: dict[str, Any]) -> None:
+        super().__init__(str(error.get("code")))
+        self.error = error
+
+
+def _err(code: str, detail: str, **extra: Any) -> dict[str, Any]:
+    return {"code": code, "detail": detail, **extra}
+
+
+@dataclass(frozen=True, slots=True)
+class _Server:
+    """The relay's answer to ``GET /v1/state``.
+
+    R-api ASSUMPTION: the body is ``{"github_id", "login", "roster", "profile", "files":
+    [{"path", "size", "sha256"}], "last_merge_at"}``. Contract 11.4 lists the contents but not
+    the key names. ``github_id`` is how the app learns its numeric id without sending the
+    token anywhere but the relay (ASSUMPTION(S7)).
+    """
+
+    github_id: int | None
+    login: str | None
+    roster: str | None
+    profile: pf.Profile | None
+    files: Mapping[str, tuple[int, str]]
+    last_merge_at: str | None
+
+
+def _now_stamp(moment: float) -> str:
+    return pf.format_timestamp(datetime.fromtimestamp(moment, UTC))
+
+
+def _chunks(data: bytes) -> list[bytes]:
+    """Cut complete lines into pieces of at most 2,000 lines and 512 KiB (9.3)."""
+    out: list[bytes] = []
+    start = 0
+    lines = 0
+    pos = 0
+    while pos < len(data):
+        end = data.index(b"\n", pos) + 1
+        if lines and (lines + 1 > CHUNK_LINES or end - start > CHUNK_BYTES):
+            out.append(data[start:pos])
+            start, lines = pos, 0
+        lines += 1
+        pos = end
+    if pos > start:
+        out.append(data[start:pos])
+    return out
+
+
+class SyncManager:
+    """Sync engine of one learner on this machine. Thread safe: one sync at a time."""
+
+    def __init__(
+        self,
+        data_dir: Path,
+        *,
+        relay_url: str,
+        client_id: str,
+        http: Http | None = None,
+        now: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._data_dir = Path(data_dir)
+        self._relay = relay_url.rstrip("/")
+        self._http: Http = http if http is not None else urllib_http
+        self._now = now
+        self._sleep = sleep
+        self._rng = random.Random()
+        self._root = self._data_dir / "sunreeview"
+        self._store = TokenStore(self._root / "sync-auth.json")
+        self._flow = DeviceFlow(client_id, self._http, now=now)
+        self._lock = threading.RLock()
+        self._pending_login: DeviceCode | None = None
+        self._poll_interval = 5
+        self._next_poll_at = 0.0
+        self.on_remote_changed: Callable[[], None] | None = None
+        """Called after files of other devices changed. The study code updates its cache with
+        its own deck and aliases there. Without it the manager updates the cache by itself."""
+
+    # ------------------------------------------------------------------ paths and files
+
+    def _layout(self, github_id: int) -> LocalLayout:
+        return LocalLayout.for_user(self._data_dir, str(github_id))
+
+    @staticmethod
+    def _profile_path(layout: LocalLayout) -> Path:
+        return layout.records_dir / "profile.json"
+
+    @staticmethod
+    def _device_path(layout: LocalLayout) -> Path:
+        return layout.data_dir / "device.json"
+
+    def _github_id(self) -> int | None:
+        value = self._store.read_raw().get("github_id")
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def _read_profile(self, layout: LocalLayout) -> pf.Profile | None:
+        try:
+            return pf.Profile.loads(self._profile_path(layout).read_bytes())
+        except (OSError, pf.ProfileError):
+            return None
+
+    def _write_profile(self, layout: LocalLayout, profile: pf.Profile) -> None:
+        atomic_write(self._profile_path(layout), profile.to_bytes())
+
+    def _ensure_device(self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState) -> str:
+        """Return the own device id. The study code normally wrote ``device.json`` already.
+
+        Without that file a single own device folder is adopted (the most recent one when there
+        are several), otherwise a new id is made.
+        """
+        if info.device_id is not None:
+            return info.device_id
+        own = [
+            d
+            for d in list_devices(layout.events_root)
+            if DEVICE_ID_RE.fullmatch(d) and d not in sstate.sealed_devices
+        ]
+        if own:
+
+            def newest(dev: str) -> float:
+                files = list(layout.events_dir(dev).glob("*.jsonl"))
+                return max((f.stat().st_mtime for f in files), default=0.0)
+
+            info.device_id = max(own, key=lambda d: (newest(d), d))
+        else:
+            info.device_id = new_device_id()
+        info.save(self._device_path(layout))
+        return info.device_id
+
+    # ------------------------------------------------------------------ relay calls
+
+    def _send(self, method: str, path: str, token: str, body: Any) -> HttpResponse:
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        data: bytes | None = None
+        if body is not None:
+            data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        return self._http(method, self._relay + path, headers, data)
+
+    def _call(self, method: str, path: str, body: Any = None) -> HttpResponse:
+        """One authenticated call. A 401 refreshes the token once; a second 401 ends the login."""
+        token = self._flow.fresh_access_token(self._store)
+        response = self._send(method, path, token, body)
+        if response.status == 401:
+            token = self._flow.fresh_access_token(self._store, rejected=token)
+            response = self._send(method, path, token, body)
+            if response.status == 401:
+                self._store.drop_tokens()
+                raise ReloginRequired
+        return response
+
+    def _delay(self, attempt: int, response: HttpResponse | None) -> float:
+        if response is not None:
+            wait = response.headers.get("retry-after", "")
+            if wait.strip().isdigit():
+                return min(float(wait), RETRY_AFTER_CAP_S)
+        return float(2**attempt) * self._rng.uniform(0.5, 1.5)
+
+    def _call_retry(self, method: str, path: str, body: Any = None) -> HttpResponse:
+        """``_call`` with the retry rule of 9.3: 429, 503, 5xx and no answer wait and try again."""
+        response: HttpResponse | None = None
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                response = self._call(method, path, body)
+            except NetworkError:
+                response = None
+            if response is not None and not (response.status == 429 or response.status >= 500):
+                return response
+            if attempt < MAX_RETRIES:
+                self._sleep(self._delay(attempt, response))
+        status = response.status if response is not None else None
+        raise _Abort(
+            _err("E_BUSY", "the relay did not answer; the lines stay local", status=status)
+        )
+
+    @staticmethod
+    def _reject(response: HttpResponse) -> _Abort:
+        """Turn a 4xx answer into an error with the relay's code (11.3, no retry)."""
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        body = data if isinstance(data, dict) else {}
+        return _Abort(
+            _err(
+                str(body.get("code") or f"HTTP_{response.status}"),
+                str(body.get("detail") or ""),
+                status=response.status,
+                path=body.get("path"),
+                line=body.get("line"),
+            )
+        )
+
+    def _get_state(self) -> _Server:
+        response = self._call_retry("GET", "/v1/state")
+        if response.status != 200:
+            raise self._reject(response)
+        try:
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError
+            files: dict[str, tuple[int, str]] = {}
+            for entry in data.get("files") or []:
+                files[str(entry["path"])] = (int(entry["size"]), str(entry["sha256"]))
+            profile = None
+            if isinstance(data.get("profile"), dict):
+                profile = pf.Profile.from_dict(data["profile"], strict=False)
+            gid = data.get("github_id")
+            return _Server(
+                gid if isinstance(gid, int) and not isinstance(gid, bool) else None,
+                data.get("login") if isinstance(data.get("login"), str) else None,
+                data.get("roster") if isinstance(data.get("roster"), str) else None,
+                profile,
+                files,
+                data.get("last_merge_at") if isinstance(data.get("last_merge_at"), str) else None,
+            )
+        except (ValueError, KeyError, TypeError, pf.ProfileError):
+            raise _Abort(_err("E_PROTOCOL", "unreadable state answer from the relay")) from None
+
+    # ------------------------------------------------------------------ login (device flow)
+
+    def login_start(self) -> dict[str, Any]:
+        """Start the device flow. The learner opens ``verification_uri`` and types ``user_code``."""
+        with self._lock:
+            try:
+                code = self._flow.start()
+            except NetworkError:
+                return {"ok": False, "error": _err("E_NETWORK", "GitHub did not answer")}
+            self._pending_login = code
+            self._poll_interval = code.interval
+            self._next_poll_at = self._now() + code.interval
+            return {
+                "ok": True,
+                "verification_uri": code.verification_uri,
+                "user_code": code.user_code,
+                "interval": code.interval,
+                "expires_in": code.expires_in,
+            }
+
+    def login_poll(self) -> dict[str, Any]:
+        """Ask whether the learner approved. Respects ``interval`` and ``slow_down``."""
+        with self._lock:
+            code = self._pending_login
+            if code is None:
+                return {"status": "expired"}
+            if self._now() >= code.deadline:
+                self._pending_login = None
+                return {"status": "expired"}
+            wait = self._next_poll_at - self._now()
+            if wait > 0:
+                return {"status": "pending", "wait": wait}
+            try:
+                result = self._flow.poll(code, self._poll_interval)
+            except NetworkError:
+                self._next_poll_at = self._now() + self._poll_interval
+                return {"status": "pending", "error": "network"}
+            if result.interval:
+                self._poll_interval = result.interval
+            self._next_poll_at = self._now() + self._poll_interval
+            if result.status in ("expired", "denied"):
+                self._pending_login = None
+                return {"status": result.status}
+            if result.status == "pending" or result.tokens is None:
+                return {"status": "pending", "interval": self._poll_interval}
+            self._pending_login = None
+            self._store.update(github_id=None, login=None)  # a new login may be another account
+            self._store.save_tokens(result.tokens)
+            identified = self._identify()
+            return {"status": "ok", "identified": identified, "github_id": self._github_id()}
+
+    def _identify(self) -> bool:
+        """Learn the numeric GitHub id from the relay (ASSUMPTION(S7), plan 1.15)."""
+        try:
+            server = self._get_state()
+        except (_Abort, ReloginRequired, NetworkError):
+            return False
+        if server.github_id is None:
+            return False
+        login = server.login if server.login and pf.LOGIN_ALIAS_RE.fullmatch(server.login) else None
+        self._store.update(github_id=server.github_id, login=login)
+        return True
+
+    def logout(self) -> None:
+        """Forget the token and the identity. Local learning records stay."""
+        with self._lock:
+            self._pending_login = None
+            self._store.clear()
+
+    # ------------------------------------------------------------------ status and consent
+
+    def _unsent(self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState) -> tuple[int, int]:
+        """Lines and bytes of the own device after the confirmed offsets (the next send)."""
+        device = info.device_id
+        if device is None:
+            return 0, 0
+        lines = size = 0
+        directory = layout.events_dir(device)
+        if directory.is_dir():
+            for path in sorted(directory.glob("*.jsonl")):
+                data = ev.truncate_to_last_lf(path.read_bytes())
+                tail = data[sstate.confirmed(f"events/{device}/{path.name}") :]
+                size += len(tail)
+                lines += tail.count(b"\n")
+        return lines, size
+
+    def _share_state(self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState) -> str:
+        profile = self._read_profile(layout)
+        min_consent = profile.consent.version if profile is not None else CONSENT_VERSION
+        state = pf.derive_state(
+            profile,
+            min_consent=min_consent,
+            erasure_requested=info.erasure_requested_at is not None,
+            roster_status=sstate.roster,
+        )
+        return state.value
+
+    def sync_status(self) -> dict[str, Any]:
+        """The state for the UI. Local only: no network call."""
+        with self._lock:
+            raw = self._store.read_raw()
+            gid = self._github_id()
+            status: dict[str, Any] = {
+                "logged_in": self._store.load() is not None,
+                "relogin_required": raw.get("relogin_required") is True,
+                "github_id": gid,
+                "login": raw.get("login"),
+                "login_pending": self._pending_login is not None,
+            }
+            if gid is None:
+                return {**status, "state": "K0", "sync_enabled": False, "consented": False}
+            layout = self._layout(gid)
+            info = DeviceInfo.load(self._device_path(layout))
+            sstate = SyncState.load(layout.sync_state_path)
+            profile = self._read_profile(layout)
+            lines, size = self._unsent(layout, info, sstate)
+            return {
+                **status,
+                "state": self._share_state(layout, info, sstate),
+                "consented": profile is not None,
+                "sync_enabled": profile is not None and profile.sync.enabled,
+                "epoch": profile.sync.epoch if profile is not None else None,
+                "device_id": info.device_id,
+                "unsent_lines": lines,
+                "unsent_bytes": size,
+                "sealed_devices": list(sstate.sealed_devices),
+                "last_sync_at": sstate.last_sync_at,
+                "last_error": sstate.last_error,
+                "roster": sstate.roster,
+                "erasure_requested": info.erasure_requested_at is not None,
+            }
+
+    def _sample_line(self, device_id: str) -> str:
+        """A real event line, made now and shown as it would be sent (10.1 item 2)."""
+        moment = self._now()
+        sample = ev.Rev(
+            seq=1,
+            ts=int(moment * 1000),
+            card="e4ajq7ngxz5k2mrw-t9f3a1c07",
+            rating=3,
+            rk=1,
+            ms=4200,
+            ivl=3,
+            lastivl=1,
+            fac=0,
+            sched="fsrs6",
+            fq="review",
+            did="m5xk2r7tq3ab",
+            day=datetime.fromtimestamp(moment, UTC).strftime("%Y-%m-%d"),
+            off=540,
+            cv="a1b2c3d4e5f6",
+            after=ev.After(ty=2, qu=2, due="2026-12-20", ivl=3, fac=0, left=0, s=4.5, d=5.1),
+        )
+        return ev.serialize_line(sample, device_id=device_id).decode("utf-8").rstrip("\n")
+
+    def consent_text(self) -> dict[str, Any]:
+        """The consent screen: nine items, a real sample line, who sees it, the bytes to send."""
+        with self._lock:
+            items = [
+                {"id": item, "ko": CONSENT_TEXT[item][0], "en": CONSENT_TEXT[item][1]}
+                for item in pf.CONSENT_ITEMS
+            ]
+            preview: dict[str, Any] = {"unsent_lines": 0, "unsent_bytes": 0, "head": []}
+            gid = self._github_id()
+            sample_device = "d-aaaaaaaaaaaa"
+            if gid is not None:
+                layout = self._layout(gid)
+                info = DeviceInfo.load(self._device_path(layout))
+                sstate = SyncState.load(layout.sync_state_path)
+                lines, size = self._unsent(layout, info, sstate)
+                preview.update(unsent_lines=lines, unsent_bytes=size)
+                preview["head"] = self._preview_head(layout, info, sstate)
+                sample_device = info.device_id or sample_device
+            return {
+                "version": CONSENT_VERSION,
+                "items": items,
+                "sample_line": self._sample_line(sample_device),
+                "audience": {"ko": AUDIENCE[0], "en": AUDIENCE[1]},
+                "not_collected": [
+                    {"id": key, "ko": ko, "en": en} for key, (ko, en) in NOT_COLLECTED_TEXT.items()
+                ],
+                "preview": preview,
+            }
+
+    def _preview_head(
+        self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState, limit: int = 5
+    ) -> list[str]:
+        """The first unsent lines as they would be sent (10.1 item 8)."""
+        device = info.device_id
+        out: list[str] = []
+        if device is None or not layout.events_dir(device).is_dir():
+            return out
+        for path in sorted(layout.events_dir(device).glob("*.jsonl")):
+            data = ev.truncate_to_last_lf(path.read_bytes())
+            tail = data[sstate.confirmed(f"events/{device}/{path.name}") :]
+            out.extend(part.decode("utf-8", "replace") for part in tail.split(b"\n")[:-1])
+            if len(out) >= limit:
+                break
+        return out[:limit]
+
+    # ------------------------------------------------------------------ consent, on and off
+
+    def _fail(self, code: str, detail: str) -> dict[str, Any]:
+        return {"ok": False, "error": _err(code, detail)}
+
+    def grant_consent(self, items: list[str]) -> dict[str, Any]:
+        """The learner agrees to all nine items (T1, T5, or T3 with a fresh consent).
+
+        Writes ``records/profile.json`` and nothing else. No byte leaves the machine here.
+        """
+        with self._lock:
+            gid = self._github_id()
+            if gid is None:
+                return self._fail("E_AUTH", "log in first")
+            if sorted(items) != sorted(pf.CONSENT_ITEMS):
+                return self._fail("E_CONSENT", "a consent must list all nine items once")
+            layout = self._layout(gid)
+            info = DeviceInfo.load(self._device_path(layout))
+            sstate = SyncState.load(layout.sync_state_path)
+            at = _now_stamp(self._now())
+            stored = self._read_profile(layout)
+            try:
+                if stored is None:
+                    login = self._store.read_raw().get("login")
+                    alias = login if isinstance(login, str) else f"user-{gid}"
+                    new = pf.grant_consent(
+                        gid, alias, at, version=CONSENT_VERSION, items=items, min_consent=None
+                    )
+                    new_device = False
+                else:
+                    state = pf.derive_state(stored, min_consent=CONSENT_VERSION)
+                    if state is pf.K3:
+                        new = pf.reconsent(
+                            stored, at, min_consent=CONSENT_VERSION,
+                            version=CONSENT_VERSION, items=items,
+                        )  # fmt: skip
+                    elif state is pf.K2:
+                        consent = pf.Consent(CONSENT_VERSION, at, tuple(items))
+                        new = pf.turn_sync_on(
+                            stored, at, min_consent=CONSENT_VERSION, new_consent=consent
+                        )
+                    else:
+                        return {"ok": True, "state": self._share_state(layout, info, sstate)}
+                    new_device = new.sync.enabled and not stored.sync.enabled
+                pf.check_write(stored, new, folder_id=gid)
+            except (pf.ProfileError, pf.TransitionError) as exc:
+                return self._fail(getattr(exc, "code", "E_CONSENT"), str(exc))
+            if new_device:
+                self._start_new_device(layout, info, sstate)
+            self._write_profile(layout, new)
+            return {
+                "ok": True,
+                "state": self._share_state(layout, info, sstate),
+                "epoch": new.sync.epoch,
+            }
+
+    def _start_new_device(self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState) -> None:
+        """Seal the current device and write on a new id from now on (10.3 turn-on steps 2, 3)."""
+        if info.device_id is not None:
+            sstate.seal(info.device_id)
+            sstate.save(layout.sync_state_path)
+        info.device_id = new_device_id()
+        info.save(self._device_path(layout))
+
+    def set_sync(self, enabled: bool, *, send_first: bool = False) -> dict[str, Any]:
+        """Switch sync off (T2, unsent lines sealed forever) or on again (T3, epoch + 1).
+
+        ``send_first`` is the "send now, then switch off" choice of 10.3: one sync runs first.
+        """
+        with self._lock:
+            gid = self._github_id()
+            if gid is None:
+                return self._fail("E_AUTH", "log in first")
+            if enabled is False and send_first:
+                self.sync_now()
+            layout = self._layout(gid)
+            info = DeviceInfo.load(self._device_path(layout))
+            sstate = SyncState.load(layout.sync_state_path)
+            profile = self._read_profile(layout)
+            if profile is None:
+                if not enabled:
+                    return {"ok": True, "state": "K0"}
+                return self._fail("E_CONSENT", "give a consent first")
+            if info.erasure_requested_at is not None:
+                return self._fail("E_ERASURE_PENDING", "an erasure request is pending")
+            at = _now_stamp(self._now())
+            try:
+                if enabled and not profile.sync.enabled:
+                    new = pf.turn_sync_on(profile, at, min_consent=profile.consent.version)
+                    self._start_new_device(layout, info, sstate)
+                elif not enabled and profile.sync.enabled:
+                    new = pf.turn_sync_off(profile, at, min_consent=profile.consent.version)
+                    sstate.seal(self._ensure_device(layout, info, sstate))
+                    sstate.save(layout.sync_state_path)
+                else:
+                    return {"ok": True, "state": self._share_state(layout, info, sstate)}
+            except pf.TransitionError as exc:
+                return self._fail("E_CONSENT", str(exc))
+            self._write_profile(layout, new)
+            return {
+                "ok": True,
+                "state": self._share_state(layout, info, sstate),
+                "epoch": new.sync.epoch,
+            }
+
+    def request_erasure(self) -> dict[str, Any]:
+        """T7 or T8: switch sync off, seal, and ask the relay to erase the learner (10.5)."""
+        with self._lock:
+            gid = self._github_id()
+            if gid is None:
+                return self._fail("E_AUTH", "log in first")
+            layout = self._layout(gid)
+            info = DeviceInfo.load(self._device_path(layout))
+            sstate = SyncState.load(layout.sync_state_path)
+            at = _now_stamp(self._now())
+            profile = self._read_profile(layout)
+            if profile is not None and profile.sync.enabled:
+                new = pf.request_erasure(profile, at, min_consent=profile.consent.version)
+                if info.device_id is not None:
+                    sstate.seal(info.device_id)
+                    sstate.save(layout.sync_state_path)
+                self._write_profile(layout, new)
+            info.erasure_requested_at = at
+            info.erasure_sent = False
+            info.save(self._device_path(layout))
+            result = self.sync_now()
+            return {**result, "erasure_requested": True}
+
+    # ------------------------------------------------------------------ sync_now (9.4)
+
+    def sync_now(self) -> dict[str, Any]:
+        """Run the nine steps of 9.4 once. The result says what happened and never raises."""
+        with self._lock:
+            res: dict[str, Any] = {
+                "ok": False,
+                "state": None,
+                "skipped": None,
+                "sent_lines": 0,
+                "sent_bytes": 0,
+                "requests": 0,
+                "received_files": 0,
+                "merged": None,
+                "forked": False,
+                "profile_sent": False,
+                "erasure_sent": False,
+                "relogin_required": False,
+                "error": None,
+            }
+            layout: LocalLayout | None = None
+            try:
+                gid = self._github_id()
+                if gid is None:
+                    raise ReloginRequired
+                layout = self._layout(gid)
+                self._run(layout, res)
+            except ReloginRequired:
+                res["relogin_required"] = True
+                res["error"] = _err("E_AUTH", "log in again")
+            except _Abort as exc:
+                res["error"] = exc.error
+            res["ok"] = res["error"] is None
+            if layout is not None:
+                sstate = SyncState.load(layout.sync_state_path)
+                if res["ok"] and not res["skipped"]:
+                    sstate.last_sync_at = self._now()
+                sstate.last_error = res["error"]
+                sstate.save(layout.sync_state_path)
+                res["state"] = self._share_state(
+                    layout, DeviceInfo.load(self._device_path(layout)), sstate
+                )
+            return res
+
+    def _run(self, layout: LocalLayout, res: dict[str, Any]) -> None:
+        info = DeviceInfo.load(self._device_path(layout))
+        sstate = SyncState.load(layout.sync_state_path)
+        profile = self._read_profile(layout)
+        erasure_open = info.erasure_requested_at is not None and not info.erasure_sent
+        if profile is None and not erasure_open:
+            # Before a consent nothing is created and nothing is sent (10.1 item 5).
+            res["skipped"] = "no_consent"
+            return
+        changed = False
+        for _ in range(MAX_ROUNDS):
+            server = self._get_state()
+            sstate.roster = server.roster
+            if profile is not None:
+                profile = self._follow_server_profile(layout, info, sstate, profile, server)
+            outcome = self._push(layout, info, sstate, server, profile, res)
+            changed = changed or res["forked"]
+            if outcome != "stale":
+                break
+        else:
+            raise _Abort(_err("E_STALE", "the server state kept moving; try again later"))
+        if erasure_open:
+            self._send_erasure(info, layout, res)
+        res["received_files"] = self._pull_others(layout, info, sstate, server)
+        if res["received_files"] or changed:
+            self._refresh_cache(layout, res)
+
+    def _follow_server_profile(
+        self,
+        layout: LocalLayout,
+        info: DeviceInfo,
+        sstate: SyncState,
+        profile: pf.Profile,
+        server: _Server,
+    ) -> pf.Profile:
+        """9.4 step 3: take the server's profile when it wins; a higher epoch or off seals."""
+        remote = server.profile
+        if remote is None:
+            return profile
+        mine, theirs = profile.to_bytes(), remote.to_bytes()
+        if mine == theirs or pf.pick_winner(mine, theirs) == mine:
+            return profile
+        seal = remote.sync.epoch > profile.sync.epoch or (
+            profile.sync.enabled and not remote.sync.enabled
+        )
+        if seal and info.device_id is not None:
+            sstate.seal(info.device_id)
+            sstate.save(layout.sync_state_path)
+        if remote.sync.enabled and remote.sync.epoch > profile.sync.epoch:
+            info.device_id = new_device_id()
+            info.save(self._device_path(layout))
+        self._write_profile(layout, remote)
+        return remote
+
+    def _push(
+        self,
+        layout: LocalLayout,
+        info: DeviceInfo,
+        sstate: SyncState,
+        server: _Server,
+        profile: pf.Profile | None,
+        res: dict[str, Any],
+    ) -> str:
+        """Steps 4 to 7. Returns ``done`` or ``stale`` (state must be read again)."""
+        send_profile = profile is not None and (
+            server.profile is None or profile.rev > server.profile.rev
+        )
+        allowed = profile is not None and profile.sync.enabled and server.roster != "erased"
+        pending: list[tuple[str, int]] = []
+        device = ""
+        if allowed:
+            device = self._ensure_device(layout, info, sstate)
+            for attempt in range(2):
+                plan = rb.plan_upload(layout.events_dir(device), self._digests(device, server))
+                if not plan.diverged:
+                    pending = [(name, offset) for name, offset, _ in plan.tails]
+                    break
+                if attempt:
+                    raise _Abort(_err("E_FORK", "the device fork could not be resolved"))
+                device = self._resolve_fork(layout, info, sstate, server, device, res)
+        if not pending and not send_profile:
+            return "done"
+        profile_obj = json.loads(profile.to_bytes()) if send_profile and profile else None
+        first = True
+        for name, offset in pending:
+            path = f"events/{device}/{name}"
+            local = ev.truncate_to_last_lf((layout.events_dir(device) / name).read_bytes())
+            hasher = hashlib.sha256(local[:offset])
+            pos = offset
+            for chunk in _chunks(local[offset:]):
+                body = {
+                    "format_version": 1,
+                    "files": [
+                        {
+                            "path": path,
+                            "base": {"size": pos, "sha256": hasher.hexdigest()},
+                            "append": chunk.decode("utf-8"),
+                        }
+                    ],
+                    "profile": profile_obj if first else None,
+                }
+                answer = self._post_sync(body, res)
+                if answer is None:
+                    return "stale"
+                accepted = (answer.get("accepted") or {}).get(path)
+                acked = accepted.get("size") if isinstance(accepted, dict) else None
+                hasher.update(chunk)
+                pos += len(chunk)
+                res["sent_lines"] += chunk.count(b"\n")
+                res["sent_bytes"] += len(chunk)
+                if isinstance(acked, int) and acked != pos:
+                    return "stale"
+                sstate.files[path] = FileOffset(pos, hasher.hexdigest())
+                sstate.save(layout.sync_state_path)
+                if first and profile_obj is not None:
+                    res["profile_sent"] = True
+                first = False
+        if first and profile_obj is not None:
+            body = {"format_version": 1, "files": [], "profile": profile_obj}
+            if self._post_sync(body, res) is None:
+                return "stale"
+            res["profile_sent"] = True
+        return "done"
+
+    def _post_sync(self, body: dict[str, Any], res: dict[str, Any]) -> dict[str, Any] | None:
+        """POST one request. ``None`` means 409: read the state again and plan again (9.5)."""
+        response = self._call_retry("POST", "/v1/sync", body)
+        res["requests"] += 1
+        if response.status == 409:
+            return None
+        if response.status not in (200, 202):
+            raise self._reject(response)  # 403, 422, 426 and the rest: shown, never retried
+        try:
+            data = response.json()
+        except ValueError:
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        if isinstance(data.get("merged"), str):
+            res["merged"] = data["merged"]
+        return data
+
+    @staticmethod
+    def _digests(device: str, server: _Server) -> dict[str, tuple[int, str]]:
+        prefix = f"events/{device}/"
+        return {p[len(prefix) :]: v for p, v in server.files.items() if p.startswith(prefix)}
+
+    def _resolve_fork(
+        self,
+        layout: LocalLayout,
+        info: DeviceInfo,
+        sstate: SyncState,
+        server: _Server,
+        device: str,
+        res: dict[str, Any],
+    ) -> str:
+        """9.6: move the unsent lines to a new device id, restore the old files to the server's."""
+        prefix = f"events/{device}/"
+        remote: dict[str, bytes] = {}
+        for path in server.files:
+            if not path.startswith(prefix):
+                continue
+            query = urllib.parse.urlencode({"path": path, "from": 0})
+            response = self._call_retry("GET", f"/v1/file?{query}")
+            if response.status != 200:
+                raise self._reject(response)
+            remote[path[len(prefix) :]] = response.body
+        if info.pending_fork_id is None:
+            info.pending_fork_id = new_device_id()
+            info.save(self._device_path(layout))
+        try:
+            resolution = resolve_device_fork(
+                layout,
+                device,
+                remote,
+                new_device_id_=info.pending_fork_id,
+                other_undo_ranges=self._foreign_undo_ranges(layout, device),
+            )
+        except WriterLockError:
+            raise _Abort(_err("E_WRITER_BUSY", "the event writer is open; try again")) from None
+        if not resolution.forked or resolution.new_device_id is None:
+            raise _Abort(_err("E_FORK", "no fork found although the files differ"))
+        info.device_id = resolution.new_device_id
+        info.pending_fork_id = None
+        info.save(self._device_path(layout))
+        for path, (size, sha) in server.files.items():
+            if path.startswith(prefix):
+                sstate.files[path] = FileOffset(size, sha)  # the old files now hold server bytes
+        sstate.save(layout.sync_state_path)
+        res["forked"] = True
+        res["new_device_id"] = resolution.new_device_id
+        res["moved_lines"] = resolution.moved_lines
+        return resolution.new_device_id
+
+    @staticmethod
+    def _foreign_undo_ranges(layout: LocalLayout, own: str) -> list[tuple[int, int]]:
+        """Ranges of ``td`` undo lines of other devices that target the forked device (9.6)."""
+        from sunreeview.store.lines import parse_stored_line
+
+        ranges: list[tuple[int, int]] = []
+        for dev in list_devices(layout.events_root):
+            if dev == own:
+                continue
+            for path in layout.events_dir(dev).glob("*.jsonl"):
+                for raw in path.read_bytes().split(b"\n")[:-1]:
+                    try:
+                        line = parse_stored_line(raw, dev)
+                    except ev.EventError:
+                        continue
+                    if isinstance(line, ev.Undo) and line.td == own:
+                        ranges.append((line.tgt, line.to if line.to is not None else line.tgt))
+        return ranges
+
+    def _send_erasure(self, info: DeviceInfo, layout: LocalLayout, res: dict[str, Any]) -> None:
+        """10.5: ``POST /v1/erasure``. A failure keeps the request open for the next sync (T11)."""
+        response = self._call_retry("POST", "/v1/erasure", {"format_version": 1})
+        if response.status not in (200, 202):
+            raise self._reject(response)
+        info.erasure_sent = True
+        info.save(self._device_path(layout))
+        res["erasure_sent"] = True
+
+    def _pull_others(
+        self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState, server: _Server
+    ) -> int:
+        """Step 8: store the server's copy of every other device file (sealed devices excepted)."""
+        own = info.device_id
+        count = 0
+        for path, (size, sha) in sorted(server.files.items()):
+            try:
+                parsed = ev.parse_event_path(f"learners/1/{path}")
+            except ev.EventError:
+                continue
+            device = parsed.device_id
+            if device == own or sstate.is_sealed(device):
+                continue
+            local = layout.events_dir(device) / str(parsed.name)
+            if local.is_file() and (local.stat().st_size, _sha(local.read_bytes())) == (size, sha):
+                continue
+            query = urllib.parse.urlencode({"path": path, "from": 0})
+            response = self._call_retry("GET", f"/v1/file?{query}")
+            if response.status != 200:
+                raise self._reject(response)
+            if own is None:
+                raise _Abort(_err("E_FORK", "no own device id"))
+            outcome = rb.receive_remote_file(
+                layout.events_root, own, device, str(parsed.name), response.body
+            )
+            count += outcome != "unchanged"
+        return count
+
+    def _refresh_cache(self, layout: LocalLayout, res: dict[str, Any]) -> None:
+        """Update the cache with the new files (9.4 step 8)."""
+        try:
+            if self.on_remote_changed is not None:
+                self.on_remote_changed()
+            else:
+                conn = ca.connect(layout.cache_path)
+                try:
+                    rb.update_cache(conn, layout.events_root)
+                finally:
+                    conn.close()
+            res["cache_updated"] = True
+        except Exception as exc:  # the files are safe; the cache can be rebuilt (8.2)
+            res["cache_updated"] = False
+            res["cache_error"] = type(exc).__name__
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
