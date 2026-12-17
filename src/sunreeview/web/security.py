@@ -27,7 +27,7 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable, Iterable, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode
@@ -172,6 +172,13 @@ class SecurityPolicy:
     tokens: TokenStore
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES
     logger: logging.Logger = field(default_factory=lambda: logging.getLogger("sunreeview.web"))
+    # Upload routes: path -> own size cap. The token and Origin checks still apply to them. The
+    # route itself checks the content type (it takes a raw file, not JSON).
+    upload_limits: Mapping[str, int] = field(default_factory=dict)
+
+    def body_limit(self, path: str) -> int:
+        """The body size cap for ``path``: the upload cap or the JSON cap."""
+        return self.upload_limits.get(path, self.max_body_bytes)
 
     @property
     def allowed_hosts(self) -> frozenset[str]:
@@ -189,7 +196,7 @@ class SecurityPolicy:
         return f"{self.allowed_origin}/?{LAUNCH_PARAM}={quote(value)}"
 
 
-class _BodyTooLarge(Exception):
+class BodyTooLargeError(Exception):
     pass
 
 
@@ -269,14 +276,15 @@ class SecurityMiddleware:
                 if not (raw_length.isascii() and raw_length.isdigit()):
                     await self._reject(scope, receive, send, 400, "bad_content_length")
                     return
-                if int(raw_length) > policy.max_body_bytes:
+                if int(raw_length) > policy.body_limit(path):
                     await self._reject(scope, receive, send, 413, "body_too_large")
                     return
             # Any Transfer-Encoding means a body, even without a Content-Length.
             has_body = "transfer-encoding" in headers or (
                 raw_length is not None and int(raw_length) > 0
             )
-            if has_body and not _is_json(headers.get("content-type", "")):
+            is_upload = path in policy.upload_limits
+            if has_body and not is_upload and not _is_json(headers.get("content-type", "")):
                 await self._reject(scope, receive, send, 415, "json_content_type_required")
                 return
 
@@ -289,15 +297,16 @@ class SecurityMiddleware:
             await send(message)
 
         try:
-            await self.app(scope, self._limited_receive(receive), tracking_send)
-        except _BodyTooLarge:
+            await self.app(
+                scope, self._limited_receive(receive, policy.body_limit(path)), tracking_send
+            )
+        except BodyTooLargeError:
             if started:
                 raise
             await self._reject(scope, receive, send, 413, "body_too_large")
 
-    def _limited_receive(self, receive: Receive) -> Receive:
+    def _limited_receive(self, receive: Receive, limit: int) -> Receive:
         """Count the body as it streams in, for requests without a Content-Length."""
-        limit = self.policy.max_body_bytes
         seen = 0
 
         async def limited() -> Message:
@@ -306,7 +315,7 @@ class SecurityMiddleware:
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
                 if seen > limit:
-                    raise _BodyTooLarge
+                    raise BodyTooLargeError
             return message
 
         return limited
