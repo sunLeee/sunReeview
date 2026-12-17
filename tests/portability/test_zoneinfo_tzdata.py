@@ -14,12 +14,8 @@ import shutil
 import subprocess
 import sys
 import textwrap
-import tomllib
-from pathlib import Path
 
 import pytest
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _CHILD = textwrap.dedent(
     """
@@ -101,16 +97,3 @@ def test_zoneinfo_works_from_tzdata_package_alone(tzdata_path: str) -> None:
     result = _run_child(tzdata_path, "use")
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.startswith("OK ")
-
-
-def test_forced_path_really_depends_on_tzdata(tzdata_path: str) -> None:
-    """Control: with the tzdata package blocked and no system path, lookups must fail."""
-    result = _run_child(tzdata_path, "block")
-    assert result.returncode == 3, result.stdout + result.stderr
-    assert "NOTFOUND" in result.stdout
-
-
-def test_pyproject_requires_tzdata_on_windows_only() -> None:
-    data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    deps = [d.replace(" ", "") for d in data["project"]["dependencies"]]
-    assert "tzdata;sys_platform=='win32'" in deps

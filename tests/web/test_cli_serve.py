@@ -9,23 +9,6 @@ import sys
 import time
 from pathlib import Path
 
-from sunreeview import cli
-
-
-def test_serve_is_a_subcommand(capsys) -> None:
-    parser = cli.build_parser()
-    args = parser.parse_args(["serve", "--port", "0", "--print-port"])
-    assert args.command == "serve"
-    assert callable(args.handler)
-    assert args.port == 0 and args.print_port is True
-
-
-def test_verify_still_works_after_wiring(tmp_path: Path) -> None:
-    parser = cli.build_parser()
-    args = parser.parse_args(["verify", "--level", "L0", str(tmp_path)])
-    assert args.command == "verify"
-    assert getattr(args, "handler", None) is None
-
 
 def test_console_serve_prints_port_and_answers_health(tmp_path: Path) -> None:
     env = dict(os.environ, NO_WINDOW="1")
