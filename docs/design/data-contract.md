@@ -645,10 +645,10 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 |---|---|---|---|
 | `ty` | int | 예 | 카드 type. 0 new, 1 learning, 2 review, 3 relearning |
 | `qu` | int | 예 | 활성 queue. 0 new, 1 learning, 2 review, 3 day-learn. suspend와 bury는 여기 없습니다. |
-| `due` | int, str, null | 예 | `qu`가 0이면 position(int). 1이면 epoch 초(int). 2나 3이면 현지 날짜 `YYYY-MM-DD`(str) |
+| `due` | int, str, null | 예 | `qu`가 0이면 position(int). 1이면 epoch 초(int). 2나 3이면 현지 날짜 `YYYY-MM-DD`(str). Anki의 일 번호는 날짜로 바꿔 씁니다. |
 | `ivl` | int | 예 | 일 단위 interval |
-| `fac` | int | 예 | factor. FSRS이면 0 |
-| `left` | int | 예 | 남은 learning 단계. Anki 인코딩을 따릅니다. |
+| `fac` | int | 예 | Anki card의 factor입니다. FSRS 여부와 무관합니다. |
+| `left` | int | 예 | 남은 learning 단계 수입니다. 졸업하면 0입니다. |
 | `s`, `d` | float 또는 null | 예 | FSRS stability, difficulty. SM-2이면 null |
 | `dr`, `dec` | float 또는 null | 아니오 | desired retention, decay(H16) |
 | `lrt` | int 또는 null | 아니오 | 마지막 복습 시각(epoch 초) |
@@ -659,7 +659,10 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 
 1. `after`에 `reps`와 `lapses`가 없습니다. 이벤트에서 세어 얻습니다(7.3절).
 2. 일 번호를 쓰지 않습니다. 날짜 문자열을 씁니다. 캐시가 자기 epoch로 일 번호를 계산합니다(V1:189).
-3. `left`, `fac` 같은 숫자의 의미는 oracle로 확인합니다. 이 문서는 필드 이름과 타입만 고정합니다(13절의 O03).
+3. `fac`는 FSRS를 켜도 0이 아닙니다. 졸업한 카드(`ty` 2, 3)는 SM-2 규칙으로 갱신합니다. 시작은 2500이고 Again은 -200(하한 1300), Hard는 -150, Easy는 +150, Good은 유지입니다. 재학습 카드는 lapse 때의 값을 유지합니다. 한 번도 졸업하지 않은 카드(`ty` 0, 1)와 forget 직후에는 0입니다. 이 규칙은 oracle(anki 26.11)에서 확인했습니다(O03, 2026-12-17).
+   - 3a. `left`는 남은 단계 수만 담습니다. 옛 Anki의 `단계 + 오늘 남은 단계*1000` 인코딩을 쓰지 않습니다. 읽을 때는 1000으로 나눈 나머지만 봅니다. 쓰는 쪽은 1000 미만 값만 냅니다.
+   - 3b. FSRS의 `rev.fac`(6.3)는 `after.fac`와 다릅니다. 난이도 `d`에서 `round(((d-1)/9+0.1)*1000)`으로 옵니다. 범위는 100 안팎에서 1100입니다. cram(`rk=3`)은 FSRS 여부와 무관하게 0입니다.
+   - 3c. `after.odue`는 filtered deck을 벗어난 답변 뒤에 항상 0입니다.
 4. 신규 카드의 초기 상태는 type 0, queue 0, `due`는 노트의 `pos`입니다. 교사가 `pos`를 바꾸면 이벤트가 없는 카드의 순서가 바뀝니다(V1 규칙 17).
 
 ### 6.5 `ovr` 이벤트 (학습자의 개입)
@@ -732,18 +735,18 @@ ts = max(현재 시각 ms, 이 장치의 직전 ts + 1, 로컬 캐시의 모든 
 ### 6.8 예시 JSONL
 
 장치 `d-k3q7x2m9a4tb`의 `learners/1234567/events/d-k3q7x2m9a4tb/2026-12.jsonl` 예시입니다. 한 줄이 한 이벤트입니다.
-FSRS 수치와 `left` 값은 설명용입니다. 미검증입니다.
+FSRS 수치(`s`, `d`)는 설명용이고 미검증입니다. `fac`와 `left`는 6.4절 규칙을 따릅니다.
 
 ```jsonl
 {"v":1,"seq":1,"ts":1797471000000,"k":"cfg","key":"rollover","scope":"all","val":4}
 {"v":1,"seq":2,"ts":1797471000001,"k":"cfg","key":"app","scope":"all","val":"0.1.0"}
-{"v":1,"seq":3,"ts":1797471123456,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":0,"fq":"new","did":"m5xk2r7tq3ab","ms":8421,"ivl":-600,"lastivl":0,"fac":0,"day":"2026-12-17","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","bs":["t5d0e77b2"],"pe":null,"after":{"ty":1,"qu":1,"due":1797471723,"ivl":0,"fac":0,"left":1001,"s":2.3065,"d":2.1175,"lrt":1797471123}}
-{"v":1,"seq":4,"ts":1797471730000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":0,"fq":"learn","did":"m5xk2r7tq3ab","ms":5100,"ivl":1,"lastivl":-600,"fac":0,"day":"2026-12-17","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-k3q7x2m9a4tb:3","after":{"ty":2,"qu":2,"due":"2026-12-18","ivl":1,"fac":0,"left":0,"s":2.3065,"d":2.1175,"lrt":1797471730}}
+{"v":1,"seq":3,"ts":1797471123456,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":0,"fq":"new","did":"m5xk2r7tq3ab","ms":8421,"ivl":-600,"lastivl":0,"fac":224,"day":"2026-12-17","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","bs":["t5d0e77b2"],"pe":null,"after":{"ty":1,"qu":1,"due":1797471723,"ivl":0,"fac":0,"left":1,"s":2.3065,"d":2.1175,"lrt":1797471123}}
+{"v":1,"seq":4,"ts":1797471730000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":3,"rk":0,"fq":"learn","did":"m5xk2r7tq3ab","ms":5100,"ivl":1,"lastivl":-600,"fac":224,"day":"2026-12-17","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","pe":"d-k3q7x2m9a4tb:3","after":{"ty":2,"qu":2,"due":"2026-12-18","ivl":1,"fac":2500,"left":0,"s":2.3065,"d":2.1175,"lrt":1797471730}}
 {"v":1,"seq":5,"ts":1797471800000,"k":"ovr","op":"tag","tgt":"e4ajq7ngxz5k2mrw","val":{"n":"marked","on":true}}
 {"v":1,"seq":6,"ts":1797471860000,"k":"undo","tgt":5}
 {"v":1,"seq":7,"ts":1797471900000,"k":"ovr","op":"bury","tgt":"e4ajq7ngxz5k2mrw-t5d0e77b2","val":true,"day":"2026-12-17","off":540}
 {"v":1,"seq":8,"ts":1797472000000,"k":"ovr","op":"extend","tgt":"m5xk2r7tq3ab","val":{"new":5,"rev":0},"day":"2026-12-17","off":540}
-{"v":1,"seq":9,"ts":1797558000000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":1,"rk":1,"fq":"review","did":"m5xk2r7tq3ab","ms":12090,"ivl":-600,"lastivl":1,"fac":0,"rr":0.84,"day":"2026-12-18","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","lk":1,"pe":"d-k3q7x2m9a4tb:4","after":{"ty":3,"qu":1,"due":1797558600,"ivl":1,"fac":0,"left":1001,"s":0.9,"d":4.1,"lrt":1797558000}}
+{"v":1,"seq":9,"ts":1797558000000,"k":"rev","card":"e4ajq7ngxz5k2mrw-t9f3a1c07","rating":1,"rk":1,"fq":"review","did":"m5xk2r7tq3ab","ms":12090,"ivl":-600,"lastivl":1,"fac":444,"rr":0.84,"day":"2026-12-18","off":540,"sched":"fsrs6","cv":"a1b2c3d4e5f6","lk":1,"pe":"d-k3q7x2m9a4tb:4","after":{"ty":3,"qu":1,"due":1797558600,"ivl":1,"fac":2300,"left":1,"s":0.9,"d":4.1,"lrt":1797558000}}
 {"v":1,"seq":10,"ts":1797558100000,"k":"ovr","op":"sched","tgt":"e4ajq7ngxz5k2mrw-t9f3a1c07","val":{"why":"forget","rc":true},"pe":"d-k3q7x2m9a4tb:9","after":{"ty":0,"qu":0,"due":1024,"ivl":0,"fac":0,"left":0,"s":null,"d":null}}
 {"v":1,"seq":11,"ts":1797558200000,"k":"ovr","op":"susp","tgt":"e4ajq7ngxz5k2mrw-t5d0e77b2","val":true}
 ```
@@ -754,6 +757,8 @@ FSRS 수치와 `left` 값은 설명용입니다. 미검증입니다.
 - `seq` 5는 태그를 켭니다. `seq` 6이 이를 취소합니다. 접으면 `marked`는 꺼진 상태입니다.
 - `seq` 7은 형제 카드를 사용자가 bury합니다. `bury` 레지스터에 `{day: 2026-12-17, src: user}`가 들어갑니다.
 - `seq` 9는 review 카드를 Again으로 답해 lapse가 됩니다. `lk:1`은 leech 태그 표시를 설명하기 위한 값입니다. 실제 leech는 임계값에 도달할 때입니다.
+- `seq` 4는 졸업한 카드의 `after.fac` 2500을 보입니다. `seq` 9는 Again으로 2300이 됩니다. `left`는 남은 단계 수입니다.
+- 세 `rev` 줄의 `fac`는 FSRS의 revlog factor입니다. 난이도 `d`에서 옵니다(6.4절 규칙 3b).
 - `seq` 10은 forget입니다. `after`에 전체 새 카드 상태가 있고 `rc`가 true라서 세기를 0으로 되돌립니다.
 - `seq` 4의 `pe`는 `seq` 3을 가리킵니다. 같은 장치의 직전 sched 쓰기입니다.
 
@@ -2004,7 +2009,7 @@ Critique 12번은 oracle wheel이 핵심인데 검증되지 않았다고 지적�
 |---|---|---|---|---|---|
 | O01 | `rk` 0-5의 의미와 `(rk, fac)` 해석(cram, reset) | 6.3 | F5, R12 | `answer_card` 뒤 revlog 행 비교 | `rk` 표를 고치고 `v`를 올립니다. |
 | O02 | `fq` 분류와 일일 counter | 6.3, 7.5 | H3, V1 | 무작위 이력에서 deck-tree count와 비교 | counter 규칙을 고칩니다. |
-| O03 | `after`의 `left` 인코딩, `due` 의미 | 6.4 | 추측입니다 | `answer_card` 전후 card 필드 비교 | 필드 설명을 고칩니다. |
+| O03 | `after`의 `left` 인코딩, `fac`, `due` 의미 | 6.4 | 확인(2026-12-17, anki 26.11, macOS arm64, Python 3.11 venv). `pos`는 미검증 | `answer_card` 전후 card 필드 비교 | 필드 설명을 고칩니다. |
 | O04 | `reps`와 `lapses` 파생 규칙 | 7.3 | 추측입니다 | 이력 수천 건에서 card 값과 비교 | 규칙을 `after` 저장으로 바꿀지 판단합니다. |
 | O05 | bury의 수명, queue -2와 -3 | 7.2, 7.5 | gap 4. 숫자 대응 미검증 | 형제 bury 뒤 rollover 경계 비교 | `bury` 레지스터를 둘로 나눕니다. |
 | O06 | revlog `ivl`의 음수 초 표기 | 6.3 | L1 | revlog 행 비교 | 부호 규칙을 고칩니다. |

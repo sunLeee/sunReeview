@@ -24,14 +24,14 @@
         "checks": {
           "day_learning_queue_3_due_is_day_offset": true,
           "fac_is_0_for_fsrs_learning_cards": true,
-          "fac_is_0_for_fsrs_review_cards": false,
+          "fac_is_2500_for_fsrs_review_cards": true,
           "learning_due_is_seconds_after_answer": true,
           "left_is_remaining_steps": true,
           "new_due_is_position": true,
           "review_due_is_day_offset": true
         },
-        "note": "left equals the number of steps still to do; 0 outside learning. MISMATCH: under FSRS the oracle keeps card.factor 2500 for review cards (contract 6.4 says 0), and the revlog factor holds a difficulty-derived value instead.",
-        "status": "불일치"
+        "note": "left equals the number of steps still to do; 0 outside learning. Under FSRS the card factor still follows the SM-2 rule (0 before graduation, 2500 after), while the revlog factor holds a difficulty-derived value (contract 6.4 rules 3 and 3b).",
+        "status": "확인"
       },
       "O04": {
         "checks": {},
@@ -96,7 +96,7 @@
     "contract_items": {
       "O01": "확인",
       "O02": "미확인",
-      "O03": "불일치",
+      "O03": "확인",
       "O04": "미확인",
       "O05": "미확인",
       "O06": "확인",

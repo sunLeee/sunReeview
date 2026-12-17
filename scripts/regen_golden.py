@@ -895,15 +895,14 @@ def evaluate_contract_items(
             "fac_is_0_for_fsrs_learning_cards": all(
                 t["after"]["factor"] == 0 for t in ftr if t["after"]["type"] == 1
             ),
-            # Contract 6.4 says `fac` is 0 under FSRS. The oracle keeps card.factor at the
-            # default (2500) once an FSRS card is in the review state, so this check fails.
-            "fac_is_0_for_fsrs_review_cards": all(
-                t["after"]["factor"] == 0 for t in ftr if t["after"]["type"] == 2
-            ),
+            # Contract 6.4 rule 3: a graduated card follows the SM-2 factor rule even under
+            # FSRS. A new card that graduates through Easy or Good starts at 2500.
+            "fac_is_2500_for_fsrs_review_cards": any(t["after"]["type"] == 2 for t in ftr)
+            and all(t["after"]["factor"] == 2500 for t in ftr if t["after"]["type"] == 2),
         },
-        "left equals the number of steps still to do; 0 outside learning. MISMATCH: under "
-        "FSRS the oracle keeps card.factor 2500 for review cards (contract 6.4 says 0), and "
-        "the revlog factor holds a difficulty-derived value instead.",
+        "left equals the number of steps still to do; 0 outside learning. Under FSRS the "
+        "card factor still follows the SM-2 rule (0 before graduation, 2500 after), while "
+        "the revlog factor holds a difficulty-derived value (contract 6.4 rules 3 and 3b).",
     )
 
     decide(
