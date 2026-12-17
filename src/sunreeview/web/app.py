@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 from sunreeview.stats.teacher import OpsReader
 from sunreeview.web.backend import StudyBackend
+from sunreeview.web.media_api import MAX_MEDIA_BYTES, MEDIA_UPLOAD_PATH, MediaApi
 from sunreeview.web.ops_api import OpsApi
 from sunreeview.web.paths import UnsafePathError, ensure_safe_path
 from sunreeview.web.security import (
@@ -91,7 +92,7 @@ def create_app(
         port=port,
         tokens=token_store,
         max_body_bytes=max_body_bytes,
-        upload_limits={UPLOAD_PATH: max_upload_bytes},
+        upload_limits={UPLOAD_PATH: max_upload_bytes, MEDIA_UPLOAD_PATH: MAX_MEDIA_BYTES},
     )
     study = StudyApi(backend, logger=policy.logger, max_upload_bytes=max_upload_bytes)
     _install_log_redaction(policy.logger, token_store)
@@ -132,6 +133,7 @@ def create_app(
         Route("/api/probe", probe, methods=["POST"]),
         *(OpsApi(ops, logger=policy.logger, root_page=backend is None).routes() if ops else []),
         *study.routes(),
+        *MediaApi(backend, call=study._call, logger=policy.logger).routes(),
         *SettingsApi(backend, call=study._call, logger=policy.logger).routes(),
         *extra_routes,
         *StatsApi(backend, logger=policy.logger).routes(),

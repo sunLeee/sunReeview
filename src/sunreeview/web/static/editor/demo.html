@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>sunReeview editor demo</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/static/editor/editor.css">
+  <link rel="stylesheet" href="/static/editor/demo.css">
+</head>
+<body class="demo-page">
+  <main class="demo-main">
+    <h1>노트 편집기 시험 페이지</h1>
+    <p class="demo-note">개발용입니다. 필드마다 편집기 하나가 있고, 아래에 저장 형식(getHTML)이 나옵니다.</p>
+    <div class="demo-tools">
+      <label>언어
+        <select id="demo-lang" aria-label="language"><option value="ko">한국어</option><option value="en">English</option></select>
+      </label>
+      <label>테마
+        <select id="demo-theme" aria-label="theme"><option value="">시스템</option><option value="light">라이트</option><option value="dark">다크</option></select>
+      </label>
+      <span class="demo-sep"></span>
+      <button type="button" class="demo-btn" data-example="\(x^2 + y^2 = z^2\)">인라인 수식 예시</button>
+      <button type="button" class="demo-btn" data-example="\[\int_0^1 x^2\,dx = \frac13\]">디스플레이 수식 예시</button>
+      <button type="button" class="demo-btn" data-example="\(\ce{H2O + CO2 -> H2CO3}\)">화학식 예시</button>
+      <button type="button" class="demo-btn" data-example="[$]a^2[/$] [$$]\sum_{i=1}^n i[/$$] [latex]\alpha[/latex]">Anki 태그 예시</button>
+    </div>
+
+    <section class="demo-field"><h2 id="h-front">앞면</h2><div id="ed-front"></div></section>
+    <section class="demo-field"><h2 id="h-back">뒷면</h2><div id="ed-back"></div></section>
+    <section class="demo-field"><h2 id="h-cloze">Cloze</h2><div id="ed-cloze"></div></section>
+
+    <section class="demo-out">
+      <h2>getHTML 출력 (앞면)</h2>
+      <pre id="out-front" aria-live="off"></pre>
+      <h2>getHTML 출력 (뒷면)</h2>
+      <pre id="out-back" aria-live="off"></pre>
+      <h2>getHTML 출력 (Cloze)</h2>
+      <pre id="out-cloze" aria-live="off"></pre>
+      <h2>저장 형식 미리보기 (앞면 + 뒷면)</h2>
+      <div id="preview" class="demo-preview"></div>
+      <p id="dirty" class="demo-note"></p>
+    </section>
+  </main>
+  <script src="/static/vendor/katex/katex.min.js"></script>
+  <script src="/static/vendor/katex/contrib/mhchem.min.js"></script>
+  <script src="/static/vendor/katex/contrib/auto-render.min.js"></script>
+  <script src="/static/mathrender.js"></script>
+  <script src="/static/editor/toolbar.js"></script>
+  <script src="/static/editor/editor.js"></script>
+  <script src="/static/editor/demo.js"></script>
+  <script src="/static/editor/selfcheck.js"></script>
+</body>
+</html>
