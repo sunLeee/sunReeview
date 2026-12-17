@@ -20,6 +20,22 @@
       "decks.studyLabel": "Study {name}",
       "decks.cards": "{n} cards",
       "decks.doneToday": "All caught up",
+      "settings.sync": "Sync",
+      "settings.syncHint": "Send your study records to the operator, or stay local.",
+      "settings.syncOpen": "Open sync",
+      "decks.noCards": "No cards",
+      "import.warn.raw": "Original text",
+      "import.warn.unknown": "A notice from the importer.",
+      "import.warn.W_MEDIA_SHA1": "A media file was left out because it is damaged.",
+      "import.warn.W_MEDIA_MISSING": "A note refers to a media file that the package does not contain.",
+      "import.warn.W_MEDIA_DUPLICATE": "Two media files had the same name. Only the first one was kept.",
+      "import.warn.W_MEDIA_SKIPPED": "A media file could not be stored and was skipped.",
+      "import.warn.W_NOTE_SKIPPED": "A note or row was left out.",
+      "import.warn.W_GUID_REPLACED": "A note had no valid id, so a new one was made.",
+      "import.warn.W_UNSUPPORTED": "A feature of the file is not supported here and was dropped.",
+      "import.warn.W_TRUNCATED": "A value was too long and was cut.",
+      "import.warn.W_ROW_SKIPPED": "A row needs a front and a back, so it was skipped.",
+      "import.warn.W_ROW_LIMIT": "Only the first rows of the file were read.",
       "decks.nextDue": "Next card in {when}",
       "today.greet.morning": "Good morning",
       "today.greet.afternoon": "Good afternoon",
@@ -233,6 +249,22 @@
       "decks.studyLabel": "{name} 학습 시작",
       "decks.cards": "카드 {n}장",
       "decks.doneToday": "오늘 몫을 마쳤습니다",
+      "settings.sync": "동기화",
+      "settings.syncHint": "학습 기록을 운영자에게 보내거나, 이 컴퓨터에만 두고 쓸 수 있습니다.",
+      "settings.syncOpen": "동기화 열기",
+      "decks.noCards": "카드 없음",
+      "import.warn.raw": "원문",
+      "import.warn.unknown": "가져오기 도구가 알린 내용입니다.",
+      "import.warn.W_MEDIA_SHA1": "미디어 파일이 손상되어 가져오지 않았습니다.",
+      "import.warn.W_MEDIA_MISSING": "노트가 가리키는 미디어 파일이 패키지에 없습니다.",
+      "import.warn.W_MEDIA_DUPLICATE": "이름이 같은 미디어 파일이 둘 있어 첫 번째만 남겼습니다.",
+      "import.warn.W_MEDIA_SKIPPED": "미디어 파일을 저장하지 못해 건너뛰었습니다.",
+      "import.warn.W_NOTE_SKIPPED": "노트나 행 하나를 가져오지 않았습니다.",
+      "import.warn.W_GUID_REPLACED": "노트에 올바른 식별자가 없어 새로 만들었습니다.",
+      "import.warn.W_UNSUPPORTED": "이 앱이 지원하지 않는 기능이라 버렸습니다. 학습 일정 같은 정보가 해당됩니다.",
+      "import.warn.W_TRUNCATED": "값이 너무 길어 일부를 잘랐습니다.",
+      "import.warn.W_ROW_SKIPPED": "앞면과 뒷면이 모두 있어야 해서 이 행을 건너뛰었습니다.",
+      "import.warn.W_ROW_LIMIT": "파일의 앞부분 행만 읽었습니다.",
       "decks.nextDue": "다음 카드는 {when} 뒤에 나옵니다",
       "today.greet.morning": "좋은 아침입니다",
       "today.greet.afternoon": "좋은 오후입니다",
@@ -463,5 +495,34 @@
     return current;
   }
 
-  window.srI18n = { t: t, has: has, setLanguage: setLanguage, language: function () { return current; } };
+  // Korean particle for the last sound of a word. List the form after a final consonant first:
+  // josa("개", "과/와") gives "와".
+  var LATIN_FINAL = "lmnr";            // letters read with a final consonant (el, em, en, ar)
+  var DIGIT_FINAL = "013678";          // digits read with a final consonant (yeong, il, sam, ...)
+  function hasFinalConsonant(word) {
+    var text = String(word).replace(/[^0-9A-Za-z\uAC00-\uD7A3]+$/, "");
+    if (text === "") { return false; }
+    var ch = text.charAt(text.length - 1);
+    var code = ch.charCodeAt(0);
+    if (code >= 0xAC00 && code <= 0xD7A3) { return (code - 0xAC00) % 28 !== 0; }
+    if (/[0-9]/.test(ch)) { return DIGIT_FINAL.indexOf(ch) >= 0; }
+    return LATIN_FINAL.indexOf(ch.toLowerCase()) >= 0;
+  }
+
+  function josa(word, pair) {
+    var parts = String(pair).split("/");
+    var withFinal = hasFinalConsonant(word);
+    // The "ro" particle takes the short form after a final rieul too.
+    if (parts[0] === "으로" || parts[0] === "로") {
+      var last = String(word).charCodeAt(String(word).length - 1);
+      var rieul = last >= 0xAC00 && last <= 0xD7A3 && (last - 0xAC00) % 28 === 8;
+      return withFinal && !rieul ? "으로" : "로";
+    }
+    return withFinal ? parts[0] : parts[1];
+  }
+
+  window.srI18n = {
+    t: t, has: has, setLanguage: setLanguage, josa: josa,
+    language: function () { return current; }
+  };
 })();
