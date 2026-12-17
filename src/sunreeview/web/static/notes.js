@@ -365,7 +365,7 @@
       select.appendChild(h("option", { value: deck.deck_id, text: deck.name }));
     });
     select.value = keep;
-    if (select.value !== keep && !withAll && S.decks.length) { select.value = S.decks[0].deck_id; }
+    if (select.selectedIndex < 0 && select.options.length) { select.selectedIndex = 0; }
   }
 
   function renderDeckSelects() {

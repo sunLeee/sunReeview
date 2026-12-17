@@ -58,7 +58,8 @@
 .nb-table tbody tr:focus-visible { outline-offset: -3px; }
 .c-check { width: 36px; text-align: center; }
 .c-due, .c-ivl { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
-.c-deck, .c-type { color: var(--muted); max-width: 160px; overflow-wrap: anywhere; }
+.c-deck, .c-type { color: var(--muted); max-width: 180px; min-width: 90px; overflow-wrap: break-word; }
+.nb-split.has-editor .c-type, .nb-split.has-editor .c-ivl, .nb-split.has-editor .c-tags { display: none; }
 .nb-sortfield { display: block; font-weight: 600; max-width: 38ch; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
 .c-cards { white-space: nowrap; }
