@@ -22,6 +22,7 @@ import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import FrameType
+from typing import Any
 
 import uvicorn
 from starlette.routing import Route
@@ -90,6 +91,19 @@ def add_serve_arguments(parser: argparse.ArgumentParser) -> None:
         help="local clone of the records repository (the folder with learners/)",
     )
     parser.add_argument(
+        "--repo",
+        default=None,
+        metavar="OWNER/NAME",
+        help="with --ops: keep the records folder up to date from this public GitHub repository "
+        "(a git URL or a local path also works); the folder is kept in the app data folder",
+    )
+    parser.add_argument(
+        "--refresh-minutes",
+        type=int,
+        default=30,
+        help="with --repo: minutes between fetches (default: 30)",
+    )
+    parser.add_argument(
         "--demo-ops",
         action="store_true",
         help="operator dashboard on a synthetic records folder made in a temporary folder",
@@ -121,10 +135,13 @@ def run_from_args(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     data_dir = args.data_dir if args.data_dir is not None else app_data_dir()
     records = getattr(args, "records", None)
-    if getattr(args, "ops", False) and records is None:
-        print("error: --ops needs --records <folder>", file=sys.stderr)
+    repo = getattr(args, "repo", None)
+    if getattr(args, "ops", False) and records is None and repo is None:
+        print("error: --ops needs --records <folder> or --repo <owner/name>", file=sys.stderr)
         return EXIT_ERROR
     return serve(
+        repo=repo if getattr(args, "ops", False) else None,
+        refresh_minutes=getattr(args, "refresh_minutes", 30),
         port=args.port,
         data_dir=data_dir,
         print_port=args.print_port,
@@ -170,6 +187,9 @@ def serve(
     window_runner: WindowRunner | None = None,
     records: Path | None = None,
     demo_ops: bool = False,
+    repo: str | None = None,
+    refresh_minutes: int = 30,
+    api_base: str | None = None,
 ) -> int:
     """Run until a signal or the window ends. Returns the process exit code.
 
@@ -178,7 +198,9 @@ def serve(
     second app never opens the same data folder. ``extra_routes`` are added to the app
     and ``window_runner`` replaces the default window (the shell passes its own).
     ``records`` serves the operator dashboard of that records folder; ``demo_ops`` builds a
-    synthetic one in a temporary folder first (removed when the server stops).
+    synthetic one in a temporary folder first (removed when the server stops). ``repo`` keeps
+    the folder under the data folder up to date from the public records repository (no
+    ``records`` needed); ``api_base`` is for tests only.
     """
     with contextlib.ExitStack() as stack:
         ops = None
@@ -186,10 +208,27 @@ def serve(
             from sunreeview.web.demo_ops import make_demo_records_dir
 
             records = stack.enter_context(make_demo_records_dir())
+        mirror_loop = None
+        if repo is not None:
+            from sunreeview.app import records_sync as rs
+
+            mirror_loop = rs.build_loop(
+                repo,
+                records,
+                data_dir,
+                refresh_minutes,
+                api_base=api_base,
+                token=os.environ.get("SUNREEVIEW_GITHUB_TOKEN"),
+            )
+            records = mirror_loop.folder
         if records is not None:
             from sunreeview.stats.teacher import OpsReader
 
             ops = OpsReader(records)
+            if mirror_loop is not None:
+                mirror_loop.attach(ops.invalidate)
+                mirror_loop.start()
+                stack.callback(mirror_loop.stop)
         return _serve(
             port=port,
             data_dir=data_dir,
@@ -203,6 +242,7 @@ def serve(
             extra_routes=extra_routes,
             window_runner=window_runner,
             ops=ops,
+            ops_mirror=mirror_loop,
         )
 
 
@@ -220,6 +260,7 @@ def _serve(
     extra_routes: Sequence[Route],
     window_runner: WindowRunner | None,
     ops: OpsReader | None,
+    ops_mirror: Any = None,
 ) -> int:
     sync_backend = None
     if demo and backend is None:
@@ -254,6 +295,7 @@ def _serve(
             backend=backend,
             extra_routes=extra_routes,
             ops=ops,
+            ops_mirror=ops_mirror,
             sync_backend=sync_backend,
         )
         policy = app.state.policy

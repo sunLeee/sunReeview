@@ -101,8 +101,9 @@ def run_serve(args: argparse.Namespace) -> int:
     demo = getattr(args, "demo", False)
     ops = getattr(args, "ops", False)
     records = getattr(args, "records", None)
-    if ops and records is None:
-        print("error: --ops needs --records <folder>", file=sys.stderr)
+    repo = getattr(args, "repo", None)
+    if ops and records is None and repo is None:
+        print("error: --ops needs --records <folder> or --repo <owner/name>", file=sys.stderr)
         return EXIT_ERROR
     common: dict[str, Any] = {
         "port": args.port,
@@ -116,7 +117,13 @@ def run_serve(args: argparse.Namespace) -> int:
     demo_ops = getattr(args, "demo_ops", False)
     if ops or demo_ops:
         # The operator dashboard only reads a records folder: no study backend is opened.
-        return server.serve(**common, records=records if ops else None, demo_ops=demo_ops)
+        return server.serve(
+            **common,
+            records=records if ops else None,
+            demo_ops=demo_ops,
+            repo=repo if ops else None,
+            refresh_minutes=getattr(args, "refresh_minutes", 30),
+        )
     if demo:
         return server.serve(**common)
     paths.ensure_data_dir(data_dir)
