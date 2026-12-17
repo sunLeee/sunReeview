@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from sunreeview.sched.types import Rating
 
@@ -60,6 +60,20 @@ class ImportFailedError(BackendError):
 
     code = "import_failed"
     status = 422
+
+
+class NotImplementedBackendError(BackendError):
+    """The backend does not implement an optional interface (here: ``StudyActions``)."""
+
+    code = "not_implemented"
+    status = 501
+
+
+class NothingToUndoError(BackendError):
+    """``undo`` was called and there is no earlier action to take back."""
+
+    code = "nothing_to_undo"
+    status = 409
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -235,4 +249,135 @@ class StudyBackend(Protocol):
     def media_path(self, name: str) -> Path:
         """The file of a media name. Raise ``NotFoundError`` if there is none. The server still
         checks the path (``web.paths.ensure_safe_path``) before it serves the file."""
+        ...
+
+
+ActionScope = Literal["card", "note"]
+FLAG_MAX = 7
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ActionOutcome:
+    """Result of one study action. ``card_id`` is the card it changed (``None`` for an undo of
+    something that has no single card). ``marked`` and ``flag`` are only set by ``toggle_mark``
+    and ``set_flag``. ``affected`` is how many cards changed (a bury of a note can be several).
+    ``undone`` is set by ``undo`` only: the action that was taken back (``answer``, ``bury``,
+    ``suspend``, ``mark``, ``flag``, ``forget`` or ``set_due``)."""
+
+    action: str
+    card_id: str | None
+    affected: int = 1
+    marked: bool | None = None
+    flag: int | None = None
+    undone: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "action": self.action,
+            "card_id": self.card_id,
+            "affected": self.affected,
+            "marked": self.marked,
+            "flag": self.flag,
+            "undone": self.undone,
+        }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReviewEntry:
+    """One line of the review history of a card. ``when`` is an ISO date."""
+
+    when: str
+    rating: int
+    ms: int
+    interval_label: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "when": self.when,
+            "rating": self.rating,
+            "ms": self.ms,
+            "interval_label": self.interval_label,
+        }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CardInfo:
+    """What the card info dialog shows. ``state`` is one of ``new``, ``learning``, ``review``,
+    ``suspended``, ``buried``. ``flag`` is 0 (none) to 7. ``marked`` belongs to the note."""
+
+    card_id: str
+    deck_name: str
+    state: str
+    flag: int
+    marked: bool
+    added: str
+    reps: int
+    lapses: int
+    interval_label: str
+    ease_percent: int | None
+    due_label: str | None
+    average_ms: int
+    total_ms: int
+    reviews: tuple[ReviewEntry, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "card_id": self.card_id,
+            "deck_name": self.deck_name,
+            "state": self.state,
+            "flag": self.flag,
+            "marked": self.marked,
+            "added": self.added,
+            "reps": self.reps,
+            "lapses": self.lapses,
+            "interval_label": self.interval_label,
+            "ease_percent": self.ease_percent,
+            "due_label": self.due_label,
+            "average_ms": self.average_ms,
+            "total_ms": self.total_ms,
+            "reviews": [r.to_dict() for r in self.reviews],
+        }
+
+
+@runtime_checkable
+class StudyActions(Protocol):
+    """Optional: the actions of the Anki reviewer that change the collection.
+
+    A backend may implement this next to ``StudyBackend``. The routes of ``web.study_actions``
+    answer 501 ``not_implemented`` when it does not. The same rules as ``StudyBackend`` hold:
+    synchronous, called one at a time. Raise ``NotFoundError`` for an unknown card and
+    ``BadRequestError`` for a bad value.
+    """
+
+    def undo(self) -> ActionOutcome:
+        """Take back the last action (an answer too). Raise ``NothingToUndoError`` if none."""
+        ...
+
+    def bury(self, card_id: str, *, scope: ActionScope) -> ActionOutcome:
+        """Hide the card (or all cards of its note) until the next day."""
+        ...
+
+    def suspend(self, card_id: str, *, scope: ActionScope) -> ActionOutcome:
+        """Take the card (or all cards of its note) out of study until it is unsuspended."""
+        ...
+
+    def toggle_mark(self, card_id: str) -> ActionOutcome:
+        """Mark or unmark the note of the card. ``marked`` of the outcome is the new state."""
+        ...
+
+    def set_flag(self, card_id: str, flag: int) -> ActionOutcome:
+        """Set the flag of the card: 0 (none) to 7."""
+        ...
+
+    def forget(self, card_id: str) -> ActionOutcome:
+        """Turn the card back into a new card."""
+        ...
+
+    def set_due(self, card_id: str, spec: str) -> ActionOutcome:
+        """Set the due day. ``spec`` is Anki's form: ``3`` (in 3 days), ``0`` (today),
+        ``1-7`` (random day in the range), and a trailing ``!`` also sets the interval."""
+        ...
+
+    def card_info(self, card_id: str) -> CardInfo:
+        """The statistics and state of one card."""
         ...

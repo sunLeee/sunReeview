@@ -28,6 +28,9 @@
         <button type="button" class="btn ghost" id="open-import">
           <span data-icon="upload"></span><span class="collapse-sm" data-i18n="nav.import">Import</span>
         </button>
+        <button type="button" class="btn ghost" id="open-shortcuts" aria-haspopup="dialog">
+          <span data-icon="keyboard"></span><span class="collapse-sm" data-i18n="nav.shortcuts">Shortcuts</span>
+        </button>
         <button type="button" class="btn ghost" id="open-settings">
           <span data-icon="cog"></span><span class="collapse-sm" data-i18n="nav.settings">Settings</span>
         </button>
@@ -123,6 +126,21 @@
             <label><input type="radio" name="theme" value="dark"><span data-i18n="settings.dark">Dark</span></label>
           </div>
         </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label" id="set-keys-label" data-i18n="settings.answerKeys">Rating keys</div>
+            <div class="setting-hint" data-i18n="settings.answerKeysHint">Click a box and press a key.</div>
+            <p class="field-error" id="set-keys-error" role="alert" hidden></p>
+          </div>
+          <div class="key-fields" id="set-keys" role="group" aria-labelledby="set-keys-label"></div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label" data-i18n="settings.shortcutHelp">Keyboard shortcuts</div>
+            <div class="setting-hint" data-i18n="settings.shortcutHelpHint">Press ? on any screen.</div>
+          </div>
+          <button type="button" class="btn" id="settings-shortcuts" data-i18n="nav.shortcuts">Shortcuts</button>
+        </div>
       </div>
       <div class="dialog-actions">
         <button type="submit" class="btn" data-i18n="common.close">Close</button>
@@ -130,7 +148,61 @@
     </form>
   </dialog>
 
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" class="wide">
+    <form method="dialog" class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="shortcuts-title" tabindex="-1" data-i18n="shortcuts.title">Keyboard shortcuts</h2>
+        <button type="button" class="btn ghost icon-only" id="shortcuts-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <p class="muted small" data-i18n="shortcuts.intro">The keys of the Anki reviewer.</p>
+      <div id="shortcuts-body"></div>
+      <div class="dialog-actions">
+        <button type="submit" class="btn" data-i18n="common.close">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="info-dialog" aria-labelledby="info-title" class="wide">
+    <form method="dialog" class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="info-title" tabindex="-1" data-i18n="info.title">Card info</h2>
+        <button type="button" class="btn ghost icon-only" id="info-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div id="info-body"></div>
+      <div class="dialog-actions">
+        <button type="submit" class="btn" data-i18n="common.close">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="due-dialog" aria-labelledby="due-title">
+    <form method="dialog" class="dialog-body" id="due-form">
+      <div class="dialog-head">
+        <h2 id="due-title" tabindex="-1" data-i18n="due.title">Set due date</h2>
+        <button type="button" class="btn ghost icon-only" id="due-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="field">
+        <label for="due-spec" data-i18n="due.label">Days from today</label>
+        <input type="text" id="due-spec" class="input" autocomplete="off" spellcheck="false"
+               maxlength="10" inputmode="text" aria-describedby="due-hint due-error">
+        <p class="muted small" id="due-hint" data-i18n="due.hint">0 is today, 3 is in 3 days, 1-7 picks a day at random, 3! also sets the interval.</p>
+        <p class="field-error" id="due-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="due-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="due-ok" data-i18n="due.ok">Set</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/static/i18n.js"></script>
+  <script src="/static/shortcuts.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

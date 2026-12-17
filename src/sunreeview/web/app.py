@@ -32,6 +32,7 @@ from sunreeview.web.security import (
     error_response,
     validate_bind_host,
 )
+from sunreeview.web.study_actions import action_routes
 from sunreeview.web.study_api import DEFAULT_MAX_UPLOAD_BYTES, UPLOAD_PATH, StudyApi
 
 LOGGER_NAME = "sunreeview.web"
@@ -119,6 +120,7 @@ def create_app(
         Route("/card/content/sample", sample_card, methods=["GET"]),
         Route("/api/probe", probe, methods=["POST"]),
         *study.routes(),
+        *action_routes(study),
     ]
     if backend is None:
         routes.append(Route("/media/{path:path}", media, methods=["GET"]))

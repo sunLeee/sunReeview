@@ -99,6 +99,13 @@
       "M12 9v4", "M12 17h.01"],
     info: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 16v-4", "M12 8h.01"],
     play: ["M7 4.5l12 7.5-12 7.5z"],
+    keyboard: ["M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z",
+      "M6 10h.01", "M10 10h.01", "M14 10h.01", "M18 10h.01", "M7 14h10"],
+    star: ["M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"],
+    flag: ["M5 21V4", "M5 4h12l-2 4 2 4H5"],
+    undo: ["M9 14L4 9l5-5", "M4 9h10a6 6 0 0 1 0 12h-3"],
+    more: ["M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z", "M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
+      "M19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"],
     sun: ["M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M12 2v2", "M12 20v2", "M4.9 4.9l1.4 1.4",
       "M17.7 17.7l1.4 1.4", "M2 12h2", "M20 12h2", "M4.9 19.1l1.4-1.4", "M17.7 6.3l1.4-1.4"]
   };
@@ -641,7 +648,10 @@
       progress: 0,         // the bar never moves back
       prevCounts: null, prevCurrent: null,
       ratings: [0, 0, 0, 0], timeMs: 0,
-      frameReady: true
+      frameReady: true,
+      answerLog: [],       // answered cards of this run, for undo and the previous card info
+      info: null,          // card info of the shown card (flag and mark), when known
+      menu: null           // the open more menu, or null
     };
     renderLoading("study");
     loadNext(study);
@@ -734,10 +744,19 @@
     return url + (isDark() ? "?dark=1" : "");
   }
 
+  function rateKeysLabel() {
+    var keys = window.srShortcuts.answerKeys();
+    var plain = keys.join("") === window.srShortcuts.defaultAnswerKeys().join("");
+    return plain ? "1-4" : keys.join(" ");
+  }
+
   function keyHint() {
     return h("p", { class: "key-hint" },
       h("span", null, h("kbd", null, "Space"), t("study.hint.space")),
-      h("span", null, h("kbd", null, "1-4"), t("study.hint.rate")),
+      h("span", null, h("kbd", null, rateKeysLabel()), t("study.hint.rate")),
+      h("span", null, h("kbd", null, "u"), t("study.hint.undo")),
+      h("span", null, h("kbd", null, "m"), t("study.hint.more")),
+      h("span", null, h("kbd", null, "?"), t("study.hint.help")),
       h("span", null, h("kbd", null, "Esc"), t("study.hint.back")));
   }
 
@@ -763,16 +782,20 @@
     s.actions = h("div", { class: "actions" });
     var enter = s.shown > 0 && !reduceMotion.matches;
     s.shown += 1;
+    s.menu = null;
+    s.info = null;
     main.replaceChildren(
       h("div", { class: "study-head" }, backButton(),
         h("div", { class: "study-title", title: s.card.deck_name }, s.card.deck_name),
         countsBar(s)),
       progressBar(s),
+      studyTools(s),
       h("div", { class: "card-wrap" + (enter ? " enter" : "") }, frame),
       s.actions,
       keyHint());
     s.shownAt = performance.now();
     renderActions(s);
+    refreshInfo(s);
   }
 
   function renderActions(s) {
@@ -798,7 +821,8 @@
       "data-rating": rating,
       "aria-label": t("study.rate", { name: name, when: when }),
       onclick: function () { rate(rating); }
-    }, h("span", { class: "rate-top" }, name, h("kbd", null, String(rating))),
+    }, h("span", { class: "rate-top" }, name,
+      h("kbd", null, window.srShortcuts.answerKeys()[rating - 1])),
     h("span", { class: "rate-int", "aria-hidden": "true" }, when));
     button.style.setProperty("--i", String(rating - 1));
     return button;
@@ -848,6 +872,7 @@
       s.answered += 1;
       s.ratings[rating - 1] += 1;
       s.timeMs += Math.min(ms, TIME_CAP_MS);
+      s.answerLog.push({ card_id: answered.card_id, rating: rating, ms: Math.min(ms, TIME_CAP_MS) });
       recordStudyDay();
       // The answer reply carries no deck choice, so its next state may be scoped to the
       // answered card's own deck. Ask again unless the studied deck is exactly that deck.
@@ -925,29 +950,441 @@
     if (study && study.frameReady) { frame.style.minHeight = ""; }
   });
 
+  /* ---------- study actions (the keys of the Anki reviewer) ---------- */
+
+  var actionsOk = null;   // null: not known yet. false: the backend has no study actions.
+  var FLAG_COUNT = 7;
+  var DUE_RE = /^\d{1,4}(-\d{1,4})?!?$/;
+  var shortcuts = window.srShortcuts;
+
+  function flagName(n) { return t("flag." + n); }
+
+  function toolButton(iconName, rowId, key, onclick) {
+    var label = t("sc." + rowId);
+    return h("button", {
+      type: "button", class: "btn ghost icon-only tool", "aria-label": label,
+      title: label + " (" + key + ")", onclick: onclick
+    }, icon(iconName));
+  }
+
+  // Flag and mark of the card on the left, undo, info and the more menu on the right.
+  function studyTools(s) {
+    s.badges = h("div", { class: "tool-badges" });
+    s.moreButton = toolButton("more", "menu", "m", function () { runKey("menu"); });
+    s.moreButton.setAttribute("aria-haspopup", "menu");
+    s.moreButton.setAttribute("aria-expanded", "false");
+    s.tools = h("div", {
+      class: "study-tools", role: "toolbar", "aria-label": t("study.more"),
+      hidden: actionsOk === false
+    }, s.badges,
+    h("div", { class: "tool-buttons" },
+      toolButton("undo", "undo", "u", function () { runKey("undo"); }),
+      toolButton("info", "card_info", "i", function () { runKey("card_info"); }),
+      s.moreButton));
+    return s.tools;
+  }
+
+  function renderBadges(s) {
+    var info = s.info;
+    var kids = [];
+    if (info && info.flag > 0) {
+      kids.push(h("span", { class: "badge flag-badge flag-" + info.flag }, icon("flag"),
+        t("study.flagged", { name: flagName(info.flag) })));
+    }
+    if (info && info.marked) {
+      kids.push(h("span", { class: "badge mark-badge" }, icon("star"), t("study.marked")));
+    }
+    s.badges.replaceChildren.apply(s.badges, kids);
+  }
+
+  // A 501 answer means the backend has no study actions: the tools go away for good.
+  function actionFailed(s, error, quiet) {
+    if (error instanceof ApiError && error.code === "not_implemented") {
+      actionsOk = false;
+      if (s.tools) { s.tools.hidden = true; }
+    }
+    if (!quiet) { toast(errorText(error), true); }
+  }
+
+  function infoUrl(cardId) {
+    return "/api/study/card_info?card_id=" + encodeURIComponent(cardId);
+  }
+
+  // Flag and mark come from the server, so a card that was flagged earlier shows it.
+  function refreshInfo(s) {
+    if (actionsOk === false || !s.card) { return; }
+    var card = s.card;
+    request("GET", infoUrl(card.card_id)).then(function (info) {
+      actionsOk = true;
+      if (study !== s || s.card !== card) { return; }
+      s.info = info;
+      renderBadges(s);
+    }, function (error) { actionFailed(s, error, true); });
+  }
+
+  // Sends one action. The studied deck goes along, so the reply carries the next card.
+  function sendAction(s, name, body, done) {
+    if (s.acting || s.busy) { return; }
+    s.acting = true;
+    request("POST", "/api/study/" + name, { json: body }).then(function (result) {
+      s.acting = false;
+      if (study !== s) { return; }
+      actionsOk = true;
+      done(result);
+    }, function (error) {
+      s.acting = false;
+      if (study === s) { actionFailed(s, error, false); }
+    });
+  }
+
+  function queueAction(name, extra, toastKey) {
+    var s = study;
+    if (!s || !s.card) { return false; }
+    var body = Object.assign({ card_id: s.card.card_id, deck: s.deckId }, extra);
+    sendAction(s, name, body, function (result) {
+      if (toastKey) { toast(t(toastKey)); }
+      applyState(s, result.next);
+    });
+  }
+
+  function undoAction() {
+    var s = study;
+    if (!s) { return false; }
+    sendAction(s, "undo", { deck: s.deckId }, function (result) {
+      if (result.undone === "answer" && s.answerLog.length > 0) {
+        var entry = s.answerLog.pop();
+        s.answered = Math.max(0, s.answered - 1);
+        s.ratings[entry.rating - 1] = Math.max(0, s.ratings[entry.rating - 1] - 1);
+        s.timeMs = Math.max(0, s.timeMs - entry.ms);
+      }
+      toast(t("toast.undone"));
+      applyState(s, result.next);
+    });
+  }
+
+  function markAction() {
+    var s = study;
+    if (!s || !s.card) { return false; }
+    var card = s.card;
+    sendAction(s, "mark", { card_id: card.card_id }, function (result) {
+      toast(t(result.marked ? "toast.marked" : "toast.unmarked"));
+      if (s.card !== card) { return; }
+      s.info = Object.assign({ flag: 0 }, s.info, { marked: result.marked });
+      renderBadges(s);
+    });
+  }
+
+  // The same flag key a second time removes the flag, as in Anki.
+  function flagAction(n) {
+    var s = study;
+    if (!s || !s.card) { return false; }
+    var card = s.card;
+    var target = s.info && s.info.flag === n ? 0 : n;
+    sendAction(s, "flag", { card_id: card.card_id, flag: target }, function (result) {
+      toast(result.flag > 0 ? t("toast.flagSet", { name: flagName(result.flag) })
+                            : t("toast.flagCleared"));
+      if (s.card !== card) { return; }
+      s.info = Object.assign({ marked: false }, s.info, { flag: result.flag });
+      renderBadges(s);
+    });
+  }
+
+  /* Set due date: a small dialog asks for the days. */
+  var dueDialog = $("due-dialog");
+  var dueInput = $("due-spec");
+  var dueError = $("due-error");
+
+  function openDue() {
+    if (!study || !study.card) { return false; }
+    dueInput.value = "";
+    dueError.hidden = true;
+    dueInput.removeAttribute("aria-invalid");
+    dueDialog.showModal();
+    dueInput.focus();
+  }
+
+  $("due-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var spec = dueInput.value.trim();
+    if (!DUE_RE.test(spec)) {
+      dueError.textContent = t("due.invalid");
+      dueError.hidden = false;
+      dueInput.setAttribute("aria-invalid", "true");
+      dueInput.focus();
+      return;
+    }
+    dueDialog.close();
+    queueAction("set_due", { spec: spec }, "toast.dueSet");
+  });
+  $("due-x").addEventListener("click", function () { dueDialog.close(); });
+  $("due-cancel").addEventListener("click", function () { dueDialog.close(); });
+  closeOnBackdrop(dueDialog, function () { return false; });
+
+  /* Card info. */
+  var infoDialog = $("info-dialog");
+
+  function fmtDate(iso) {
+    var date = new Date(String(iso) + "T00:00:00");
+    return isNaN(date.getTime()) ? String(iso) : date.toLocaleDateString(window.srI18n.language());
+  }
+
+  function infoRows(info) {
+    var stateKey = "info.state." + info.state;
+    return [
+      ["info.deck", info.deck_name],
+      ["info.state", window.srI18n.has(stateKey) ? t(stateKey) : info.state],
+      ["info.flag", info.flag > 0 ? flagName(info.flag) : t("info.none")],
+      ["info.marked", t(info.marked ? "info.yes" : "info.no")],
+      ["info.added", fmtDate(info.added)],
+      ["info.reps", fmtNum(info.reps)],
+      ["info.lapses", fmtNum(info.lapses)],
+      ["info.interval", formatSpan(info.interval_label)],
+      ["info.ease", info.ease_percent === null ? "-" : fmtNum(info.ease_percent) + "%"],
+      ["info.due", info.due_label ? formatSpan(info.due_label) : "-"],
+      ["info.avg", formatDuration(info.average_ms)],
+      ["info.total", formatDuration(info.total_ms)]
+    ];
+  }
+
+  function showInfo(info, previous) {
+    $("info-title").textContent = t(previous ? "info.titlePrev" : "info.title");
+    var list = h("dl", { class: "info-list" }, infoRows(info).map(function (row) {
+      return [h("dt", null, t(row[0])), h("dd", null, row[1])];
+    }));
+    var reviews = info.reviews || [];
+    var history = reviews.length === 0
+      ? h("p", { class: "muted small" }, t("info.noHistory"))
+      : h("ul", { class: "info-history" }, reviews.map(function (review) {
+        return h("li", null,
+          h("span", { class: "hist-when" }, fmtDate(review.when)),
+          h("span", { class: "hist-rate rate-" + review.rating }, t(RATING_KEYS[review.rating - 1])),
+          h("span", { class: "hist-ms" }, formatDuration(review.ms)),
+          h("span", { class: "hist-ivl" }, formatSpan(review.interval_label)));
+      }));
+    $("info-body").replaceChildren(list, h("h3", null, t("info.history")), history);
+    openDialog(infoDialog, "info-title");
+  }
+
+  function openInfo(previous) {
+    var s = study;
+    if (!s) { return false; }
+    var last = s.answerLog[s.answerLog.length - 1];
+    var id = previous ? (last && last.card_id) : (s.card && s.card.card_id);
+    if (!id) {
+      if (!previous) { return false; }
+      toast(t("info.noPrev"));
+      return undefined;
+    }
+    request("GET", infoUrl(id)).then(function (info) {
+      actionsOk = true;
+      showInfo(info, previous);
+    }, function (error) { actionFailed(s, error, false); });
+    return undefined;
+  }
+  $("info-x").addEventListener("click", function () { infoDialog.close(); });
+  closeOnBackdrop(infoDialog, function () { return false; });
+
+  /* The more menu. It lists the same actions as the keys, with their first key. */
+  var MENU_ITEMS = ["undo", "mark", "bury_card", "bury_note", "suspend_card", "suspend_note",
+    "forget", "set_due", "card_info", "prev_card_info", "edit", "options", "help"];
+
+  function closeMenu(s, restoreFocus) {
+    if (!s.menu) { return; }
+    s.menu.remove();
+    s.menu = null;
+    s.moreButton.setAttribute("aria-expanded", "false");
+    if (restoreFocus) { s.moreButton.focus(); }
+  }
+
+  function menuItem(s, id) {
+    var row = shortcuts.find(id);
+    var status = row && row.status !== shortcuts.STATUS.SUPPORTED
+      ? h("small", { class: "menu-status" }, t("shortcuts.status." + row.status)) : null;
+    return h("button", {
+      type: "button", role: "menuitem", class: "menu-item",
+      onclick: function () { closeMenu(s, false); runKey(id); }
+    }, h("span", { class: "menu-label" }, t("sc." + id), status),
+    row ? h("kbd", null, row.show[0]) : null);
+  }
+
+  function menuFlags(s) {
+    var current = s.info ? s.info.flag : 0;
+    var dots = [];
+    for (var n = 1; n <= FLAG_COUNT; n++) {
+      dots.push(h("button", {
+        type: "button", role: "menuitemradio", class: "flag-dot flag-" + n,
+        "aria-checked": current === n ? "true" : "false", "aria-label": flagName(n),
+        title: flagName(n) + " (Ctrl+" + n + ")", "data-flag": n,
+        onclick: function (event) {
+          var which = Number(event.currentTarget.getAttribute("data-flag"));
+          closeMenu(s, false);
+          flagAction(which);
+        }
+      }, String(n)));
+    }
+    return h("div", { class: "menu-flags", role: "group", "aria-label": t("sc.flag") }, dots);
+  }
+
+  function menuKeys(event) {
+    var buttons = Array.prototype.slice.call(event.currentTarget.querySelectorAll("button"));
+    var index = buttons.indexOf(document.activeElement);
+    var next = null;
+    if (event.key === "ArrowDown") { next = (index + 1) % buttons.length; }
+    else if (event.key === "ArrowUp") { next = (index - 1 + buttons.length) % buttons.length; }
+    else if (event.key === "Home") { next = 0; }
+    else if (event.key === "End") { next = buttons.length - 1; }
+    else if (event.key === "Tab") { closeMenu(study, false); return; }
+    if (next === null) { return; }
+    event.preventDefault();
+    buttons[next].focus();
+  }
+
+  function toggleMenu() {
+    var s = study;
+    if (!s || !s.card) { return false; }
+    if (s.menu) { closeMenu(s, true); return undefined; }
+    var items = MENU_ITEMS.map(function (id) { return menuItem(s, id); });
+    items.splice(2, 0, menuFlags(s));   // the flag colours sit after "mark"
+    s.menu = h("div", {
+      class: "more-menu", role: "menu", "aria-label": t("study.more"), onkeydown: menuKeys
+    }, items);
+    s.tools.append(s.menu);
+    s.moreButton.setAttribute("aria-expanded", "true");
+    s.menu.querySelector("button").focus();
+    return undefined;
+  }
+
+  document.addEventListener("pointerdown", function (event) {
+    var s = study;
+    if (s && s.menu && !s.menu.contains(event.target) && !s.moreButton.contains(event.target)) {
+      closeMenu(s, false);
+    }
+  });
+
+  /* Shortcut help: the whole table with the status of each Anki key. */
+  var shortcutsDialog = $("shortcuts-dialog");
+  var GROUPS = ["review", "card", "audio", "app"];
+
+  function statusBadge(status) {
+    return h("span", { class: "status status-" + status }, t("shortcuts.status." + status));
+  }
+
+  function renderShortcuts() {
+    var rows = shortcuts.TABLE;
+    var table = h("table", { class: "sc-table" },
+      h("thead", null, h("tr", null,
+        h("th", { scope: "col" }, t("shortcuts.col.key")),
+        h("th", { scope: "col" }, t("shortcuts.col.action")),
+        h("th", { scope: "col" }, t("shortcuts.col.status")))),
+      GROUPS.map(function (group) {
+        return h("tbody", null,
+          h("tr", { class: "sc-group" },
+            h("th", { colspan: "3", scope: "rowgroup" }, t("shortcuts.group." + group))),
+          rows.filter(function (row) { return row.group === group; }).map(function (row) {
+            return h("tr", null,
+              h("td", { class: "sc-keys" }, shortcuts.shownKeys(row).map(function (key) {
+                return h("kbd", null, key);
+              })),
+              h("td", null, t("sc." + row.id),
+                row.id === "rate" ? h("small", { class: "sc-note" }, t("shortcuts.rateNote")) : null),
+              h("td", null, statusBadge(row.status)));
+          }));
+      }));
+    $("shortcuts-body").replaceChildren(table);
+  }
+
+  function openShortcuts() {
+    if (settingsDialog.open) { settingsDialog.close(); }
+    renderShortcuts();
+    openDialog(shortcutsDialog, "shortcuts-title");
+  }
+  $("open-shortcuts").addEventListener("click", openShortcuts);
+  $("shortcuts-x").addEventListener("click", function () { shortcutsDialog.close(); });
+  closeOnBackdrop(shortcutsDialog, function () { return false; });
+
   /* ---------- keyboard ---------- */
 
-  function dialogOpen() {
-    return !!document.querySelector("dialog[open]");
+  function plannedToast() { toast(t("toast.planned")); }
+  function unsupportedToast() { toast(t("toast.unsupported")); }
+
+  // Planned and unsupported keys only answer with a toast, and only on a study card.
+  function withCard(fn) {
+    return function (arg) {
+      if (!study || !study.card) { return false; }
+      return fn(arg);
+    };
+  }
+
+  // What each row of the shortcut table does. A handler returns false when the key does not
+  // apply right now, so the browser keeps it.
+  var HANDLERS = {
+    enter: function () {
+      var s = study;
+      if (!s || !s.card) { return false; }
+      if (!s.revealed) { reveal(); } else { rate(3); }   // Anki: the answer side rates Good
+      return undefined;
+    },
+    rate: withCard(function (ease) { rate(ease); }),
+    undo: undoAction,
+    menu: toggleMenu,
+    card_info: function () { return openInfo(false); },
+    prev_card_info: function () { return openInfo(true); },
+    options: withCard(function () { openSettingsDialog(); }),
+    edit: withCard(plannedToast),
+    create_copy: withCard(plannedToast),
+    delete_note: withCard(plannedToast),
+    replay_audio: withCard(plannedToast),
+    audio_pause: withCard(plannedToast),
+    audio_back: withCard(plannedToast),
+    audio_forward: withCard(plannedToast),
+    auto_advance: withCard(plannedToast),
+    replay_recorded: withCard(unsupportedToast),
+    record_voice: withCard(unsupportedToast),
+    flag: flagAction,
+    mark: markAction,
+    bury_note: function () { return queueAction("bury", { scope: "note" }, "toast.buryNote"); },
+    bury_card: function () { return queueAction("bury", { scope: "card" }, "toast.buryCard"); },
+    suspend_note: function () {
+      return queueAction("suspend", { scope: "note" }, "toast.suspendNote");
+    },
+    suspend_card: function () {
+      return queueAction("suspend", { scope: "card" }, "toast.suspendCard");
+    },
+    forget: function () { return queueAction("forget", {}, "toast.forgot"); },
+    set_due: openDue,
+    help: function () { openShortcuts(); },
+    back: function () {
+      if (study && study.menu) { closeMenu(study, true); } else { goDecks(); }
+    }
+  };
+
+  function runKey(id, arg) {
+    var handler = HANDLERS[id];
+    return handler ? handler(arg) : false;
   }
 
   document.addEventListener("keydown", function (event) {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) { return; }
-    if (!study || dialogOpen()) { return; }
-    var target = event.target;
-    var typing = target && target.closest && target.closest("input, select, textarea");
-    if (typing) { return; }
-    var onControl = target && target.closest && target.closest("button, a, summary");
-    if (event.key === " " || event.key === "Enter") {
-      if (onControl || !study.card) { return; }
-      event.preventDefault();
-      if (!study.revealed) { reveal(); }
-      else if (event.key === " ") { rate(3); }
-    } else if (event.key >= "1" && event.key <= "4") {
-      if (study.card && study.revealed) { event.preventDefault(); rate(Number(event.key)); }
-    } else if (event.key === "Escape") {
-      window.location.hash = "#/";
-    }
+    var ctx = { view: study ? "study" : "decks", face: study && study.revealed ? "answer" : "question" };
+    var hit = shortcuts.resolve(event, ctx);
+    if (!hit) { return; }
+    if (study && study.menu && hit.id !== "menu" && hit.id !== "back") { closeMenu(study, false); }
+    if (runKey(hit.id, hit.arg) !== false) { event.preventDefault(); }
+  });
+
+  // A click on the card moves the focus into its frame, where this page gets no keys. The
+  // focus goes back to the page, unless the person is moving through the page with Tab.
+  var tabbing = false;
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Tab") { tabbing = true; }
+  }, true);
+  document.addEventListener("pointerdown", function () { tabbing = false; }, true);
+  window.addEventListener("blur", function () {
+    window.setTimeout(function () {
+      var active = document.activeElement;
+      if (!tabbing && active && active.classList && active.classList.contains("card-frame")) {
+        main.focus({ preventScroll: true });
+      }
+    }, 0);
   });
 
   /* ---------- dialogs ---------- */
@@ -1210,15 +1647,65 @@
     inputs.forEach(function (input) { input.checked = input.value === value; });
   }
 
-  $("open-settings").addEventListener("click", function () {
+  function openSettingsDialog() {
     checkRadio("set-lang", settings.lang);
     checkRadio("set-theme", settings.theme);
+    renderKeyFields();
     openDialog(settingsDialog, "settings-title");
-  });
+  }
+
+  /* Rating keys: one box per rating. A box takes the next key that is pressed in it. */
+  var keyError = $("set-keys-error");
+
+  function showKeyError(ease, why) {
+    keyError.textContent = t("settings.key." + why);
+    keyError.hidden = false;
+    $("set-key-" + ease).setAttribute("aria-invalid", "true");
+  }
+
+  function renderKeyFields() {
+    var keys = shortcuts.answerKeys();
+    keyError.hidden = true;
+    var fields = [1, 2, 3, 4].map(function (ease) {
+      var input = h("input", {
+        type: "text", id: "set-key-" + ease, class: "key-input input",
+        readonly: true, value: keys[ease - 1], autocomplete: "off", spellcheck: "false"
+      });
+      input.addEventListener("keydown", function (event) { onKeyField(event, ease, input); });
+      return h("label", { class: "key-field" },
+        h("span", null, t(RATING_KEYS[ease - 1])), input);
+    });
+    var reset = h("button", {
+      type: "button", class: "btn sm", onclick: function () {
+        shortcuts.resetAnswerKeys();
+        renderKeyFields();
+      }
+    }, t("settings.answerKeysReset"));
+    $("set-keys").replaceChildren.apply($("set-keys"), fields.concat([reset]));
+  }
+
+  function onKeyField(event, ease, input) {
+    if (event.ctrlKey || event.metaKey || event.altKey) { return; }
+    if (event.key === "Tab" || event.key === "Escape" || event.key === "Shift") { return; }
+    event.preventDefault();
+    input.removeAttribute("aria-invalid");
+    keyError.hidden = true;
+    var why = shortcuts.checkAnswerKey(ease, event.key);
+    if (why) {
+      if (event.key.length === 1 || event.key === "Process") { showKeyError(ease, why); }
+      return;
+    }
+    shortcuts.setAnswerKey(ease, event.key);
+    input.value = shortcuts.answerKeys()[ease - 1];
+  }
+
+  $("open-settings").addEventListener("click", openSettingsDialog);
+  $("settings-shortcuts").addEventListener("click", openShortcuts);
   $("set-lang").addEventListener("change", function (event) {
     settings.lang = event.target.value;
     storageSet("sunreeview.lang", settings.lang);
     applyLanguage();
+    renderKeyFields();
     route();
   });
   $("set-theme").addEventListener("change", function (event) {

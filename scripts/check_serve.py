@@ -436,6 +436,51 @@ def run_checks(work: Path, report: Report) -> None:
     report.check("instance info is removed on exit", not (data_dir / "instance.json").exists())
 
 
+def check_study_actions(port: int, report: Report, jar: dict[str, str], post: dict[str, str]):
+    """The reviewer action routes of the demo backend: token, Origin, bury, undo, card info."""
+    import json
+
+    status, _, body = request(port, "GET", "/api/study/next", headers=jar)
+    card = json.loads(body)["card"]
+    info_path = f"/api/study/card_info?card_id={card['card_id']}"
+    status, _, _ = request(port, "GET", info_path)
+    report.check("actions: no token: GET card_info is 401", status == 401, f"{status}")
+    status, _, body = request(port, "GET", info_path, headers=jar)
+    info = json.loads(body) if status == 200 else {}
+    report.check(
+        "actions: GET card_info is 200 with the card state",
+        status == 200 and info.get("card_id") == card["card_id"] and "reviews" in info,
+        f"{status}",
+    )
+    bury = json.dumps({"card_id": card["card_id"], "scope": "card"}).encode()
+    status, _, _ = request(
+        port,
+        "POST",
+        "/api/study/bury",
+        headers={**jar, "Content-Type": "application/json"},
+        body=bury,
+    )
+    report.check("actions: bury without Origin is 403", status == 403, f"{status}")
+    status, _, body = request(port, "POST", "/api/study/bury", headers=post, body=bury)
+    moved = json.loads(body)["next"]["card"] if status == 200 else None
+    report.check(
+        "actions: bury is 200 and the next card differs",
+        status == 200 and moved is not None and moved["card_id"] != card["card_id"],
+        f"{status}",
+    )
+    status, _, body = request(port, "POST", "/api/study/undo", headers=post, body=b"{}")
+    back = json.loads(body) if status == 200 else {}
+    report.check(
+        "actions: undo is 200 and the buried card is back",
+        status == 200 and back.get("next", {}).get("card", {}).get("card_id") == card["card_id"],
+        f"{status}",
+    )
+    status, _, body = request(
+        port, "POST", "/api/study/flag", headers=post, body=b'{"card_id": "x", "flag": 9}'
+    )
+    report.check("actions: a bad flag body is 400", status == 400, f"{status}")
+
+
 def run_study_checks(work: Path, report: Report) -> None:
     """Start ``serve --demo`` in its own data folder and check the study routes over HTTP."""
     import json
@@ -482,6 +527,7 @@ def run_study_checks(work: Path, report: Report) -> None:
             ("/static/app.js", b"sunReeview study screen"),
             ("/static/style.css", b"--accent"),
             ("/static/i18n.js", b"srI18n"),
+            ("/static/shortcuts.js", b"srShortcuts"),
             ("/static/favicon.svg", b"<svg"),
             ("/health", b"ok"),
         ):
@@ -526,6 +572,8 @@ def run_study_checks(work: Path, report: Report) -> None:
             body=answer,
         )
         report.check("study: answer without Origin is 403", status == 403, f"{status}")
+
+        check_study_actions(port, report, jar, post)
 
         upload = {**jar, "Origin": origin, "Content-Type": "application/octet-stream"}
         status, _, body = request(
