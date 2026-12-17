@@ -74,6 +74,8 @@ FORK_TRIES = 30
 FORK_WAIT_S = 2.0
 REF_READ_TRIES = 5
 REF_READ_WAIT_S = 2.0
+PR_HEAD_TRIES = 15
+PR_HEAD_WAIT_S = 2.0
 RUN_WAIT_S = 600.0
 RUN_POLL_S = 10.0
 MAX_POLLS = 400  # never loop longer than this, whatever the clock says
@@ -851,13 +853,25 @@ def _s8(cfg: SpikeConfig, ctx: RunContext, result: EvidenceResult) -> None:
         raise _Stop("the pull request was not opened")
     second = _push(a, a.branch, _synthetic(a.learner_id, "s8-2"), "second commit")
     head, state, _ = _pr_head(a, number)
+    first_read_is_new = head == second
+    polls = 0
+    # Real GitHub showed the old head for a short while after the ref moved (spike S8 and K1).
+    while head != second and polls < PR_HEAD_TRIES:
+        a.ctx.sleep(PR_HEAD_WAIT_S)
+        polls += 1
+        head, state, _ = _pr_head(a, number)
     updated = a.ops_call("GET", f"/repos/{a.repo}/pulls/{number}")
     a.step(
         "The open pull request follows the new commit",
         updated,
         "GET",
         ok=head == second and state == "open",
-        observed={"head_is_new_commit": head == second, "state": state},
+        observed={
+            "head_is_new_commit": head == second,
+            "first_read_is_new_commit": first_read_is_new,
+            "waited_s": polls * PR_HEAD_WAIT_S,
+            "state": state,
+        },
         expected={"head_is_new_commit": True, "state": "open"},
     )
     # (e) the merge by OPS
