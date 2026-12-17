@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from sunreeview.render.engine import CardRenderer, question_is_empty
@@ -140,12 +142,13 @@ def test_untrusted_html_is_reduced_to_the_allowlist() -> None:
         "<input name=a><button>go</button></form><svg onload=alert(1)><script>1</script></svg>"
         '<p style="background:url(https://evil.test/a.png);color:red">x</p><style>@import "x.css";'
         "p{color:blue}</style><img src=x.png onerror=alert(1)>&lt;b&gt;<!-- c -->"
+        "<p style=\"background:image-set('b.png' 1x)\">y</p>"
     )
     html = R.render(note(Front=evil), notetype("{{Front}}"), 0).question_html
     lowered = html.lower()
     for bad in ("<script", "onclick", "onerror", "javascript", "<iframe", "<form", "<input"):
         assert bad not in lowered
-    for bad in ("<button", "<svg", "evil.test", "@import", "<!--"):
+    for bad in ("<button", "<svg", "evil.test", "image-set", "@import", "<!--"):
         assert bad not in lowered
     for good in ("<b>bold</b>", 'href="https://ok.test/"', "color:red", "p{color:blue}"):
         assert good in html
@@ -169,3 +172,16 @@ def test_size_and_amplification_limits() -> None:
     assert info.value.code == "E_LIMIT"
     # Unclosed openers must stay fast.
     assert R.render(note(Front="{{c1::" * 5000 + "\\(" * 5000), notetype("{{Front}}"), 0)
+
+
+def test_hostile_unclosed_openers_and_repeated_specials_stay_fast() -> None:
+    # Each of these took minutes with the stock HTML parser and the first regex scans.
+    started = time.monotonic()
+    for hostile in ("<a " * 300_000, "<!--x>" * 150_000, "<![CDATA[x>" * 90_000):
+        assert R.render(note(Front=hostile), notetype("{{Front}}"), 0)
+    for hostile in ("[sound:" * 140_000, "[[type:" * 140_000, "[[type:Front]]" * 70_000):
+        try:
+            R.render(note(Front=hostile), notetype("{{Front}}{{type:Front}}"), 0)
+        except RenderError as error:
+            assert error.code == "E_LIMIT"
+    assert time.monotonic() - started < 30

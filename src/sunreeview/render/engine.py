@@ -34,7 +34,9 @@ from sunreeview.render.textutil import (
     MAX_FIELDS,
     Budget,
     field_is_empty,
+    has_type_spec,
     limit_error,
+    replace_specials,
     strip_av_tags,
     strip_html,
 )
@@ -48,7 +50,6 @@ from sunreeview.render.types import (
 )
 
 DEFAULT_DECK_NAME = "(Deck)"
-_TYPE_SPEC = re.compile(r"\[\[type:(.+?)\]\]")
 _LINEBREAKS = re.compile(r"(?:\n|<br\s?/?>|</?div>)+", re.IGNORECASE)
 _LATEX = re.compile(r"\[latex\]|\[\$\]|\[\$\$\]", re.IGNORECASE)
 _BAD_BASE = re.compile(r"[\s\"'<>\\\x00-\x1f]")
@@ -171,16 +172,18 @@ class CardRenderer:
         render_nodes(self._parse(template.afmt, "answer"), state, answer_parts)
         raw_answer = "".join(answer_parts)
         # With its own {{type:..}} the answer replaces the input of the front side.
-        own_type = _TYPE_SPEC.search(raw_answer.replace(marker, "")) is not None
-        front = _TYPE_SPEC.sub("", raw_question) if own_type else raw_question
+        own_type = has_type_spec(raw_answer.replace(marker, ""))
+        front = (
+            replace_specials(raw_question, type_spec=lambda _spec: "") if own_type else raw_question
+        )
         budget.emit(len(front) * raw_answer.count(marker))
         raw_answer = raw_answer.replace(marker, front)
 
         if _LATEX.search(raw_question) or _LATEX.search(raw_answer):
             warnings.setdefault("latex_not_rendered")
 
-        media = MediaRewriter(base, lambda code: warnings.setdefault(code))
-        typing = _TypeAnswer(note, notetype, card_ord, warnings)
+        media = MediaRewriter(base, lambda code: warnings.setdefault(code), budget.emit)
+        typing = _TypeAnswer(note, notetype, card_ord, warnings, budget)
         question_html = sanitize_html(raw_question, media, typing.question)
         answer_html = sanitize_html(raw_answer, media, typing.answer)
         css = sanitize_css(notetype.css, media)
@@ -205,12 +208,18 @@ class _TypeAnswer:
     """Turns ``[[type:..]]`` placeholders into the input (question) and expected text (answer)."""
 
     def __init__(
-        self, note: Note, notetype: Notetype, card_ord: int, warnings: dict[str, None]
+        self,
+        note: Note,
+        notetype: Notetype,
+        card_ord: int,
+        warnings: dict[str, None],
+        budget: Budget,
     ) -> None:
         self.note = note
         self.field_names = set(notetype.field_names)
         self.card_ord = card_ord
         self.warnings = warnings
+        self.budget = budget
 
     def expected(self, spec: str) -> str | None:
         """The expected answer text, "" for an empty field, None if it cannot be found."""
@@ -219,6 +228,7 @@ class _TypeAnswer:
             self.warnings.setdefault(f"type_unknown_field:{name[:40]}")
             return None
         value = self.note.fields.get(name, "")
+        self.budget.spend(len(value))
         if "cloze" in modifiers.split(":"):
             value = extract_cloze_for_typing(value, self.card_ord + 1)
             if not value:
@@ -227,7 +237,10 @@ class _TypeAnswer:
         return value
 
     def question(self, spec: str) -> str:
-        return TYPE_INPUT if self.expected(spec) else ""
+        if not self.expected(spec):
+            return ""
+        self.budget.emit(len(TYPE_INPUT))
+        return TYPE_INPUT
 
     def answer(self, spec: str) -> str:
         expected = self.expected(spec)
@@ -235,7 +248,9 @@ class _TypeAnswer:
             return ""
         text = _LINEBREAKS.sub(" ", strip_av_tags(expected))
         shown = strip_html(text).strip()
-        return f'<div><code id="typeans">{html.escape(shown)}</code></div>'
+        result = f'<div><code id="typeans">{html.escape(shown)}</code></div>'
+        self.budget.emit(len(result))
+        return result
 
 
 _DEFAULT = CardRenderer()
