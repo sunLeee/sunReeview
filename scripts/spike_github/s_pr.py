@@ -72,6 +72,8 @@ RULESET_NAME = "sunreeview-spike-main"
 DEFAULT_DEVICE_LIFETIME = 900
 FORK_TRIES = 30
 FORK_WAIT_S = 2.0
+REF_READ_TRIES = 5
+REF_READ_WAIT_S = 2.0
 RUN_WAIT_S = 600.0
 RUN_POLL_S = 10.0
 MAX_POLLS = 400  # never loop longer than this, whatever the clock says
@@ -396,6 +398,12 @@ def _push(
 ) -> str:
     """One commit on top of the branch tip, ref update with ``force=false``. Records one step."""
     tip = _tip(actors, actors.fork, branch)
+    for _ in range(REF_READ_TRIES):
+        if tip is not None:
+            break
+        # Real GitHub answered 404 for a ref read right after the ref was created (seen in K1).
+        actors.ctx.sleep(REF_READ_WAIT_S)
+        tip = _tip(actors, actors.fork, branch)
     if tip is None:
         raise _Stop(f"the branch {branch} of the fork has no tip")
     sha, statuses = _make_commit(actors, tip, files, label)

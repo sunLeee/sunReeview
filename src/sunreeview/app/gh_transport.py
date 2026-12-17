@@ -73,6 +73,8 @@ RETRY_AFTER_CAP_S = 300.0
 FORK_WAIT_TRIES = 30
 FORK_WAIT_S = 2.0
 COMMIT_TRIES = 4
+REF_READ_TRIES = 3
+REF_READ_WAIT_S = 1.0
 LABEL_REJECTED = "rejected"
 LABEL_PENDING = "pending-approval"
 CODE_RE = re.compile(r"\bE_[A-Z][A-Z0-9_]*\b")
@@ -327,6 +329,20 @@ class ForkPrTransport:
         if sha is None:
             raise self._fail(response, "branch ref")
         return sha
+
+    def _branch_ref_settled(self) -> str | None:
+        """Read the branch ref, waiting a little when it is missing.
+
+        Real GitHub answered 404 for a ref read right after the ref was created (spike K1).
+        Without the wait a branch made a moment ago would look like a deleted fork.
+        """
+        tip = self._branch_ref()
+        for _ in range(REF_READ_TRIES):
+            if tip is not None:
+                break
+            self._sleep(REF_READ_WAIT_S)
+            tip = self._branch_ref()
+        return tip
 
     def ensure_branch(self) -> bool:
         """Make ``learner/<id>`` at the tip of ``main`` when it is missing. True when made."""
@@ -586,7 +602,7 @@ class ForkPrTransport:
         email = f"{self.learner_id}+{login}@users.noreply.github.com"
         author = {"name": login, "email": email}
         for _ in range(COMMIT_TRIES):
-            tip = self._branch_ref()
+            tip = self._branch_ref_settled()
             if tip is None:
                 raise ForkGone
             response = self._call("GET", f"/repos/{fork}/git/commits/{tip}")
