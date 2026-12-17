@@ -323,6 +323,8 @@ class _Query:
         p = n.pattern
         if p is None:
             return lambda d, c: not self._tags_for(d)
+        if not p.parts == () and all(w and t == "*" for w, t in p.parts):
+            return lambda d, c: True  # Anki: tag:* is every note
         rx = _regex_for(p, contains=False) if p.has_wildcard else None
         want = _lit(p)
 
@@ -521,8 +523,9 @@ class SearchEngine:
             card_terms = a.needs_cards(node)
             cards = self._cards(clock) if (card_terms or want_due) else {}
             hits: list[Hit] = []
+            every = 1 if a.has_regex(node) else _CHECK_EVERY
             for i, d in enumerate(docs):
-                if i % _CHECK_EVERY == 0:
+                if i % every == 0:
                     query.check_time()
                 mine = cards.get(d.note_id, ()) if cards else ()
                 if card_terms:

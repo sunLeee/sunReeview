@@ -163,3 +163,14 @@ def needs_cards(node: Node) -> bool:
     if isinstance(node, Not):
         return needs_cards(node.item)
     return False
+
+
+def has_regex(node: Node) -> bool:
+    """True when the tree runs a user regex (such a search is checked against the clock often)."""
+    if isinstance(node, Regex) or (isinstance(node, Field) and node.regex is not None):
+        return True
+    if isinstance(node, (And, Or)):
+        return any(has_regex(n) for n in node.items)
+    if isinstance(node, Not):
+        return has_regex(node.item)
+    return False
