@@ -25,7 +25,9 @@ PACKAGE_FILES: tuple[str, ...] = (
     "store/profile.py",
     "validator/__init__.py",
     "validator/__main__.py",
+    "validator/ed25519.py",
     "validator/github_api.py",
+    "validator/join.py",
     "validator/pr.py",
 )
 ENTRY = "from sunreeview.validator.__main__ import main\nimport sys\nsys.exit(main())\n"

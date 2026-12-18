@@ -372,7 +372,7 @@ def test_roster_decision_follows_the_5_2_table() -> None:
         "reject", "E_ERASED"
     )
     with pytest.raises(cr.RepoFormatError):
-        cr.roster_decision(roster, "open", 9)
+        cr.roster_decision(roster, "bogus", 9)
 
 
 # ---------------------------------------------------------------------------

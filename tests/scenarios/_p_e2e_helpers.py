@@ -111,6 +111,7 @@ def open_pr(base: str, token: str, upstream: str, login: str, branch: str, title
 
 # --- the end to end world: operator repo, learner apps, validator, dashboard --------------------
 
+from collections.abc import Callable  # noqa: E402
 from datetime import date  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -151,11 +152,19 @@ def _roster(ids: list[int]) -> str:
 class Operator:
     """The operator: a public repo made by ``init_records_repo`` and a validator token."""
 
-    def __init__(self, tmp_path: Path, listed: list[int]) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        listed: list[int],
+        *,
+        prepare: Callable[[Path], None] | None = None,
+    ) -> None:
         self.base, self.state, self._stop = start_fake_github(with_keys=False)
         self.state.add_user(OPERATOR, "operator")
         root = tmp_path / "skeleton"
         init_records_repo(root, records_repo=OPERATOR_REPO, title="E2E course")
+        if prepare is not None:
+            prepare(root)  # a test changes the local folder like the operator would
         files = {
             p.relative_to(root).as_posix(): p.read_bytes()
             for p in sorted(root.rglob("*"))

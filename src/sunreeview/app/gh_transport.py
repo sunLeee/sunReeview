@@ -80,7 +80,7 @@ LABEL_PENDING = "pending-approval"
 CODE_RE = re.compile(r"\bE_[A-Z][A-Z0-9_]*\b")
 ALL_CODES = frozenset(
     "E_AUTH E_ROSTER E_ERASED E_PATH E_AUTHOR E_SCHEMA E_SEQ E_TS E_SIZE E_APPEND"
-    " E_CONSENT E_FORMAT E_SYNC_OFF E_STALE E_BUSY".split()
+    " E_CONSENT E_FORMAT E_SYNC_OFF E_STALE E_BUSY E_ENROLL_CODE E_ENROLL_CLOSED".split()
 )
 """The rejection codes of contract 11.3. A comment may name only these."""
 

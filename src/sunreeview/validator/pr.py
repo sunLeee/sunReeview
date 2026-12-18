@@ -9,7 +9,9 @@ Decision per pull request, in this order:
 
 1. author: ``user.id`` and ``head.repo.owner.id`` are the same number (V02, AP-m1);
 2. paths and modes: only ``learners/<id>/profile.json`` and event part files (V01, V03);
-3. roster: ``paused`` and ``erased`` are rejected, a missing entry waits (V12);
+3. roster: ``paused`` and ``erased`` are rejected, a missing entry waits (V12). When the
+   course is ``open`` a missing entry is enrolled if ``join.json`` carries a valid signature
+   of the join code (V17); the roster commit on ``main`` comes before the merge;
 4. content: append-only against ``main`` (V06) and then the rules of ``relay.validate``
    (V04, V05, V07-V11, V13, V14);
 5. merge with ``merge_method=merge`` and ``sha`` set to the validated head (409: next sweep).
@@ -24,10 +26,12 @@ import hashlib
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from sunreeview.relay.validate import Rejection, validate_submission
 from sunreeview.store import contentrepo as cr
+from sunreeview.validator import join
 from sunreeview.validator.github_api import GitHubAPI, GitHubError
 
 LABEL_PENDING = "pending-approval"
@@ -35,6 +39,9 @@ LABEL_REJECTED = "rejected"
 MARKER = "sunreeview-validator"
 MAX_PR_FILES = 3_000
 ALLOWED_STATUS = frozenset({"added", "modified"})
+ENROLL_MISSING_TEXT = "가입 코드가 없습니다. 앱의 동기화 화면에서 가입 코드를 입력해 주세요."
+ENROLL_WRONG_TEXT = "가입 코드가 맞지 않습니다. 선생님께 코드를 다시 확인해 주세요."
+ENROLL_CLOSED_TEXT = "지금은 새 학습자를 받지 않습니다. 선생님께 문의해 주세요."
 
 
 @dataclass(slots=True)
@@ -62,6 +69,21 @@ class Violation:
         if self.line:
             where += f":{self.line}"
         return f"{self.code}{where}: {self.detail}"
+
+
+@dataclass(frozen=True, slots=True)
+class Decision:
+    """What ``Validator._decide`` found. No violation and no hold means merge."""
+
+    violations: list[Violation]
+    learner_id: int
+    hold: bool = False
+    enroll: bool = False
+    """The learner is not on the roster and the join code was right: add the entry first."""
+
+
+def _refuse(learner_id: int, *violations: Violation) -> Decision:
+    return Decision(list(violations), learner_id)
 
 
 class MainFolder:
@@ -142,14 +164,45 @@ class Validator:
         except Rejection as exc:
             return Outcome(number, "error", detail=exc.detail)
 
-        violations, hold, learner_id = self._decide(pr, head_sha, base_sha, course, roster)
-        if violations:
-            self._mark(number, pr, LABEL_REJECTED, LABEL_PENDING, head_sha, violations)
-            return Outcome(number, "rejected", sorted({v.code for v in violations}))
-        if hold:
+        decision = self._decide(pr, head_sha, base_sha, course, roster)
+        if decision.violations:
+            self._mark(number, pr, LABEL_REJECTED, LABEL_PENDING, head_sha, decision.violations)
+            return Outcome(number, "rejected", sorted({v.code for v in decision.violations}))
+        if decision.hold:
             self._mark(number, pr, LABEL_PENDING, LABEL_REJECTED, head_sha, None)
             return Outcome(number, "pending", detail="learner is not on the roster")
-        return self._merge(number, pr, head_sha, learner_id)
+        if decision.enroll:
+            try:
+                self._enroll(decision.learner_id)
+            except cr.RepoFormatError as exc:
+                return Outcome(number, "error", detail=f"roster.yml: {exc.detail}")
+        return self._merge(number, pr, head_sha, decision.learner_id)
+
+    def _enroll(self, learner_id: int) -> None:
+        """Add the learner to ``roster.yml`` on the base branch (V17), before the merge.
+
+        The newest ``roster.yml`` is read again, so an entry another sweep or the operator just
+        made is kept. The write names the blob it replaces: a change in between is a 409 and
+        the next sweep starts again. ``GITHUB_TOKEN`` of the workflow is enough, no secret.
+        """
+        _, raw = self.api.read_file(self.repo, "roster.yml", self.base)
+        if raw is None:
+            raise cr.RepoFormatError("roster.yml is missing on main")
+        today = datetime.fromtimestamp(self.now_ms() / 1000, UTC).date()
+        try:
+            new = cr.roster_text_with_learner(raw, learner_id, today)
+        except cr.RepoFormatError:
+            if cr.Roster.loads(raw).get(learner_id) is not None:
+                return  # listed meanwhile: nothing to add
+            raise
+        self.api.put_file(
+            self.repo,
+            "roster.yml",
+            new,
+            blob_sha=_blob_sha(raw),
+            message=f"Enroll learner {learner_id}",
+            branch=self.base,
+        )
 
     def _course(self, ref: str) -> cr.Course:
         kind, raw = self.api.read_file(self.repo, "course.json", ref)
@@ -171,8 +224,7 @@ class Validator:
 
     def _decide(
         self, pr: dict[str, Any], head_sha: str, base_sha: str, course: cr.Course, roster: cr.Roster
-    ) -> tuple[list[Violation], bool, int]:
-        """Return ``(violations, hold, learner id)``. No violation and no hold means merge."""
+    ) -> Decision:
         author = pr.get("user") or {}
         head_repo = pr["head"].get("repo") or {}
         uid = author.get("id")
@@ -184,23 +236,29 @@ class Validator:
             or author.get("login") == "ghost"
             or owner != uid
         ):
-            return (
-                [Violation("E_AUTHOR", "the author is not the owner of the head repository")],
-                (False),
-                0,
+            return _refuse(
+                0, Violation("E_AUTHOR", "the author is not the owner of the head repository")
             )
 
         # -- paths and modes (V01, V02, V03) ----------------------------------
         files = self.api.pages(f"/repos/{self.repo}/pulls/{pr['number']}/files")
         if len(files) >= MAX_PR_FILES:
-            return [Violation("E_SIZE", "the pull request changes too many files")], False, uid
+            return _refuse(uid, Violation("E_SIZE", "the pull request changes too many files"))
         problems: list[Violation] = []
         paths: list[str] = []
+        join_path = f"learners/{uid}/{join.JOIN_FILE}"
+        has_join = False
         for item in files:
             name = str(item.get("filename"))
             status = item.get("status")
             if status not in ALLOWED_STATUS:
                 problems.append(Violation("E_PATH", f"change {status!r} is not allowed", name))
+                continue
+            if cr.JOIN_PATH_RE.fullmatch(name):
+                if name == join_path:
+                    has_join = True
+                else:
+                    problems.append(Violation("E_AUTHOR", "the folder is not the author's", name))
                 continue
             try:
                 cr.check_learner_change(name, cr.LEARNER_FILE_MODE, author_id=uid)
@@ -213,19 +271,35 @@ class Validator:
         except cr.RepoPathError as exc:
             problems.append(Violation("E_PATH", exc.detail))
         if problems:
-            return problems, False, uid
+            return Decision(problems, uid)
         if not paths:
-            return [Violation("E_PATH", "the pull request changes no learner file")], False, uid
+            return _refuse(uid, Violation("E_PATH", "the pull request changes no learner file"))
 
-        # -- roster (V12) ------------------------------------------------------
+        # -- roster (V12) and the join code (V17) ------------------------------
+        head_full = str(head_repo["full_name"])
         decision = cr.roster_decision(roster, course.enrollment_mode, uid)
-        if decision.action == "reject":
-            detail = "the learner is erased" if decision.code == "E_ERASED" else "not allowed"
-            return [Violation(decision.code or "E_ROSTER", detail)], False, uid
+        enroll = False
+        join_raw: bytes | None = None
+        if has_join:
+            kind, join_raw = self.api.read_file(head_full, join_path, head_sha)
+            if kind != "file":
+                join_raw = None
+        if decision.action == "enroll":
+            wrong = _join_violation(course, uid, join_raw)
+            if wrong is not None:
+                return _refuse(uid, wrong)
+            enroll = True
+        elif decision.action == "reject":
+            if decision.code == "E_ERASED":
+                return _refuse(uid, Violation("E_ERASED", "the learner is erased"))
+            if has_join and roster.get(uid) is None and course.enrollment_mode == "closed":
+                return _refuse(uid, Violation("E_ENROLL_CLOSED", ENROLL_CLOSED_TEXT))
+            return _refuse(uid, Violation(decision.code or "E_ROSTER", "not allowed"))
+        elif has_join and join.parse_join_file(join_raw or b"") is None:
+            return _refuse(uid, Violation("E_SCHEMA", "join.json has the wrong shape", join_path))
         hold = decision.action == "hold"
 
         # -- content (V04-V11, V13, V14) ---------------------------------------
-        head_full = str(head_repo["full_name"])
         prefix = f"learners/{uid}/"
         entries: list[dict[str, Any]] = []
         profile_text: str | None = None
@@ -264,7 +338,7 @@ class Validator:
                 }
             )
         if problems:
-            return problems, False, uid
+            return Decision(problems, uid)
         body = {"format_version": 1, "files": entries, "profile": profile_text}
         folder = MainFolder(self.api, self.repo, base_sha, uid)
         try:
@@ -278,19 +352,16 @@ class Validator:
                 hold=hold,
             )
         except Rejection as exc:
-            return [Violation(exc.code, exc.detail, _full(uid, exc.path), exc.line)], False, uid
+            return _refuse(uid, Violation(exc.code, exc.detail, _full(uid, exc.path), exc.line))
         canonical = plan.writes.get("profile.json")
         if canonical is not None and canonical != head_bytes.get(f"{prefix}profile.json"):
-            return (
-                [
-                    Violation(
-                        "E_SCHEMA", "profile.json is not in canonical form", f"{prefix}profile.json"
-                    )
-                ],
-                False,
+            return _refuse(
                 uid,
+                Violation(
+                    "E_SCHEMA", "profile.json is not in canonical form", f"{prefix}profile.json"
+                ),
             )
-        return [], hold, uid
+        return Decision([], uid, hold=hold, enroll=enroll)
 
     # -- labels, comments, merge ----------------------------------------------
 
@@ -347,6 +418,27 @@ class Validator:
         if not isinstance(data, dict) or data.get("merged") is not True:
             return Outcome(number, "error", detail="merge answer has no merged=true")
         return Outcome(number, "merged", detail=str(data.get("sha", ""))[:12])
+
+
+def _blob_sha(raw: bytes) -> str:
+    """The git blob id of ``raw`` (the contents API wants it to replace a file)."""
+    return hashlib.sha1(b"blob %d\0" % len(raw) + raw, usedforsecurity=False).hexdigest()
+
+
+def _join_violation(course: cr.Course, uid: int, raw: bytes | None) -> Violation | None:
+    """V17: ``None`` when ``join.json`` is signed for this id with the course's join code.
+
+    The text says only that the code is missing or wrong. It never repeats the signature,
+    the public key or any part of the code.
+    """
+    if raw is None:
+        return Violation("E_ENROLL_CODE", ENROLL_MISSING_TEXT)
+    sig = join.parse_join_file(raw)
+    if sig is None or course.join_public_key is None:
+        return Violation("E_ENROLL_CODE", ENROLL_WRONG_TEXT)
+    if not join.verify_join(course.join_public_key, uid, sig):
+        return Violation("E_ENROLL_CODE", ENROLL_WRONG_TEXT)
+    return None
 
 
 def _full(uid: int, rel: str | None) -> str | None:

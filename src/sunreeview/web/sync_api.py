@@ -31,6 +31,8 @@ back to the flags when ``state`` is missing)::
     pr_number, pr_url, pr_pending, pr_merged, merged_prs, pending_approval, rejected,
     reject_codes     the pull request of profile P (the screen shows them in plain Korean)
     periodic_minutes int or None, the optional periodic sync (off by default)
+    roster, join_code_set    profile P with open enrollment: the roster status the last sync saw
+                     and whether a signed join code is kept (the screen shows its input box)
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ ITEM_NAME_MAX = 32
 ITEMS_MAX = 9
 HISTORY_CHOICES = ("all", "from_now")
 PERIODIC_MAX_MINUTES = 24 * 60
+JOIN_CODE_MAX_CHARS = 200
 
 # HTTP status of a backend error that names none. 409 means "the state does not allow it"; it
 # is used on purpose instead of 401 so the page never mistakes it for a lost browser session.
@@ -150,6 +153,7 @@ class SyncApi:
             Route("/api/sync/consent", self._guard(self._consent_text), methods=["GET"]),
             Route("/api/sync/consent", self._guard(self._consent_grant), methods=["POST"]),
             Route("/api/sync/enable", self._guard(self._enable), methods=["POST"]),
+            Route("/api/sync/join-code", self._guard(self._join_code), methods=["POST"]),
             Route("/api/sync/now", self._guard(self._now), methods=["POST"]),
             Route("/api/sync/schedule", self._guard(self._schedule), methods=["POST"]),
             Route("/api/sync/erasure", self._guard(self._erasure), methods=["POST"]),
@@ -254,6 +258,17 @@ class SyncApi:
         ):
             raise _BadRequest("minutes must be null or a whole number of minutes.")
         return JSONResponse(await self._call(setter, minutes))
+
+    async def _join_code(self, request: Request, backend: SyncBackend) -> Response:
+        """Hand the join code to the backend once. Neither the code nor a signature is echoed."""
+        data = await _read_body(request, {"code"})
+        code = data.get("code")
+        setter = getattr(backend, "set_join_code", None)
+        if setter is None:
+            return sync_error_response("sync_unavailable", UNAVAILABLE_TEXT, 501)
+        if not isinstance(code, str) or not 0 < len(code.strip()) <= JOIN_CODE_MAX_CHARS:
+            raise _BadRequest("code must be a non-empty text of at most 200 characters.")
+        return JSONResponse(await self._call(setter, code))
 
     async def _erasure(self, request: Request, backend: SyncBackend) -> Response:
         data = await _read_body(request, {"confirm"})

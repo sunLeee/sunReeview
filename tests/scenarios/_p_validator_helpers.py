@@ -129,13 +129,13 @@ class World:
         return self.state.files_at(REPO, "main")
 
 
-def make_world(tmp_path: Path, **roster: str) -> World:
+def make_world(tmp_path: Path, *, join_code: str | None = None, **roster: str) -> World:
     base, state, stop = start_fake_github(with_keys=False)
     state.add_user(OPERATOR_ID, "operator")
     for uid in (1001, 1002, 1003, 1004, 1005, 1006):
         state.add_user(uid, f"user{uid}")
     root = tmp_path / "skeleton"
-    init_records_repo(root, records_repo=REPO, title="Scenario course")
+    init_records_repo(root, records_repo=REPO, title="Scenario course", join_code=join_code)
     skeleton = {
         p.relative_to(root).as_posix(): p.read_bytes()
         for p in sorted(root.rglob("*"))
