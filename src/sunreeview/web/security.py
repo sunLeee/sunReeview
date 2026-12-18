@@ -133,6 +133,7 @@ class TokenStore:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._clock = clock
+        self._launch_ttl = launch_ttl
         self._lock = threading.Lock()
         self._session = secrets.token_urlsafe(32)
         self._launch: str | None = secrets.token_urlsafe(32)
@@ -159,6 +160,16 @@ class TokenStore:
                 return False
             self._launch = None
             return True
+
+    def reissue_launch(self) -> None:
+        """Replace the launch value by a new one with a fresh time limit.
+
+        The old value stops working at once, so it can never be used twice. Only the running
+        app calls this (to reopen its window); the value is made here, never read from a file.
+        """
+        with self._lock:
+            self._launch = secrets.token_urlsafe(32)
+            self._launch_expires = self._clock() + self._launch_ttl
 
     def session_cookie_value(self) -> str:
         return self._session

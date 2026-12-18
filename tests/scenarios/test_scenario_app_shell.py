@@ -72,7 +72,7 @@ def test_first_run_stays_dismissed_after_a_restart(tmp_path: Path) -> None:
             assert app.stop() == 0
 
 
-def test_second_instance_points_to_the_first_and_exits(tmp_path: Path) -> None:
+def test_second_instance_exits_ok_and_leaves_an_open_request(tmp_path: Path) -> None:
     data = tmp_path / "data"
     first = start_app(data, [], tmp_path)
     try:
@@ -91,8 +91,9 @@ def test_second_instance_points_to_the_first_and_exits(tmp_path: Path) -> None:
             encoding="utf-8",
             timeout=30,
         )
-        assert second.returncode == 3
-        assert f"127.0.0.1:{first.port}" in second.stderr
+        assert second.returncode == 0
+        assert "already running" in second.stderr
+        assert f"127.0.0.1:{first.port}" not in second.stderr
         status, _, _ = first.request("GET", "/health")
         assert status == 200  # the first one is not disturbed
     finally:

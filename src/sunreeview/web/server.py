@@ -39,12 +39,15 @@ from sunreeview.web.security import LOOPBACK_HOST, SecurityPolicy
 
 EXIT_OK = 0
 EXIT_ERROR = 1
-EXIT_ALREADY_RUNNING = 3
+OPEN_POLL_SECONDS = 0.3
 STARTUP_TIMEOUT = 10.0
 SHUTDOWN_TIMEOUT = 5.0
 
 
 WindowRunner = Callable[[SecurityPolicy, Path, threading.Event, threading.Thread], None]
+OpenRequestHandler = Callable[[SecurityPolicy, Path], "Path | None"]
+"""Reopens the app window after a second start. The policy already holds a fresh launch value
+(``policy.launch_url()``). May return a private page that the watcher deletes once it is spent."""
 SyncWiring = Callable[[Any], "tuple[Any, Callable[[], None] | None]"]
 """Gets the study backend; returns the sync backend of the screen and the final-sync callback."""
 
@@ -202,6 +205,7 @@ def serve(
     backend_factory: Callable[[], StudyBackend | None] | None = None,
     extra_routes: Sequence[Route] = (),
     window_runner: WindowRunner | None = None,
+    on_open_request: OpenRequestHandler | None = None,
     sync_wiring: SyncWiring | None = None,
     records: Path | None = None,
     demo_ops: bool = False,
@@ -215,6 +219,8 @@ def serve(
     ``backend_factory`` builds the backend after the single-instance lock is held, so a
     second app never opens the same data folder. ``extra_routes`` are added to the app
     and ``window_runner`` replaces the default window (the shell passes its own).
+    ``on_open_request`` reopens the window when a second start left an open request (default:
+    a new browser tab); the window runner of a native window passes its own.
     ``sync_wiring(backend)`` builds the sync backend of the screen and a final-sync callback
     that runs when the window has closed, before the server stops (2026-12-17 decision).
     ``records`` serves the operator dashboard of that records folder; ``demo_ops`` builds a
@@ -269,6 +275,7 @@ def serve(
             backend_factory=backend_factory,
             extra_routes=extra_routes,
             window_runner=window_runner,
+            on_open_request=on_open_request,
             sync_wiring=sync_wiring,
             ops=ops,
             ops_mirror=mirror_loop,
@@ -306,6 +313,7 @@ def _serve(
     backend_factory: Callable[[], StudyBackend | None] | None,
     extra_routes: Sequence[Route],
     window_runner: WindowRunner | None,
+    on_open_request: OpenRequestHandler | None,
     sync_wiring: SyncWiring | None,
     ops: OpsReader | None,
     ops_mirror: Any = None,
@@ -321,11 +329,13 @@ def _serve(
         sync_backend = DemoSyncBackend()
     lock = InstanceLock(data_dir)
     if not lock.acquire():
-        _announce_running_instance(lock)
-        return EXIT_ALREADY_RUNNING
+        _reopen_running_instance(lock)
+        return EXIT_OK  # for the user this is a success: the running app was brought back
     sock: socket.socket | None = None
     server: uvicorn.Server | None = None
     thread: threading.Thread | None = None
+    watcher: threading.Thread | None = None
+    stop = threading.Event()
     launch_written = False
     try:
         try:
@@ -379,7 +389,6 @@ def _serve(
             print(catalog.get("serve.not_started"), file=sys.stderr)
             return EXIT_ERROR
 
-        stop = threading.Event()
         _install_signal_handlers(stop)  # before PORT is printed: a caller may signal at once
         lock.write_info(real_port)
         if print_port or no_window:
@@ -391,9 +400,19 @@ def _serve(
         if no_window or launch_file is not None:
             _wait_until_stopped(stop, thread)
         else:
+            watcher = threading.Thread(
+                target=_watch_open_requests,
+                args=(lock, policy, data_dir, stop, thread, on_open_request or _open_in_browser),
+                name="sunreeview-open-watch",
+                daemon=True,
+            )
+            watcher.start()
             (window_runner or _run_window)(policy, data_dir, stop, thread)
         return EXIT_OK
     finally:
+        stop.set()
+        if watcher is not None:
+            watcher.join(SHUTDOWN_TIMEOUT)
         if on_stop is not None:  # the final sync (time limited); a failure never blocks the exit
             with contextlib.suppress(Exception):
                 on_stop()
@@ -412,13 +431,57 @@ def _serve(
         lock.release()
 
 
-def _announce_running_instance(lock: InstanceLock) -> None:
-    info = lock.read_info()
-    if info is None:
+def _reopen_running_instance(lock: InstanceLock) -> None:
+    """Tell the running app to reopen its window, then say so. No address is printed.
+
+    The marker holds no secret: the running app issues a new launch value itself.
+    """
+    if lock.read_info() is None:  # the first run is still starting and opens its own window
         print(catalog.get("serve.already_starting"), file=sys.stderr)
         return
-    url = f"http://{LOOPBACK_HOST}:{info['port']}/"
-    print(catalog.get("serve.already_running", pid=info.get("pid"), url=url), file=sys.stderr)
+    lock.request_open()
+    print(catalog.get("serve.already_running"), file=sys.stderr)
+
+
+def _watch_open_requests(
+    lock: InstanceLock,
+    policy: SecurityPolicy,
+    data_dir: Path,
+    stop: threading.Event,
+    thread: threading.Thread,
+    on_open: OpenRequestHandler,
+) -> None:
+    """Poll for the open request; on one, issue a new launch value and reopen the window.
+
+    Any process of the same account can create the marker. That only reopens the app window
+    (and replaces a launch link nobody has used yet), so the marker needs no secret.
+    """
+    pages: list[Path] = []
+
+    def drop_pages(keep: int) -> None:
+        while len(pages) > keep:
+            pages.pop(0).unlink(missing_ok=True)
+
+    try:
+        while not stop.is_set() and thread.is_alive():
+            if lock.take_open_request():
+                policy.tokens.reissue_launch()
+                page = on_open(policy, data_dir)
+                if page is not None:
+                    pages.append(page)
+            # An older page holds a replaced value. The newest stays until its value is used.
+            drop_pages(keep=1 if policy.tokens.launch_value is not None else 0)
+            stop.wait(OPEN_POLL_SECONDS)
+    finally:
+        with contextlib.suppress(OSError):
+            drop_pages(keep=0)
+
+
+def _open_in_browser(policy: SecurityPolicy, data_dir: Path) -> Path:
+    """Open a new browser tab on a private redirect page (the launch value is not in argv)."""
+    page = write_redirect_page(data_dir, policy.launch_url())
+    webbrowser.open(page.as_uri())
+    return page
 
 
 def _install_signal_handlers(stop: threading.Event) -> None:
