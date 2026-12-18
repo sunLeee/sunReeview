@@ -26,6 +26,7 @@ its own ``Content-Security-Policy`` (the card page) keeps it.
 from __future__ import annotations
 
 import functools
+import html
 import logging
 import re
 import secrets
@@ -355,7 +356,9 @@ class SecurityMiddleware:
         launch_values = [v for k, v in query if k == LAUNCH_PARAM]
         if launch_values:
             if method in SAFE_METHODS and policy.tokens.consume_launch(launch_values[0]):
-                response = self._exchange_response(path, query)
+                response = self._exchange_response(
+                    path, query, as_page=_is_page_navigation(scope, headers)
+                )
                 await response(scope, receive, send)
             else:
                 await self._reject(scope, receive, send, 401, "launch_value_invalid")
@@ -420,14 +423,31 @@ class SecurityMiddleware:
 
         return limited
 
-    def _exchange_response(self, path: str, query: list[tuple[str, str]]) -> Response:
-        """The redirect that carries the session cookie and drops the launch value."""
+    def _exchange_response(
+        self, path: str, query: list[tuple[str, str]], *, as_page: bool = False
+    ) -> Response:
+        """The reply that carries the session cookie and drops the launch value.
+
+        A program (tests, curl) gets a 303 redirect. A browser gets a small page that moves on
+        by itself (meta refresh). The cookie is ``SameSite=Strict``: a redirect chain that
+        started on a ``file://`` page (the system-browser fallback) counts as cross-site, so a
+        plain 303 would reach ``/`` without the cookie and end on the "launch needed" page.
+        The move from this page to ``/`` starts on our own origin, so the cookie goes along.
+        """
         rest = [(k, v) for k, v in query if k != LAUNCH_PARAM]
         # A single leading slash keeps the redirect on this origin.
         location = "/" + quote(path.lstrip("/"))
         if rest:
             location += "?" + urlencode(rest)
-        response = Response(status_code=303, headers={"Location": location})
+        response: Response
+        if as_page:
+            response = HTMLResponse(
+                '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                f'<meta http-equiv="refresh" content="0;url={html.escape(location, quote=True)}">'
+                "<title>sunReeview</title></head><body></body></html>\n"
+            )
+        else:
+            response = Response(status_code=303, headers={"Location": location})
         response.set_cookie(
             self.policy.cookie_name,
             self.policy.tokens.session_cookie_value(),
