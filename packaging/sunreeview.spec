@@ -5,7 +5,16 @@ Run it through packaging/build.py (which also measures size and start time), or 
 
     pyinstaller --noconfirm --clean --distpath OUT/dist --workpath OUT/work packaging/sunreeview.spec
 
+What it builds (always one onedir folder, ``dist/sunreeview``):
+    sunreeview-cli     console executable on every platform: ``--version``, headless checks
+    sunReeview         windowed executable (no console) on macOS and Windows: the one a user
+                       double-clicks. Same code; on Windows stdout is None, so it logs to
+                       <data folder>/logs/app.log
+    sunReeview.app     macOS only, with SUNREEVIEW_BUILD_APP=1: the same folder wrapped as an
+                       application bundle (Info.plist, icon, Dock). Built by ``build.py --app``.
+
 Environment variables read here:
+    SUNREEVIEW_BUILD_APP         "1" adds the macOS .app (ignored elsewhere)
     SUNREEVIEW_NOTICE            path of a generated NOTICE file to include (optional)
     SUNREEVIEW_PACKAGING_PROBE   "1" adds the sunreeview-probe executable (spike builds only)
     SUNREEVIEW_CODESIGN_IDENTITY macOS signing identity. Left unset: no signing (placeholder)
@@ -14,6 +23,8 @@ Signing and notarization are NOT done here. They are a release step that needs t
 approval (delegated decision 6). The identity variable above is the only hook.
 """
 import os
+import sys
+import tomllib
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -21,7 +32,16 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent  # noqa: F821 - SPECPATH is provided by PyInstaller
 SRC = ROOT / "src"
-NAME = "sunreeview"
+NAME = "sunreeview"  # the onedir folder
+CLI_NAME = "sunreeview-cli"
+WINDOW_NAME = "sunReeview"
+APP_BUNDLE_NAME = "sunReeview.app"
+BUNDLE_IDENTIFIER = "app.sunreeview.desktop"  # neutral value; no person or account in it
+MIN_MACOS_VERSION = "11.0"  # pywebview 6 and its pyobjc need macOS 11 or newer
+ICON_DIR = ROOT / "packaging" / "icons"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+IS_MAC = sys.platform == "darwin"
+IS_WINDOWS = sys.platform == "win32"
 
 pathex = [str(SRC)] if SRC.is_dir() else []
 
@@ -47,6 +67,25 @@ for static_file in sorted(p for p in (SRC / "sunreeview" / "web" / "static").rgl
 # Every module of the app is listed (app, sched, render, ioport, stats, ...): the shell imports
 # the local backend lazily and the readers pick modules by name.
 hiddenimports = collect_submodules("uvicorn") + collect_submodules("sunreeview") + ["h11"]
+
+# Window mode: pywebview picks its GUI backend by name at run time (pyobjc on macOS, pythonnet
+# and WebView2 on Windows), so PyInstaller does not see it. Collect the package and, on a
+# Mac, the pyobjc framework wrappers it uses. It is the "desktop" extra; a build without it
+# still works and the app falls back to the system browser.
+if find_spec("webview") is not None:
+    # The Android and Qt/GTK backends are not used here and do not import on this system.
+    unused_backends = tuple(f"webview.platforms.{n}" for n in ("android", "qt", "gtk", "cef"))
+    hiddenimports += collect_submodules(
+        "webview", filter=lambda name: not name.startswith(unused_backends)
+    )
+    datas += collect_data_files("webview")  # its JavaScript bridge files
+    if IS_MAC:
+        for framework in ("objc", "Foundation", "AppKit", "WebKit", "Quartz", "Security"):
+            hiddenimports += collect_submodules(framework)
+        hiddenimports += ["UniformTypeIdentifiers"] if find_spec("UniformTypeIdentifiers") else []
+    if IS_WINDOWS:
+        hiddenimports += collect_submodules("clr_loader") + ["clr"]
+        datas += collect_data_files("pythonnet") + collect_data_files("clr_loader")
 
 # Windows has no system time zone database: bundle the tzdata package where it is installed.
 if find_spec("tzdata") is not None:
@@ -80,7 +119,7 @@ def analysis(script, extra_hidden=()):
     )
 
 
-def executable(name, a, pyz):
+def executable(name, a, pyz, *, console=True, icon=None):
     # exclude_binaries=True is what makes this a onedir build (a COLLECT follows).
     return EXE(
         pyz,
@@ -91,15 +130,31 @@ def executable(name, a, pyz):
         debug=False,
         strip=False,
         upx=False,
-        console=True,
+        console=console,
+        icon=icon,
         codesign_identity=codesign_identity,
         entitlements_file=None,
     )
 
 
 main_a = analysis(ROOT / "packaging" / "entry.py")
-main_exe = executable(NAME, main_a, PYZ(main_a.pure))
-collect_args = [main_exe, main_a.binaries, main_a.datas]
+main_pyz = PYZ(main_a.pure)
+# The console executable is first on Linux and the CI check target everywhere. Both
+# executables share the analysis, so the bundle holds the code once.
+cli_exe = executable(CLI_NAME, main_a, main_pyz)
+collect_args = []
+if IS_MAC or IS_WINDOWS:
+    window_icon = ICON_DIR / ("sunReeview.icns" if IS_MAC else "sunReeview.ico")
+    window_exe = executable(
+        WINDOW_NAME,
+        main_a,
+        main_pyz,
+        console=False,
+        icon=str(window_icon) if window_icon.is_file() else None,
+    )
+    # The first executable is the one the .app starts (CFBundleExecutable).
+    collect_args += [window_exe]
+collect_args += [cli_exe, main_a.binaries, main_a.datas]
 
 if os.environ.get("SUNREEVIEW_PACKAGING_PROBE") == "1":
     probe_a = analysis(ROOT / "packaging" / "probe_entry.py")
@@ -107,3 +162,23 @@ if os.environ.get("SUNREEVIEW_PACKAGING_PROBE") == "1":
     collect_args += [probe_exe, probe_a.binaries, probe_a.datas]
 
 coll = COLLECT(*collect_args, strip=False, upx=False, name=NAME)
+
+if IS_MAC and os.environ.get("SUNREEVIEW_BUILD_APP") == "1":
+    app = BUNDLE(
+        coll,
+        name=APP_BUNDLE_NAME,
+        icon=str(ICON_DIR / "sunReeview.icns"),
+        bundle_identifier=BUNDLE_IDENTIFIER,
+        version=VERSION,
+        info_plist={
+            "CFBundleName": WINDOW_NAME,
+            "CFBundleDisplayName": WINDOW_NAME,
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": VERSION,
+            "LSMinimumSystemVersion": MIN_MACOS_VERSION,
+            "NSHighResolutionCapable": True,
+            # PyInstaller's default is True, which hides the Dock icon and the window.
+            "LSBackgroundOnly": False,
+            "LSApplicationCategoryType": "public.app-category.education",
+        },
+    )

@@ -40,21 +40,23 @@
 
 ### macOS
 
-압축을 풀면 `sunreeview` 폴더가 생깁니다. 처음 실행할 때 "열 수 없습니다"가 나옵니다.
+zip을 풀면 `sunReeview.app`이 나옵니다. 처음 실행할 때 "열 수 없습니다"가 나옵니다.
 
-- 방법 1: Finder에서 `sunreeview` 파일을 우클릭하고 "열기"를 고릅니다. 대화상자에서 다시 "열기"를 누릅니다.
+- 방법 1: Finder에서 `sunReeview.app`을 우클릭하고 "열기"를 고릅니다. 대화상자에서 다시 "열기"를 누릅니다.
 - 방법 2: 터미널에서 격리 속성을 지웁니다.
 
   ```bash
-  xattr -dr com.apple.quarantine sunreeview
-  ./sunreeview/sunreeview
+  xattr -dr com.apple.quarantine sunReeview.app
+  open sunReeview.app
   ```
 
 최신 macOS에서는 시스템 설정의 "개인정보 보호 및 보안"에서 "그래도 열기"를 눌러야 할 수 있습니다.
+앱은 임시(ad hoc) 서명만 있습니다. 개발자 서명과 공증은 없습니다.
 
 ### Windows
 
-zip을 풀고 `sunreeview\sunreeview.exe`를 실행합니다. SmartScreen 창이 뜹니다.
+zip을 풀고 `sunreeview\sunReeview.exe`를 실행합니다. SmartScreen 창이 뜹니다.
+`sunreeview-cli.exe`는 검사용 콘솔 실행 파일입니다. 사용자는 쓰지 않습니다.
 
 1. "추가 정보"를 누릅니다.
 2. 나타나는 "실행" 버튼을 누릅니다.
@@ -64,7 +66,7 @@ zip을 풀고 `sunreeview\sunreeview.exe`를 실행합니다. SmartScreen 창이
 
 ### Linux
 
-압축을 풀고 `./sunreeview/sunreeview`를 실행합니다. 경고 대화상자는 없습니다.
+압축을 풀고 `./sunreeview/sunreeview-cli`를 실행합니다. 경고 대화상자는 없습니다.
 
 ## 체크섬 확인
 
@@ -98,4 +100,6 @@ Get-FileHash .\sunreeview-0.1.0-windows-x86_64.zip -Algorithm SHA256
 
 - 서명과 공증이 없습니다. 서명 인증서는 소유자의 결정이 필요합니다.
 - 번들 실행은 CI로만 확인합니다. Windows는 이 Mac에서 실행하지 못했습니다.
+- Windows 창 모드(WebView2, pythonnet 포함)는 CI에서 `/health`까지만 봅니다. 창은 사람이 확인해야 합니다.
+- macOS 앱은 이 Mac(Apple Silicon, macOS 14)에서 열어 가져오기와 학습까지 확인했습니다.
 - `pywebview` 창은 실기로 확인하지 않았습니다(점검표 1절).

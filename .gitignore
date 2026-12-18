@@ -22,3 +22,6 @@ htmlcov/
 
 # Claude Code local settings (may contain secrets)
 .claude/settings.local.json
+
+# Local copy of the built app for the owner (see docs/release)
+dist-local/

@@ -1,0 +1,97 @@
+"""Log file and safe standard streams for the windowed app.
+
+A double-clicked app has no console. On Windows ``sys.stdout`` and ``sys.stderr`` are ``None``
+then (uvicorn calls ``sys.stderr.isatty()`` at start and would crash), and on macOS the output
+goes nowhere anybody reads. ``ensure_std_streams`` gives the process working streams, and
+``setup_file_log`` writes the ``sunreeview`` loggers and the stream text to
+``<data folder>/logs/app.log`` (rotated, owner only).
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import sys
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+LOG_DIR_NAME = "logs"
+LOG_FILE_NAME = "app.log"
+MAX_LOG_BYTES = 512 * 1024
+LOG_BACKUPS = 2
+STREAM_LOGGER = "sunreeview.stdio"
+_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+class _LfRotatingFileHandler(RotatingFileHandler):
+    """Rotating log file that always ends lines with LF (Windows would write CR LF)."""
+
+    def _open(self):  # type: ignore[no-untyped-def]
+        return open(self.baseFilename, self.mode, encoding=self.encoding, newline="\n")
+
+
+class LogStream(io.TextIOBase):
+    """A text stream that turns every written line into one log record."""
+
+    def __init__(self, logger: logging.Logger, level: int) -> None:
+        self._logger = logger
+        self._level = level
+        self._pending = ""
+
+    def writable(self) -> bool:
+        return True
+
+    def isatty(self) -> bool:
+        return False
+
+    def write(self, text: str) -> int:
+        self._pending += text
+        *lines, self._pending = self._pending.split("\n")
+        for line in lines:
+            if line.strip():
+                self._logger.log(self._level, "%s", line.rstrip())
+        return len(text)
+
+    def flush(self) -> None:
+        if self._pending.strip():
+            self._logger.log(self._level, "%s", self._pending.rstrip())
+        self._pending = ""
+
+
+def ensure_std_streams() -> None:
+    """Replace a missing ``sys.stdout`` or ``sys.stderr`` with a stream that logs its text."""
+    logger = logging.getLogger(STREAM_LOGGER)
+    if sys.stdout is None:
+        sys.stdout = LogStream(logger, logging.INFO)  # type: ignore[unreachable]
+    if sys.stderr is None:
+        sys.stderr = LogStream(logger, logging.WARNING)  # type: ignore[unreachable]
+
+
+def log_path(data_dir: Path) -> Path:
+    return data_dir / LOG_DIR_NAME / LOG_FILE_NAME
+
+
+def setup_file_log(data_dir: Path) -> Path | None:
+    """Log to ``logs/app.log`` in the data folder. Returns the path, or None if it fails.
+
+    Only the ``sunreeview`` loggers are routed there. The call is safe to repeat: the handler
+    is added once per file. A log that cannot be written never stops the app.
+    """
+    path = log_path(data_dir)
+    root = logging.getLogger("sunreeview")
+    root.addHandler(logging.NullHandler())  # nobody sees the "no handler" notice
+    for handler in root.handlers:
+        if getattr(handler, "baseFilename", None) == str(path):
+            return path
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        handler = _LfRotatingFileHandler(
+            path, maxBytes=MAX_LOG_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
+        )
+    except OSError:
+        return None
+    handler.setFormatter(logging.Formatter(_FORMAT))
+    root.addHandler(handler)
+    if root.level == logging.NOTSET:
+        root.setLevel(logging.INFO)
+    return path

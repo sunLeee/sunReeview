@@ -7,8 +7,10 @@ The executable is a black box. Standard library only, so it also runs on a CI ru
 no project environment. Steps, each printed as PASS or FAIL:
 
 1. ``--version`` prints ``sunreeview <version>``.
-2. ``serve --data-dir <empty> --launch-file <new> --print-port`` (``NO_WINDOW=1``) prints
-   ``PORT=<n>``; the launch URL is traded for a session cookie; ``GET /api/decks`` is empty.
+2. ``serve --data-dir <empty> --launch-file <new> --print-port`` (``NO_WINDOW=1``) gives the
+   port: ``PORT=<n>`` on stdout, or the port of the launch URL when the executable has no
+   stdout (a windowed Windows exe); the launch URL is traded for a session cookie;
+   ``GET /api/decks`` is empty.
 3. A copy of ``tests/fixtures/v18/v18-small.apkg`` is imported by path: 4 notes are added.
 4. Study: next card, both card frames (show answer), answer ``Good``, ``/api/stats`` says
    one answer today.
@@ -87,19 +89,29 @@ class Server:
             )
 
     def wait_for_port(self) -> None:
+        """Read the port from ``PORT=<n>`` on stdout or from the launch file, whichever comes."""
         deadline = time.monotonic() + PORT_DEADLINE
         first = ""
+        port: int | None = None
         while time.monotonic() < deadline:
             text = self.out_path.read_text(encoding="utf-8", errors="replace")
             if "\n" in text:
                 first = text.split("\n", 1)[0].strip()
+                match = re.fullmatch(r"PORT=(\d{1,5})", first)
+                port = int(match.group(1)) if match else None
                 break
-            if self.proc.poll() is not None:
+            port = self._port_from_launch_file()
+            if port is not None or self.proc.poll() is not None:
                 break
             time.sleep(0.1)
-        match = re.fullmatch(r"PORT=(\d{1,5})", first)
-        check("first stdout line is PORT=<number>", match is not None, f"first line {first!r}")
-        self.port = int(match.group(1))  # type: ignore[union-attr]
+        check("the port is on stdout (PORT=<n>) or in the launch file", port is not None, first)
+        self.port = port  # type: ignore[assignment]
+
+    def _port_from_launch_file(self) -> int | None:
+        try:
+            return urlsplit(self.launch_file.read_text(encoding="utf-8").strip()).port
+        except (OSError, ValueError):
+            return None
 
     def request(
         self, method: str, path: str, *, body: bytes | None = None, json_body: object = None

@@ -36,10 +36,10 @@ jobs:
         include:
           - os: macos-latest
             label: macos-arm64
-            archive: tar.gz
+            archive: app-zip
           - os: macos-15-intel
             label: macos-x86_64
-            archive: tar.gz
+            archive: app-zip
           - os: windows-latest
             label: windows-x86_64
             archive: zip
@@ -82,17 +82,21 @@ jobs:
 
       # Same script and options as packaging.yml, without --probe: the probe adds a second
       # executable that must not ship. The script starts the bundle headless and needs /health.
+      # On macOS, --app also makes dist/sunReeview.app and sunReeview-<version>-macos-<arch>.zip
+      # (ditto). That zip is the macOS release file; the folder is only checked, not shipped.
       - name: Build the onedir bundle
-        run: >
-          uv run --no-sync python packaging/build.py
-          --keep --install tzdata --out-dir build-output
+        shell: bash
+        run: |
+          flags=""
+          if [ "$RUNNER_OS" = "macOS" ]; then flags="--app"; fi
+          uv run --no-sync python packaging/build.py $flags --keep --install tzdata --out-dir build-output
 
-      - name: Smoke test (--version of the bundled executable)
+      - name: Smoke test (--version of the console executable of the bundle)
         shell: bash
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          exe="build-output/dist/sunreeview/sunreeview"
+          exe="build-output/dist/sunreeview/sunreeview-cli"
           if [ "$RUNNER_OS" = "Windows" ]; then exe="${exe}.exe"; fi
           actual=$("$exe" --version | tr -d '\r')
           echo "got: ${actual}"
@@ -111,7 +115,9 @@ jobs:
         run: |
           mkdir -p release-files
           name="sunreeview-${VERSION}-${LABEL}"
-          if [ "$ARCHIVE" = "zip" ]; then
+          if [ "$ARCHIVE" = "app-zip" ]; then
+            cp build-output/dist/sunReeview-"${VERSION}"-macos-*.zip "release-files/sunReeview-${VERSION}-${LABEL}.zip"
+          elif [ "$ARCHIVE" = "zip" ]; then
             (cd build-output/dist && uv run --no-project python -m zipfile -c "$GITHUB_WORKSPACE/release-files/${name}.zip" sunreeview)
           else
             tar -C build-output/dist -czf "release-files/${name}.tar.gz" sunreeview

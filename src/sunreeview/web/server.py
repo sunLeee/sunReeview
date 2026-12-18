@@ -34,8 +34,10 @@ from sunreeview.store.contentrepo import RepoFormatError, RepoPathError
 from sunreeview.store.fsutil import O_BINARY, replace_file
 from sunreeview.web.app import create_app
 from sunreeview.web.backend import StudyBackend
-from sunreeview.web.instance import InstanceLock, app_data_dir
+from sunreeview.web.instance import InstanceLock, app_data_dir, request_focus
 from sunreeview.web.security import LOOPBACK_HOST, SecurityPolicy
+
+logger = logging.getLogger(__name__)
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -413,12 +415,16 @@ def _serve(
 
 
 def _announce_running_instance(lock: InstanceLock) -> None:
+    """Tell the user an instance runs and ask its window to come forward."""
+    focused = request_focus(lock.data_dir)
     info = lock.read_info()
     if info is None:
-        print(catalog.get("serve.already_starting"), file=sys.stderr)
-        return
-    url = f"http://{LOOPBACK_HOST}:{info['port']}/"
-    print(catalog.get("serve.already_running", pid=info.get("pid"), url=url), file=sys.stderr)
+        message = catalog.get("serve.already_starting")
+    else:
+        url = f"http://{LOOPBACK_HOST}:{info['port']}/"
+        message = catalog.get("serve.already_running", pid=info.get("pid"), url=url)
+    logger.info("second start: %s (focus request written: %s)", message, focused)
+    print(message, file=sys.stderr)
 
 
 def _install_signal_handlers(stop: threading.Event) -> None:

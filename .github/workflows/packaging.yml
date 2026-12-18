@@ -89,9 +89,14 @@ jobs:
       # bundle. tzdata and zstandard are only probed by the spike build: tzdata is a Windows-only
       # dependency, and zstandard is not an app dependency before Phase 3 (plan S3, H15). The
       # --require flags make a bundle without them fail the build (the probe verdict).
+      # On macOS, --app also builds sunReeview.app (windowed, Dock icon) and zips it with ditto.
+      # The windowed executable (macOS, Windows) is started headless too; it has no stdout, so
+      # the port is read from --launch-file.
       - name: Build the onedir bundle and run it headless (exit check 11)
+        shell: bash
         run: >
           uv run --no-sync python packaging/build.py
+          ${{ runner.os == 'macOS' && '--app' || '' }}
           --probe --keep
           --install tzdata --install zstandard
           --require-tzdata --require-zstandard
@@ -112,4 +117,12 @@ jobs:
       # Added after the headless exit check, not instead of it: the first run of the built
       # bundle (import, study one card, restart on the same data folder).
       - name: Smoke the bundle (first run, import, study, restart)
-        run: uv run --no-sync python scripts/smoke_bundle.py build-output/dist/sunreeview/sunreeview
+        run: uv run --no-sync python scripts/smoke_bundle.py build-output/dist/sunreeview/sunreeview-cli
+
+      - name: Upload the macOS app
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sunReeview-app-${{ matrix.os }}
+          path: build-output/dist/sunReeview-*.zip
+          if-no-files-found: warn

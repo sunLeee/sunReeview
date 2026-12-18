@@ -5,6 +5,34 @@
 - Python 3.11 이상과 [uv](https://docs.astral.sh/uv/)입니다.
 - macOS에서 확인했습니다. Linux는 시험만 돌렸습니다. Windows는 CI로만 확인합니다.
 
+## 앱으로 설치 (더블클릭)
+
+터미널이 필요 없는 방법입니다. 선생님이 알려 준 GitHub 릴리스에서 파일을 받습니다.
+
+### macOS
+
+1. `sunReeview-<버전>-macos-<arm64 또는 x86_64>.zip`을 받아 풉니다.
+2. `sunReeview.app`을 응용 프로그램 폴더로 옮깁니다.
+3. 더블클릭합니다. 창이 열리고 서버는 저절로 시작됩니다.
+
+앱에 서명이 없어서 처음에는 "열 수 없습니다"가 나옵니다.
+앱을 우클릭하고 "열기"를 고른 뒤 대화상자에서 다시 "열기"를 누릅니다.
+창을 닫으면 앱이 완전히 끝납니다. 이미 열려 있을 때 다시 실행하면 그 창이 앞으로 옵니다.
+
+### Windows
+
+1. `sunReeview-<버전>-windows-x86_64.zip`을 받아 풉니다.
+2. 폴더 안의 `sunReeview.exe`를 더블클릭합니다.
+3. SmartScreen이 뜨면 "추가 정보"에서 "실행"을 누릅니다.
+
+창에는 Microsoft Edge WebView2가 필요합니다. 없으면 기본 웹 브라우저로 열립니다.
+Windows 앱은 아직 사람이 직접 확인하지 못했습니다.
+
+### 문제가 생기면
+
+오류는 데이터 폴더의 `logs/app.log`에 남습니다. 문의할 때 이 파일을 함께 보내 주십시오.
+창 대신 브라우저가 열려도 앱은 같게 동작합니다.
+
 ## 소스에서 실행
 
 ```bash
@@ -26,15 +54,24 @@ uv run sunreeview
 ```
 
 `pywebview`가 없거나 창이 열리지 않으면 시스템 브라우저로 열립니다.
-창 모드는 아직 사람이 확인하지 못했습니다.
+macOS에서는 창 모드로 가져오기와 학습까지 확인했습니다.
 
 ## 실행 파일로 묶기
 
-PyInstaller onedir 묶음을 만들 수 있습니다. 내려받을 배포 파일은 아직 없습니다.
+PyInstaller로 묶습니다. 결과는 `dist/sunreeview` 폴더입니다.
+macOS와 Windows에서는 더블클릭하는 창 모드 실행 파일 `sunReeview`가 들어 있습니다.
+콘솔용 `sunreeview-cli`는 검사와 `--version`에 씁니다.
 
 ```bash
 uv sync --group build --extra desktop
 uv run --no-sync python packaging/build.py
+```
+
+macOS에서 `--app`을 더하면 `dist/sunReeview.app`과 배포용 zip도 만듭니다.
+zip은 `ditto -c -k --keepParent`로 만듭니다. 아이콘은 `packaging/make_icons.py`가 만듭니다.
+
+```bash
+uv run --no-sync python packaging/build.py --app --out-dir /tmp/sr-build
 ```
 
 ## 자주 쓰는 옵션
@@ -56,8 +93,9 @@ uv run --no-sync python packaging/build.py
 
 | 운영체제 | 위치 |
 |---|---|
-| macOS | `~/Library/Application Support/sunreeview` |
+| macOS | `~/Library/Application Support/sunReeview` |
 | Windows | `%APPDATA%\sunreeview` |
 | Linux | `~/.local/share/sunreeview` (`XDG_DATA_HOME`가 있으면 그 아래) |
 
+앱의 로그는 이 폴더의 `logs/app.log`입니다.
 학습 기록은 이 폴더에 덧붙이기만 합니다. 폴더를 통째로 복사하면 백업이 됩니다.

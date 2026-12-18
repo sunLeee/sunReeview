@@ -9,9 +9,14 @@ Steps:
    the scan then fails).
 2. NOTICE is generated with scripts/gen_notice.py and bundled together with LICENSE.
 3. ``pyinstaller packaging/sunreeview.spec`` builds an onedir bundle (onefile does not exist).
+   It holds ``sunreeview-cli`` (console) and, on macOS and Windows, the windowed ``sunReeview``
+   that a user double-clicks. ``--app`` (macOS) also makes ``dist/sunReeview.app`` and the
+   ``sunReeview-<version>-macos-<arch>.zip`` for release (``ditto -c -k --keepParent``).
 4. The bundle is measured (size, file count), scanned for what must not be in it (anki, aqt,
    merge3, a git binary, dev-group packages such as pytest or yaml), started with
-   ``NO_WINDOW=1`` three times to time ``/health``. The optional probe executable reports
+   ``NO_WINDOW=1`` three times to time ``/health``. The port is read from ``PORT=<n>`` on
+   stdout or, for a windowed executable that has no stdout, from the URL in ``--launch-file``.
+   The optional probe executable reports
    sqlite3, the schema files, tzdata and zstandard inside the frozen bundle, and the verdict
    fails when one of them does not work (tzdata and zstandard only when installed or required).
 
@@ -27,6 +32,7 @@ import argparse
 import json
 import os
 import platform
+import plistlib
 import queue
 import shutil
 import signal
@@ -36,13 +42,18 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC = REPO_ROOT / "packaging" / "sunreeview.spec"
-APP_NAME = "sunreeview"
+BUNDLE_DIR_NAME = "sunreeview"  # the onedir folder in dist/
+CLI_NAME = "sunreeview-cli"  # console executable: CI checks, --version
+WINDOW_NAME = "sunReeview"  # windowed executable (macOS, Windows) and the .app
+APP_BUNDLE_NAME = "sunReeview.app"
 # Guess, not a measurement: an initial value with no evidence (plan 1.14, exit check 11).
 MAX_BUNDLE_MB = 250
 HEALTH_DEADLINE_SECONDS = 60.0
@@ -51,6 +62,7 @@ FORBIDDEN_NAMES = ("anki", "aqt", "_rsbridge", "merge3", "git", "git.exe")
 # imports yaml, for one). They are not in NOTICE, so they must not be in a bundle.
 DEV_ONLY_NAMES = ("_pytest", "pytest", "hypothesis", "yaml", "_yaml")
 OPTIONAL_PROBED = ("tzdata", "zstandard")
+NAME_PROBE = "sunreeview-probe"
 EXIT_FAIL = 1
 EXIT_TOO_BIG = 4
 
@@ -147,11 +159,25 @@ def scan_bundle(bundle: Path) -> dict[str, list[str]]:
     }
 
 
+def project_version() -> str:
+    data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return str(data["project"]["version"])
+
+
 def find_executable(bundle: Path, name: str) -> Path:
     exe = bundle / (name + (".exe" if sys.platform == "win32" else ""))
     if not exe.is_file():
         raise BuildError(f"executable not found: {exe}")
     return exe
+
+
+def port_from_launch_file(path: Path) -> int | None:
+    """The port in the launch URL, or None while the file is missing or unreadable."""
+    try:
+        port = urlsplit(path.read_text(encoding="utf-8").strip()).port
+    except (OSError, ValueError):
+        return None
+    return port
 
 
 def _read_lines(stream, lines: queue.Queue) -> None:
@@ -163,13 +189,19 @@ def _read_lines(stream, lines: queue.Queue) -> None:
 def start_once(
     exe: Path, data_dir: Path, deadline: float = HEALTH_DEADLINE_SECONDS
 ) -> dict[str, object]:
-    """Start the frozen app headless, wait for ``PORT=<n>`` and ``/health`` 200, then stop it."""
+    """Start the frozen app headless, find its port, wait for ``/health`` 200, then stop it.
+
+    The port comes from ``PORT=<n>`` on stdout or from the URL in the launch file, whichever
+    shows first: a windowed executable on Windows has no stdout.
+    """
+    launch_file = data_dir / "launch.url"  # must not exist: the server creates it
     env = {**os.environ, "NO_WINDOW": "1", "SUNREEVIEW_DATA_DIR": str(data_dir)}
     started = time.perf_counter()
     proc = subprocess.Popen(
-        [str(exe)],
+        [str(exe), "serve", "--launch-file", str(launch_file)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
         text=True,
         env=env,
     )
@@ -179,25 +211,34 @@ def start_once(
     try:
         port = None
         first_line = None
+        stdout_open = True
         while time.perf_counter() - started < deadline:
             try:
                 line = lines.get(timeout=0.2)
             except queue.Empty:
+                line = ""
                 if proc.poll() is not None:
                     result["error"] = f"process exited early with {proc.returncode}"
                     return result
-                continue
             if line is None:
-                result["error"] = "process closed stdout before printing PORT"
-                return result
-            if first_line is None:
-                first_line = line
-            if line.startswith("PORT="):
-                port = int(line.split("=", 1)[1])
+                stdout_open = False  # a windowed executable may have no stdout at all
+            elif line:
+                if first_line is None:
+                    first_line = line
+                if line.startswith("PORT="):
+                    port = int(line.split("=", 1)[1])
+                    result["port_source"] = "stdout"
+            if port is None:
+                port = port_from_launch_file(launch_file)
+                if port is not None:
+                    result["port_source"] = "launch-file"
+            if port is not None:
                 result["port_line_seconds"] = round(time.perf_counter() - started, 3)
                 break
+            if not stdout_open:
+                time.sleep(0.1)
         if port is None:
-            result["error"] = f"no PORT= line within {deadline}s (first line: {first_line!r})"
+            result["error"] = f"no port within {deadline}s (first line: {first_line!r})"
             return result
         result["first_line_is_port"] = first_line is not None and first_line.startswith("PORT=")
         url = f"http://127.0.0.1:{port}/health"
@@ -305,6 +346,10 @@ def build(args: argparse.Namespace) -> dict[str, object]:
         result["notice"] = f"not generated: {exc}"
     if args.probe:
         env["SUNREEVIEW_PACKAGING_PROBE"] = "1"
+    if args.app:
+        if sys.platform != "darwin":
+            raise BuildError("--app builds the macOS application bundle; this is not macOS")
+        env["SUNREEVIEW_BUILD_APP"] = "1"
 
     dist, work = out_dir / "dist", out_dir / "work"
     seconds = run(
@@ -326,14 +371,14 @@ def build(args: argparse.Namespace) -> dict[str, object]:
     )
     result["build_seconds"] = round(seconds, 1)
 
-    bundle = dist / APP_NAME
+    bundle = dist / BUNDLE_DIR_NAME
     size, count = dir_size(bundle)
     result["bundle_bytes"] = size
     result["bundle_mb"] = round(size / 1_000_000, 1)
     result["bundle_files"] = count
     result["scan"] = scan_bundle(bundle)
 
-    exe = find_executable(bundle, APP_NAME)
+    exe = find_executable(bundle, CLI_NAME)
     runs = []
     for _ in range(args.runs):
         data_dir = Path(tempfile.mkdtemp(prefix="sunreeview-data-", dir=out_dir))
@@ -343,9 +388,65 @@ def build(args: argparse.Namespace) -> dict[str, object]:
     result["start_health_seconds_first"] = times[0] if times else None
     result["start_health_seconds_median"] = round(statistics.median(times), 3) if times else None
 
+    # The windowed executable is what a user starts; it must serve the same way headless.
+    try:
+        window_exe = find_executable(bundle, WINDOW_NAME)
+    except BuildError:
+        window_exe = None
+    if window_exe is not None:
+        data_dir = Path(tempfile.mkdtemp(prefix="sunreeview-data-", dir=out_dir))
+        result["window_exe_run"] = start_once(window_exe, data_dir)
+
+    if args.app:
+        result["app"] = package_app(dist, out_dir)
+
     if args.probe:
-        result["probe"] = run_probe(find_executable(bundle, APP_NAME + "-probe"))
+        result["probe"] = run_probe(find_executable(bundle, NAME_PROBE))
     return result
+
+
+def package_app(dist: Path, out_dir: Path) -> dict[str, object]:
+    """Check ``dist/sunReeview.app`` and zip it with ``ditto`` (keeps links and permissions)."""
+    app = dist / APP_BUNDLE_NAME
+    if not app.is_dir():
+        raise BuildError(f"the application bundle was not built: {app}")
+    plist_path = app / "Contents" / "Info.plist"
+    with plist_path.open("rb") as handle:
+        plist = plistlib.load(handle)
+    version = project_version()
+    wrong = [
+        f"{key}={plist.get(key)!r}"
+        for key, want in (
+            ("CFBundleIdentifier", "app.sunreeview.desktop"),
+            ("CFBundleShortVersionString", version),
+            ("CFBundleExecutable", WINDOW_NAME),
+        )
+        if plist.get(key) != want
+    ]
+    if plist.get("NSHighResolutionCapable") is not True or not plist.get("LSMinimumSystemVersion"):
+        wrong.append("NSHighResolutionCapable or LSMinimumSystemVersion missing")
+    if plist.get("LSBackgroundOnly"):
+        wrong.append("LSBackgroundOnly is set: the app would have no Dock icon")
+    size, count = dir_size(app)
+    info: dict[str, object] = {
+        "plist_problems": wrong,
+        "app_mb": round(size / 1_000_000, 1),
+        "app_files": count,
+        "scan": scan_bundle(app / "Contents" / "MacOS"),
+    }
+    # Window mode needs pywebview inside the bundle; without it the app opens the browser.
+    info["pywebview"] = any(
+        d == "webview" for _root, dirs, _files in os.walk(app / "Contents") for d in dirs
+    )
+    machine = platform.machine()
+    zip_path = dist / f"sunReeview-{version}-macos-{machine}.zip"
+    run(["ditto", "-c", "-k", "--keepParent", str(app), str(zip_path)], timeout=600)
+    info["zip"] = zip_path.name
+    info["zip_mb"] = round(zip_path.stat().st_size / 1_000_000, 1)
+    # The .app starts the same executable; start it once from inside the bundle.
+    data_dir = Path(tempfile.mkdtemp(prefix="sunreeview-data-", dir=out_dir))
+    info["start"] = start_once(app / "Contents" / "MacOS" / WINDOW_NAME, data_dir)
+    return info
 
 
 def problems(
@@ -364,6 +465,19 @@ def problems(
     runs = result.get("start_runs", [])
     if not runs or not all(r.get("ok") for r in runs):  # type: ignore[union-attr]
         found.append("the bundle did not start and answer /health 200 in every run")
+    window_run = result.get("window_exe_run")
+    if window_run is not None and not window_run.get("ok"):  # type: ignore[union-attr]
+        found.append(f"the windowed executable did not serve /health: {window_run}")
+    app = result.get("app")
+    if app is not None:
+        if app["plist_problems"]:  # type: ignore[index]
+            found.append(f"Info.plist of the .app: {app['plist_problems']}")  # type: ignore[index]
+        if not app["pywebview"]:  # type: ignore[index]
+            found.append("pywebview is not in the .app (build with the desktop extra)")
+        if not app["start"].get("ok"):  # type: ignore[index]
+            found.append(f"the .app executable did not serve /health: {app['start']}")  # type: ignore[index]
+        if app["scan"]["forbidden"] or app["scan"]["dev_only"]:  # type: ignore[index]
+            found.append(f"forbidden files in the .app: {app['scan']}")  # type: ignore[index]
     scan = result["scan"]
     if scan["forbidden"]:  # type: ignore[index]
         found.append(f"forbidden files in the bundle: {scan['forbidden']}")  # type: ignore[index]
@@ -415,6 +529,11 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         metavar="PKG",
         help="extra package for the build venv, for example tzdata (repeatable)",
+    )
+    parser.add_argument(
+        "--app",
+        action="store_true",
+        help="macOS: also build dist/sunReeview.app and the release zip made with ditto",
     )
     parser.add_argument("--probe", action="store_true", help="add the sunreeview-probe executable")
     parser.add_argument("--runs", type=int, default=3, help="headless start measurements")

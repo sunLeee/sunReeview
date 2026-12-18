@@ -26,6 +26,7 @@ else:
 DATA_DIR_ENV = "SUNREEVIEW_DATA_DIR"
 LOCK_NAME = "instance.lock"
 INFO_NAME = "instance.json"
+FOCUS_NAME = "focus.request"
 
 
 def app_data_dir(env: Mapping[str, str] | None = None, platform: str | None = None) -> Path:
@@ -40,12 +41,37 @@ def app_data_dir(env: Mapping[str, str] | None = None, platform: str | None = No
         return Path(override)
     home = Path(env.get("HOME") or env.get("USERPROFILE") or Path.home())
     if platform == "darwin":
-        return home / "Library" / "Application Support" / "sunreeview"
+        # The folder name of the app bundle. The default macOS volume ignores case, so an
+        # older "sunreeview" folder is the same folder.
+        return home / "Library" / "Application Support" / "sunReeview"
     if platform == "win32":
         base = env.get("APPDATA")
         return (Path(base) if base else home / "AppData" / "Roaming") / "sunreeview"
     xdg = env.get("XDG_DATA_HOME")
     return (Path(xdg) if xdg else home / ".local" / "share") / "sunreeview"
+
+
+def request_focus(data_dir: Path) -> bool:
+    """Ask the running instance to bring its window forward. True when the request was written.
+
+    A second start has no launch value (it is one-time and belongs to the first run), so it
+    cannot open the running server. It leaves a marker file in the owner-only data folder
+    instead; the running window reads it with ``take_focus_request``.
+    """
+    try:
+        (data_dir / FOCUS_NAME).write_text("1\n", encoding="utf-8", newline="\n")
+    except OSError:
+        return False
+    return True
+
+
+def take_focus_request(data_dir: Path) -> bool:
+    """True once for each ``request_focus`` call; the marker is removed."""
+    try:
+        (data_dir / FOCUS_NAME).unlink()
+    except OSError:
+        return False
+    return True
 
 
 class InstanceLock:

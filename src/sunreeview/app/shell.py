@@ -10,6 +10,7 @@ window closes, the server stops. ``NO_WINDOW=1`` opens nothing.
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 import threading
 from dataclasses import dataclass
@@ -21,15 +22,20 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from sunreeview import catalog
-from sunreeview.app import paths
+from sunreeview.app import applog, paths
 from sunreeview.app.sync_boot import wire_sync
 from sunreeview.web import server
 from sunreeview.web.backend import StudyBackend
+from sunreeview.web.instance import take_focus_request
 from sunreeview.web.security import SecurityPolicy
 
 EXIT_ERROR = 1
 LOCAL_BACKEND_MODULE = "sunreeview.app.local_backend"
 WINDOW_TITLE = "sunReeview"
+WINDOW_WIDTH = 1100
+WINDOW_HEIGHT = 780
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -87,6 +93,7 @@ def make_backend_factory(state: ShellState):  # noqa: ANN201 - returns a zero-ar
         try:
             return LocalBackend(state.data_dir)
         except Exception as exc:  # report once, readable; the process exits with an error
+            logger.exception("the data folder could not be opened")
             print(catalog.get("shell.backend_failed", reason=str(exc)), file=sys.stderr)
             raise SystemExit(EXIT_ERROR) from exc
 
@@ -129,6 +136,7 @@ def run_serve(args: argparse.Namespace) -> int:
         # --media-dir is the skeleton mode: serve that folder under /media/, no study backend.
         return server.serve(**common)
     paths.ensure_data_dir(data_dir)
+    applog.setup_file_log(data_dir)
     state = ShellState(data_dir=data_dir)
     return server.serve(
         **common,
@@ -139,25 +147,102 @@ def run_serve(args: argparse.Namespace) -> int:
     )
 
 
+def _webview2_registered() -> bool:  # pragma: no cover - Windows only
+    import winreg
+
+    guid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    places = (
+        (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{guid}"),
+        (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{guid}"),
+        (winreg.HKEY_CURRENT_USER, rf"Software\Microsoft\EdgeUpdate\Clients\{guid}"),
+    )
+    for hive, key in places:
+        try:
+            with winreg.OpenKey(hive, key) as handle:
+                version, _kind = winreg.QueryValueEx(handle, "pv")
+        except OSError:
+            continue
+        if version and version != "0.0.0.0":
+            return True
+    return False
+
+
+def webview2_installed() -> bool:
+    """True when the Edge WebView2 runtime that pywebview needs on Windows is registered.
+
+    A false negative only sends the user to the browser fallback, so the check is lenient: any
+    registered version other than 0.0.0.0 counts. Not Windows: always True.
+    """
+    return sys.platform != "win32" or _webview2_registered()
+
+
+def _open_browser(
+    policy: SecurityPolicy, data_dir: Path, stop: threading.Event, thread: threading.Thread
+) -> None:
+    """System browser path. A spent launch value cannot be recovered; it is logged and ends."""
+    try:
+        server._run_browser(policy, data_dir, stop, thread)
+    except RuntimeError:
+        logger.exception("the launch value was already used; closing the app")
+
+
+def _bring_forward(window: Any) -> None:
+    """Show the window above the others (a second start asked for it)."""
+    for name in ("restore", "show"):
+        try:
+            getattr(window, name)()
+        except Exception:  # an older pywebview, or the window is closing
+            logger.debug("window.%s is not available", name, exc_info=True)
+    try:
+        window.on_top = True
+        window.on_top = False  # on top once, not for good
+    except Exception:
+        logger.debug("window.on_top is not available", exc_info=True)
+
+
+def _close_window_ourselves(window: Any) -> bool:
+    """Handler of the closing event on macOS. Cancels the close and destroys the window.
+
+    Cmd+Q and the Dock menu make Cocoa call ``exit()`` right after the window agrees to
+    close, which skips the end of ``serve`` (final sync, lock release). Destroying the window
+    from our own thread ends ``webview.start()`` normally instead. Returns False: cancel.
+    """
+    threading.Thread(target=window.destroy, name="sunreeview-window-close", daemon=True).start()
+    return False
+
+
 def run_window(
     policy: SecurityPolicy, data_dir: Path, stop: threading.Event, thread: threading.Thread
 ) -> None:
     """Show the app in a pywebview window; fall back to the system browser.
 
     The window is shown on the main thread. Closing it ends this function and so the server.
-    A stop signal or a dead server closes the window.
+    A stop signal or a dead server closes the window. A second start of the app leaves a
+    focus request in the data folder; the window comes forward when it sees one.
     """
     try:
         import webview  # type: ignore[import-not-found]
     except ImportError:
-        server._run_browser(policy, data_dir, stop, thread)
+        logger.warning("pywebview is not installed; using the system browser")
+        _open_browser(policy, data_dir, stop, thread)
+        return
+    if not webview2_installed():
+        logger.warning("the WebView2 runtime is missing; using the system browser")
+        print(catalog.get("shell.window_fallback"), file=sys.stderr)
+        _open_browser(policy, data_dir, stop, thread)
         return
     try:
-        window = webview.create_window(WINDOW_TITLE, policy.launch_url(), width=1100, height=780)
+        window = webview.create_window(
+            WINDOW_TITLE, policy.launch_url(), width=WINDOW_WIDTH, height=WINDOW_HEIGHT
+        )
         done = threading.Event()
+        if sys.platform == "darwin":
+            window.events.closing += lambda: _close_window_ourselves(window)
 
         def watch() -> None:
             while not done.is_set() and not stop.is_set() and thread.is_alive():
+                if take_focus_request(data_dir):
+                    _bring_forward(window)
                 done.wait(0.2)
             if not done.is_set():
                 try:
@@ -167,11 +252,14 @@ def run_window(
 
         threading.Thread(target=watch, name="sunreeview-window-watch", daemon=True).start()
         try:
-            webview.start()
+            # On Windows the Edge engine is named so that pywebview raises instead of falling
+            # back to the old Internet Explorer engine, which cannot show this app.
+            webview.start(gui="edgechromium" if sys.platform == "win32" else None)
         finally:
             done.set()
     except Exception:
         # No GUI backend (for example a missing system library). The launch value may be
         # spent; the browser path asks the policy again and fails only if it is expired.
+        logger.exception("the app window failed; using the system browser")
         print(catalog.get("shell.window_fallback"), file=sys.stderr)
-        server._run_browser(policy, data_dir, stop, thread)
+        _open_browser(policy, data_dir, stop, thread)

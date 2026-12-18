@@ -21,7 +21,7 @@ def test_second_lock_is_refused_until_the_first_is_released(tmp_path: Path) -> N
 def test_app_data_dir_per_platform(tmp_path: Path) -> None:
     home = str(tmp_path)
     assert app_data_dir({"HOME": home}, "darwin") == (
-        tmp_path / "Library" / "Application Support" / "sunreeview"
+        tmp_path / "Library" / "Application Support" / "sunReeview"
     )
     assert app_data_dir({"HOME": home}, "linux") == tmp_path / ".local" / "share" / "sunreeview"
     assert app_data_dir({"HOME": home, "XDG_DATA_HOME": "/x"}, "linux") == Path("/x/sunreeview")
