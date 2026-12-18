@@ -17,6 +17,8 @@
       banner: "읽기 전용 화면입니다. 모든 값은 학습자의 자기 보고 기록입니다. 기준일 {asof}, 오늘 {today}.",
       "banner.none": "읽기 전용 화면입니다. 모든 값은 학습자의 자기 보고 기록입니다. 오늘 {today}.",
       loading: "불러오는 중...", error: "화면을 불러오지 못했습니다.", back: "← 학습자 목록",
+      "off.body": "선생님 모드가 꺼져 있습니다. 설정에서 records 저장소를 입력해 켜세요.",
+      "off.open": "설정 열기",
       "state.syncing": "동기화 중", "state.sharing_paused": "공유 중지", "state.unknown": "알 수 없음",
       "state.pending": "승인 대기", "state.consent_outdated": "동의 갱신 필요", "state.erased": "삭제됨",
       "state.paused": "중지", "state.no_consent": "동의 대기", "state.profile_error": "프로필 오류",
@@ -106,6 +108,8 @@
       banner: "Read-only. Every value is self-reported by learners. As of {asof}, today {today}.",
       "banner.none": "Read-only. Every value is self-reported by learners. Today {today}.",
       loading: "Loading...", error: "Could not load this screen.", back: "← Learners",
+      "off.body": "Teacher mode is off. Turn it on in the settings with the records repository.",
+      "off.open": "Open settings",
       "state.syncing": "Syncing", "state.sharing_paused": "Sharing paused", "state.unknown": "Unknown",
       "state.pending": "Pending", "state.consent_outdated": "Consent outdated", "state.erased": "Erased",
       "state.paused": "Paused", "state.no_consent": "Awaiting consent", "state.profile_error": "Profile error",
@@ -256,8 +260,12 @@
 
   function get(path) {
     return fetch(path, { credentials: "same-origin" }).then(function (r) {
-      if (!r.ok) { throw new Error("http " + r.status); }
-      return r.json();
+      if (r.ok) { return r.json(); }
+      return r.json().catch(function () { return {}; }).then(function (body) {
+        var error = new Error("http " + r.status);
+        error.code = body && body.error;
+        throw error;
+      });
     });
   }
 
@@ -410,12 +418,19 @@
   }
 
   function loading() { main.replaceChildren(h("p", { class: "loading" }, t("loading"))); }
-  function failed() {
+  function failed(error) {
+    if (error && error.code === "ops_not_enabled") {
+      main.replaceChildren(h("div", { class: "notice warn", role: "status" },
+        h("p", {}, t("off.body")),
+        h("p", {}, h("a", { class: "btn", href: "/#/settings" }, t("off.open")))));
+      return;
+    }
     main.replaceChildren(h("div", { class: "notice error", role: "alert" }, h("p", {}, t("error"))));
   }
 
   function warningsBlock(list) {
-    return (list || []).map(function (w) { return h("div", { class: "notice warn", role: "status" }, h("p", {}, t("warn." + w))); });
+    // One element: replaceChildren would print an array as "[object HTMLDivElement]".
+    return h("div", {}, (list || []).map(function (w) { return h("div", { class: "notice warn", role: "status" }, h("p", {}, t("warn." + w))); }));
   }
 
   function viewList() {

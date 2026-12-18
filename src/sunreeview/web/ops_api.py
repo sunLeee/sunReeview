@@ -31,6 +31,11 @@ from sunreeview.web.study_api import INTERNAL_ERROR_TEXT, STATIC_DIR, json_error
 
 OPS_PAGE = "/ops"
 _PAGE_TYPE = "text/html; charset=utf-8"
+OPS_OFF_TEXT = "The teacher mode is not turned on."
+
+
+class OpsNotEnabled(Exception):
+    """The teacher mode is off: the routes answer ``ops_not_enabled`` (the screen explains it)."""
 
 
 class MirrorLike(Protocol):
@@ -95,6 +100,8 @@ class OpsApi:
                 return json_error("bad_request", "This route takes no parameters.", 400)
             try:
                 return await handler(request)
+            except OpsNotEnabled:
+                return json_error("ops_not_enabled", OPS_OFF_TEXT, 409)
             except Exception:
                 self._logger.exception("ops route failed: %s", request.url.path)
                 return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)

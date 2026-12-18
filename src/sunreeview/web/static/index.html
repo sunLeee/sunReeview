@@ -12,6 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='4.6'%20fill='%23fde68a'/%3E%3Cg%20fill='none'%20stroke='%23fde68a'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6.6%2012.6A10%2010%200%200%201%2025.4%2012.6M26.6%209.3L25.4%2012.6L22.4%2010.8'/%3E%3Cpath%20d='M25.4%2019.4A10%2010%200%200%201%206.6%2019.4M5.4%2022.7L6.6%2019.4L9.6%2021.2'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/decks_manage.css">
+  <link rel="stylesheet" href="/static/course.css">
 </head>
 <body>
   <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
@@ -139,6 +140,51 @@
           </div>
           <a class="btn" href="/sync" data-i18n="settings.syncOpen">Open sync</a>
         </div>
+        <section class="setting-block" id="course-block" aria-labelledby="course-title">
+          <div class="setting-label" id="course-title" data-course-text="courseTitle">Connect a course</div>
+          <div class="setting-hint" data-course-text="courseHint"></div>
+          <p class="course-status" id="course-status" role="status"></p>
+          <div class="field">
+            <label for="course-repo" data-course-text="repoLabel">Repository</label>
+            <input type="text" id="course-repo" class="input" autocomplete="off" spellcheck="false"
+                   maxlength="140" placeholder="owner/name" aria-describedby="course-error">
+          </div>
+          <div class="field" id="course-client-field" hidden>
+            <label for="course-client" data-course-text="clientLabel">Client ID</label>
+            <input type="text" id="course-client" class="input" autocomplete="off" spellcheck="false"
+                   maxlength="64" aria-describedby="course-client-hint course-error">
+            <p class="setting-hint" id="course-client-hint" data-course-text="clientHint"></p>
+          </div>
+          <p class="field-error" id="course-error" role="alert" hidden></p>
+          <div class="row">
+            <button type="button" class="btn primary" id="course-save" data-course-text="save">Save</button>
+            <a class="btn" href="/sync" id="course-open-sync" hidden data-course-text="openSync">Open sync</a>
+          </div>
+        </section>
+        <section class="setting-block" id="ops-block" aria-labelledby="ops-title">
+          <div class="setting-label" id="ops-title" data-course-text="opsTitle">Teacher mode</div>
+          <div class="setting-hint" data-course-text="opsHint"></div>
+          <p class="course-status" id="ops-status" role="status"></p>
+          <div class="field">
+            <label for="ops-repo" data-course-text="opsRepoLabel">Records repository</label>
+            <input type="text" id="ops-repo" class="input" autocomplete="off" spellcheck="false"
+                   maxlength="140" placeholder="owner/name" aria-describedby="ops-error">
+          </div>
+          <div class="field">
+            <label for="ops-token" data-course-text="tokenLabel">GitHub token (optional)</label>
+            <input type="password" id="ops-token" class="input" autocomplete="off" spellcheck="false"
+                   maxlength="255" aria-describedby="ops-token-hint ops-error">
+            <p class="setting-hint" id="ops-token-hint" data-course-text="tokenHint"></p>
+            <p class="setting-hint" id="ops-token-state"></p>
+          </div>
+          <p class="field-error" id="ops-error" role="alert" hidden></p>
+          <div class="row">
+            <button type="button" class="btn primary" id="ops-save" data-course-text="opsOn">Turn on</button>
+            <button type="button" class="btn" id="ops-token-clear" hidden data-course-text="tokenClear">Delete token</button>
+            <button type="button" class="btn" id="ops-off" hidden data-course-text="opsOff">Turn off</button>
+            <a class="btn" href="/ops" id="ops-open" hidden data-course-text="opsOpen">Open operator screen</a>
+          </div>
+        </section>
       </div>
       <div class="dialog-actions">
         <button type="submit" class="btn" data-i18n="common.close">Close</button>
@@ -204,5 +250,6 @@
   <script src="/static/shortcuts.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/decks_manage.js"></script>
+  <script src="/static/course.js"></script>
 </body>
 </html>

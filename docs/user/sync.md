@@ -14,22 +14,27 @@
 
 ## 켜기 전에
 
-동기화는 운영자가 정한 두 값이 있어야 나타납니다. 운영자에게 값을 받습니다.
+동기화는 코스에 연결해야 나타납니다. 선생님에게 값 두 개를 받습니다.
 
-| 환경 변수 | 뜻 |
+| 값 | 뜻 |
 |---|---|
-| `SUNREEVIEW_GITHUB_CLIENT_ID` | 운영자의 GitHub OAuth App 클라이언트 id |
-| `SUNREEVIEW_OPERATOR_REPO` | 기록 저장소 `owner/name` |
+| 저장소 이름 | 기록 저장소 `owner/name` |
+| Client ID | 선생님의 GitHub OAuth App 공개 값 |
 
-두 값 중 하나라도 없으면 앱은 로컬 전용이고 요청을 하나도 보내지 않습니다.
+Client ID는 비밀번호가 아닙니다. 선생님이 앱을 나눠 줄 때 미리 넣어 두었다면 입력하지 않아도 됩니다.
+코스에 연결하기 전에는 앱이 로컬 전용이고 요청을 하나도 보내지 않습니다.
 
 ## 켜는 법
 
-1. 두 환경 변수를 설정하고 앱을 시작합니다.
-2. 설정 화면에서 "동기화 열기"를 누릅니다.
-3. GitHub 로그인(기기 코드)을 합니다. 화면의 코드를 GitHub 주소에 입력합니다.
+1. 설정을 엽니다. "코스 연결"에 선생님이 알려 준 저장소 이름을 입력하고 "저장"을 누릅니다.
+2. Client ID 칸이 보이면 선생님이 알려 준 값도 입력합니다. 앱을 다시 열 필요는 없습니다.
+3. "동기화 열기"를 누르고 GitHub 로그인(기기 코드)을 합니다. 화면의 코드를 GitHub 주소에 입력합니다.
 4. 공개 경고와 수집 항목 9개를 읽고 하나씩 확인합니다.
 5. "동의하고 동기화 켜기"를 누릅니다.
+
+저장소 이름은 `owner/name` 형식만 받습니다. 주소나 폴더 경로는 거부됩니다.
+다른 코스로 바꾸려면 먼저 동기화 화면에서 로그아웃합니다.
+환경 변수 `SUNREEVIEW_OPERATOR_REPO`와 `SUNREEVIEW_GITHUB_CLIENT_ID`가 있으면 그 값이 먼저 쓰이고 설정 화면에서는 바꿀 수 없습니다.
 
 처음 켤 때 기존 기록을 함께 보낼지 "지금부터만" 보낼지 고를 수 있습니다.
 
@@ -57,13 +62,8 @@ GitHub의 예약 실행이 늦어 검증과 병합까지 40분 이상 걸릴 수
 
 ## 운영자용
 
-```bash
-uv run sunreeview ops init-records-repo 새폴더 --records-repo OWNER/NAME --title "과정 이름"
-```
-
-- 폴더는 비어 있거나 없어야 합니다. 검증기 workflow와 `tools/validate.pyz`가 함께 만들어집니다.
-- 만든 폴더를 공개 저장소로 올립니다. 이 단계는 직접 합니다.
-- 대시보드는 읽기 전용입니다.
+선생님이 할 일은 [선생님 안내](teacher.md)에 있습니다.
+명령줄로 운영자 화면을 열 수도 있습니다.
 
 ```bash
 uv run sunreeview serve --ops --repo OWNER/NAME
@@ -71,6 +71,5 @@ uv run sunreeview serve --ops --records 로컬클론폴더
 ```
 
 - `--repo`는 공개 저장소를 앱 데이터 폴더에 받아 두고 `--refresh-minutes`(기본 30)마다 갱신합니다.
-- 대시보드의 "지금 검증 실행" 버튼은 검증 workflow를 바로 실행합니다. 환경 변수 `SUNREEVIEW_GITHUB_TOKEN`(범위 `repo`, `workflow`)이 필요합니다.
 - 기록 폴더를 직접 검사하려면 `uv run sunreeview verify 폴더 --level L1`을 씁니다.
 - 한 장 요약은 [프로필 P](../spec/profile-p.md)에 있습니다.

@@ -35,6 +35,9 @@ if notice and Path(notice).is_file():
 for schema_file in sorted((SRC / "sunreeview" / "schema").glob("*.json")):
     datas.append((str(schema_file), "sunreeview/schema"))
 
+# course_config.py reads course_defaults.json next to itself (the values a teacher may ship).
+datas.append((str(SRC / "sunreeview" / "app" / "course_defaults.json"), "sunreeview/app"))
+
 # The study screen is served from files next to the web modules (STATIC_DIR in
 # web/study_api.py is Path(__file__).parent / "static"), so the whole folder goes into the
 # bundle at the same relative place. Any new data folder of a package goes here too.

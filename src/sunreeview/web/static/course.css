@@ -1,0 +1,10 @@
+/* Course connection and teacher mode blocks of the settings dialog (course.js). */
+.setting-block {
+  display: grid; gap: var(--s2); padding: var(--s3) 0; border-top: 1px solid var(--border);
+}
+.setting-block .setting-label { margin: 0; }
+.course-status { margin: 0; font-size: var(--fs-sm); color: var(--text); }
+.course-status:empty { display: none; }
+.course-status.ok { font-weight: 600; }
+.setting-block .setting-hint { margin: 0; }
+.setting-block a.btn { text-decoration: none; }

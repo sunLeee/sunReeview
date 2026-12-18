@@ -10,6 +10,7 @@ window closes, the server stops. ``NO_WINDOW=1`` opens nothing.
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 import threading
 from dataclasses import dataclass
@@ -22,9 +23,10 @@ from starlette.routing import Route
 
 from sunreeview import catalog
 from sunreeview.app import paths
-from sunreeview.app.sync_boot import wire_sync
+from sunreeview.app.course_runtime import CourseRuntime
 from sunreeview.web import server
 from sunreeview.web.backend import StudyBackend
+from sunreeview.web.course_api import course_routes
 from sunreeview.web.security import SecurityPolicy
 
 EXIT_ERROR = 1
@@ -130,12 +132,19 @@ def run_serve(args: argparse.Namespace) -> int:
         return server.serve(**common)
     paths.ensure_data_dir(data_dir)
     state = ShellState(data_dir=data_dir)
+    # The course and the teacher mode are read from the data folder and can change while the
+    # app runs, so the sync screen and the operator routes are always mounted.
+    course = CourseRuntime(data_dir)
     return server.serve(
         **common,
         backend_factory=make_backend_factory(state),
-        extra_routes=state_routes(state),
+        extra_routes=[
+            *state_routes(state),
+            *course_routes(course, logger=logging.getLogger("sunreeview.web")),
+        ],
         window_runner=run_window,
-        sync_wiring=lambda backend: wire_sync(data_dir, backend),
+        sync_wiring=course.wire,
+        live_ops=course.ops,
     )
 
 
