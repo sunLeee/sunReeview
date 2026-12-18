@@ -328,7 +328,7 @@
   function stacked(parts, label) {
     var total = parts.reduce(function (a, p) { return a + p.value; }, 0);
     var w = 400;
-    var svg = s("svg", { class: "chart", viewBox: "0 0 " + w + " 26", role: "img", "aria-label": label });
+    var svg = s("svg", { class: "chart stack", viewBox: "0 0 " + w + " 26", role: "img", "aria-label": label });
     svg.append(svgTitle(label));
     if (total === 0) { svg.append(s("rect", { class: "f-empty", x: 0, y: 2, width: w, height: 20, rx: 4 })); return svg; }
     var x = 0;
@@ -359,7 +359,7 @@
     var max = 0;
     Object.keys(cal.cells).forEach(function (k) { max = Math.max(max, cal.cells[k]); });
     var w = 24 + cols * (cell + gap), ht = 7 * (cell + gap) + 4;
-    var svg = s("svg", { class: "chart", viewBox: "0 0 " + w + " " + ht, role: "img", "aria-label": t("s.calendar") });
+    var svg = s("svg", { class: "chart cal", viewBox: "0 0 " + w + " " + ht, role: "img", "aria-label": t("s.calendar") });
     svg.append(svgTitle(t("s.calendar")));
     var names = t("weekday").split(",");
     [0, 2, 4].forEach(function (r) {
@@ -610,7 +610,7 @@
       [t("k.devices"), d.devices.device_ids], [t("k.overlaps"), d.devices.overlaps]]));
 
     return h("div", {}, tiles,
-      h("br"), section(t("s.daily"), daily),
+      section(t("s.daily"), daily),
       section(t("s.calendar"), cal),
       h("section", { class: "grid2" },
         h("div", {}, h("h2", { class: "sec" }, t("s.buttons")), buttonsPanel),
@@ -658,7 +658,6 @@
           tile(c.visible + " / " + c.learners_total, t("c.visible")),
           tile(String(c.active_7d), t("c.active")),
           tile(String(hiddenN), t("c.hidden", { n: hiddenN }))),
-        h("br"),
         section(t("c.activity"), h("div", { class: "panel" }, bars(actBars, { label: t("c.activity"), w: 480, h: 110, cls: "f-accent" }))),
         section(t("c.inactive"), h("div", { class: "panel" }, inactive)),
         section(t("c.decks"), h("div", { class: "panel" }, table(null,

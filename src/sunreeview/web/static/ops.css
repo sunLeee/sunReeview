@@ -1,35 +1,48 @@
 /* sunReeview operator dashboard. Builds on style.css (colour variables, buttons). No inline style. */
 
+/* Heat ramp (low to high) and its fallback. The same four steps as stats.css, kept opaque. */
+:root {
+  --sr-heat-1: light-dark(#7f84ec, #5f63ee);
+  --sr-heat-2: light-dark(#6064e6, #7b7ff2);
+  --sr-heat-3: light-dark(#4f46e5, #9a9df8);
+  --sr-heat-4: light-dark(#3730a3, #c3c5fb);
+}
+@supports not (color: light-dark(#000, #fff)) {
+  :root { --sr-heat-1: #7f84ec; --sr-heat-2: #6064e6; --sr-heat-3: #4f46e5; --sr-heat-4: #3730a3; }
+  :root[data-theme="dark"] {
+    --sr-heat-1: #5f63ee; --sr-heat-2: #7b7ff2; --sr-heat-3: #9a9df8; --sr-heat-4: #c3c5fb;
+  }
+}
+
 body.ops { padding-bottom: 48px; }
-body.ops .topbar-in { max-width: 1120px; }
 .ops-tag {
-  font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  font-size: var(--fs-xs); font-weight: 700; padding: 2px 8px; border-radius: 999px;
   background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
 }
 .ops-banner {
-  max-width: 1120px; margin: 0 auto 8px; padding: 0 20px; color: var(--muted); font-size: 0.875rem;
+  max-width: 1120px; margin: 0 auto 8px; padding: 0 var(--s-20, 20px); color: var(--muted); font-size: var(--fs-sm);
 }
-main { max-width: 1120px; margin: 0 auto; padding: 8px 20px 0; outline: none; }
-main > section { margin-bottom: 28px; }
-h2.sec { margin: 0 0 12px; font-size: 1.1rem; }
+main { max-width: 1120px; margin: 0 auto; padding: 8px var(--s-20, 20px) 0; outline: none; }
+main section { margin-bottom: 28px; }
+h2.sec { margin: 0 0 var(--s2); font-size: var(--fs-lg); }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-12, 12px); margin-bottom: 28px; }
 .tile {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 14px 16px; box-shadow: var(--shadow);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel, 16px);
+  padding: var(--s-12, 12px) 16px; box-shadow: var(--shadow);
 }
-.tile .v { font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; }
-.tile .l { color: var(--muted); font-size: 0.85rem; }
+.tile .v { font-size: var(--fs-stat, 1.75rem); font-weight: 700; letter-spacing: -0.02em; }
+.tile .l { color: var(--muted); font-size: var(--fs-xs); }
 .panel {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel, 16px);
   padding: 16px; box-shadow: var(--shadow); overflow-x: auto;
 }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; margin-bottom: 28px; }
 
-table.t { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
-table.t caption { text-align: left; color: var(--muted); font-size: 0.85rem; padding-bottom: 6px; }
-table.t th, table.t td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
-table.t th { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+table.t { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+table.t caption { text-align: left; color: var(--muted); font-size: var(--fs-xs); padding-bottom: 6px; }
+table.t th, table.t td { padding: 8px var(--s-12, 12px); border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+table.t th { color: var(--muted); font-weight: 600; font-size: var(--fs-xs); }
 table.t td.n, table.t th.n { text-align: right; font-variant-numeric: tabular-nums; }
 table.t tbody tr.click { cursor: pointer; }
 table.t tbody tr.click:hover { background: var(--surface-2); }
@@ -39,7 +52,7 @@ a.rowlink { color: var(--text); font-weight: 600; text-decoration: none; }
 a.rowlink:hover, a.rowlink:focus-visible { text-decoration: underline; }
 
 .badge {
-  display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  display: inline-block; font-size: var(--fs-xs); font-weight: 700; padding: 2px 9px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
 }
 .badge.good { background: var(--good-bg); color: var(--good-fg); border-color: var(--good-bd); }
@@ -49,11 +62,15 @@ a.rowlink:hover, a.rowlink:focus-visible { text-decoration: underline; }
 
 .back { display: inline-block; margin-bottom: 10px; color: var(--muted); text-decoration: none; font-weight: 600; }
 .back:hover { color: var(--text); }
-.head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-.notice { margin-bottom: 12px; }
+.head { display: flex; align-items: center; gap: var(--s-12, 12px); flex-wrap: wrap; margin-bottom: var(--s-12, 12px); }
+.notice { margin-bottom: var(--s-12, 12px); }
 
-svg.chart { width: 100%; height: auto; display: block; }
-svg.chart text { fill: var(--muted); font-size: 10px; font-family: var(--font); }
+/* The panel scrolls sideways before the chart text gets unreadably small. */
+svg.chart { width: 100%; min-width: 560px; height: auto; display: block; }
+/* The calendar and the stacked bars carry no text, so they do not need the width. */
+svg.chart.cal, svg.chart.stack { min-width: 0; }
+svg.chart.cal { max-width: 460px; }
+svg.chart text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
 svg.chart .axis { stroke: var(--border); stroke-width: 1; }
 svg.chart .grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3; }
 .f-accent { fill: var(--accent); }
@@ -68,34 +85,42 @@ svg.chart .grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3;
 .f-mature { fill: var(--accent); }
 .f-susp { fill: var(--muted); }
 .f-empty { fill: var(--surface-2); stroke: var(--border); stroke-width: 0.5; }
-.f-h1 { fill: var(--accent); opacity: 0.3; }
-.f-h2 { fill: var(--accent); opacity: 0.55; }
-.f-h3 { fill: var(--accent); opacity: 0.8; }
-.f-h4 { fill: var(--accent); opacity: 1; }
+.f-h1 { fill: var(--sr-heat-1); }
+.f-h2 { fill: var(--sr-heat-2); }
+.f-h3 { fill: var(--sr-heat-3); }
+.f-h4 { fill: var(--sr-heat-4); }
 .f-late { fill: var(--warn-solid, var(--hard-solid)); }
-.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.82rem; color: var(--muted); margin-top: 6px; }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.legend { display: flex; gap: var(--s-12, 12px) var(--s-20, 20px); flex-wrap: wrap; font-size: var(--fs-xs); color: var(--muted); margin-top: 6px; }
+/* Swatches are shapes, not only colours. Circle = new, diamond = learning, square = review (the
+   study header). The answer buttons use four other shapes, passed and failed a square and a cross. */
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .legend i.f-again { background: var(--again-solid); }
 .legend i.f-hard { background: var(--hard-solid); }
 .legend i.f-good { background: var(--good-solid); }
 .legend i.f-easy { background: var(--easy-solid); }
-.legend i.f-new { background: var(--new); }
-.legend i.f-learn { background: var(--learn); }
+.legend i.f-new { background: var(--new); border-radius: 50%; }
+.legend i.f-learn { background: var(--learn); transform: rotate(45deg) scale(0.85); border-radius: 1px; }
 .legend i.f-young { background: var(--review); }
 .legend i.f-mature { background: var(--accent); }
 .legend i.f-susp { background: var(--muted); }
 .legend i.f-accent { background: var(--accent); }
 .legend i.f-pass { background: var(--good-solid); }
+.legend i.f-again, .legend i.f-accent { clip-path: polygon(20% 0, 50% 30%, 80% 0, 100% 20%, 70% 50%,
+  100% 80%, 80% 100%, 50% 70%, 20% 100%, 0 80%, 30% 50%, 0 20%); }
+.legend i.f-hard { clip-path: polygon(50% 4%, 100% 94%, 0 94%); }
+.legend i.f-good { border-radius: 50%; }
+.legend i.f-easy { clip-path: polygon(50% 0, 62% 36%, 98% 38%, 69% 60%, 80% 96%, 50% 74%, 20% 96%,
+  31% 60%, 2% 38%, 38% 36%); }
 
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: 0.92rem; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: var(--fs-sm); }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
 .loading, .empty { color: var(--muted); padding: 24px 0; }
 .reason { white-space: normal; max-width: 520px; color: var(--muted); }
 .ops-banner .records { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.ops-banner .records .notice { margin: 0; padding: 4px 10px; }
-.ops-dispatch { max-width: 1120px; margin: 0 auto 8px; padding: 0 20px; font-size: 0.875rem; }
-.ops-dispatch .dispatch-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.ops-banner .records .notice { margin: 0; padding: 4px var(--s-12, 12px); }
+.ops-dispatch { max-width: 1120px; margin: 0 auto 8px; padding: 0 var(--s-20, 20px); font-size: var(--fs-sm); }
+.ops-dispatch .dispatch-row { display: flex; flex-wrap: wrap; gap: var(--s-12, 12px); align-items: center; }
 .ops-dispatch .dispatch-status { color: var(--text); }
 .ops-dispatch .dispatch-status.warn { color: var(--warn-fg); }
 .ops-dispatch .dispatch-note { color: var(--muted); margin-top: 4px; }
