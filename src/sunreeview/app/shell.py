@@ -18,6 +18,7 @@ import os
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,7 @@ EXIT_ERROR = 1
 LOCAL_BACKEND_MODULE = "sunreeview.app.local_backend"
 WINDOW_TITLE = "sunReeview"
 TITLE_MAX_CHARS = 120  # a very long deck name must not fill the title bar
+TITLE_READ_TIMEOUT_S = 2.0
 WINDOW_WIDTH = 1100
 WINDOW_HEIGHT = 780
 
@@ -276,18 +278,58 @@ def _install_cocoa_signals(stop: threading.Event) -> None:  # pragma: no cover -
         MachSignals.signal(sig, on_signal)
 
 
-def follow_page_title(window: Any, done: threading.Event, interval: float = 1.0) -> None:
-    """Copy the page's ``document.title`` to the native window title until ``done`` is set.
+def _cocoa_title_reader(window: Any) -> Callable[[], str | None]:  # pragma: no cover - macOS
+    """Return a function that reads the page title of a pywebview window on macOS.
+
+    ``WKWebView.title`` is read on the main thread (the Cocoa UI thread) and no script runs
+    in the page: the app's Content-Security-Policy forbids ``eval``, which ``evaluate_js``
+    needs. The function uses pywebview's internal ``BrowserView`` registry; a failure is logged
+    once by ``follow_page_title`` and the window then keeps its fixed title.
+    """
+    from PyObjCTools import AppHelper  # type: ignore[import-not-found]
+    from webview.platforms.cocoa import BrowserView  # type: ignore[import-not-found]
+
+    def read() -> str | None:
+        box: list[str | BaseException] = []
+        ready = threading.Event()
+
+        def on_main_thread() -> None:
+            try:
+                box.append(str(BrowserView.instances[window.uid].webview.title() or ""))
+            except Exception as err:  # reported by the caller
+                box.append(err)
+            ready.set()
+
+        AppHelper.callAfter(on_main_thread)
+        if not ready.wait(TITLE_READ_TIMEOUT_S):
+            return None
+        result = box[0]
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    return read
+
+
+def follow_page_title(
+    window: Any,
+    done: threading.Event,
+    read_title: Callable[[], str | None],
+    interval: float = 1.0,
+) -> None:
+    """Copy the page's title to the native window title until ``done`` is set.
 
     pywebview sets the title once at creation and does not follow the page, so the title bar
     and the window list would read "sunReeview" on every screen. Chrome and Edge app windows
-    follow the page by themselves and do not use this. A read that fails (the window is
-    closing or the page is loading) is skipped; the next round tries again.
+    follow the page by themselves and do not use this. A read that fails or gives no text
+    (the window is closing or the page is loading) is skipped; the next round tries again.
+    The first failure is written to the log, the later ones only at debug level.
     """
     shown = WINDOW_TITLE
+    failed_before = False
     while not done.wait(interval):
         try:
-            title = window.evaluate_js("document.title")
+            title = read_title()
             if not isinstance(title, str):
                 continue
             title = " ".join(title.split())[:TITLE_MAX_CHARS] or WINDOW_TITLE
@@ -295,7 +337,22 @@ def follow_page_title(window: Any, done: threading.Event, interval: float = 1.0)
                 window.set_title(title)
                 shown = title
         except Exception:  # the window may be gone or not ready
-            logger.debug("could not read or set the window title", exc_info=True)
+            logger.log(
+                logging.DEBUG if failed_before else logging.WARNING,
+                "could not read or set the window title",
+                exc_info=True,
+            )
+            failed_before = True
+
+
+def _follow_title_on_cocoa(window: Any, done: threading.Event) -> None:
+    """Run ``follow_page_title`` on macOS. A setup failure only loses the title, not the window."""
+    try:
+        read_title = _cocoa_title_reader(window)
+    except Exception:  # PyObjC or pywebview internals are missing or changed
+        logger.warning("the window title will not follow the page", exc_info=True)
+        return
+    follow_page_title(window, done, read_title)
 
 
 def _run_webview(
@@ -329,12 +386,14 @@ def _run_webview(
                     pass
 
         threading.Thread(target=watch, name="sunreeview-window-watch", daemon=True).start()
-        threading.Thread(
-            target=follow_page_title,
-            args=(window, done),
-            name="sunreeview-window-title",
-            daemon=True,
-        ).start()
+        if sys.platform == "darwin":
+            # Windows uses Chrome or Edge app windows, which follow the page title themselves.
+            threading.Thread(
+                target=_follow_title_on_cocoa,
+                args=(window, done),
+                name="sunreeview-window-title",
+                daemon=True,
+            ).start()
         if sys.platform == "darwin":
             _install_cocoa_signals(stop)
         try:
