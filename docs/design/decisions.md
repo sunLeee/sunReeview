@@ -22,7 +22,7 @@
 2. Edge는 Windows 10과 11에 기본으로 설치되어 있어 Chrome이 없어도 앱 창을 쓸 수 있습니다.
 3. macOS의 pywebview 창은 실제로 확인했으므로 첫 번째로 둡니다.
 
-방식: `src/sunreeview/app/appwindow.py`가 실행 파일을 찾고(레지스트리 App Paths, `Program Files`, `LOCALAPPDATA`, `/Applications`, `which`) `--user-data-dir=<데이터 폴더>/browser-profile`을 붙여 `--app=<launch URL>`로 실행합니다. 전용 프로필이라 평소 Chrome과 섞이지 않습니다. 두 번째 실행은 같은 프로필로 다시 실행해 새 창을 엽니다. Windows와 Linux에서는 첫 프로세스가 끝나면 창이 닫힌 것입니다. macOS의 Chrome은 창이 없어도 남으므로 Quartz로 창 수를 세어 0이 되면 끝냅니다.
+방식: `src/sunreeview/app/appwindow.py`가 실행 파일을 찾고(레지스트리 App Paths, `Program Files`, `LOCALAPPDATA`, `/Applications`, `which`) `--user-data-dir=<데이터 폴더>/browser-profile`을 붙여 `--app=<주소>`로 실행합니다(2026-12-18 이후 주소는 launch 값이 없는 `file://` 리다이렉트 페이지입니다. 아래 "Chrome·Edge 앱 창은 launch 주소 대신 리다이렉트 파일을 받습니다" 절을 보십시오). 전용 프로필이라 평소 Chrome과 섞이지 않습니다. 두 번째 실행은 같은 프로필로 다시 실행해 새 창을 엽니다. Windows와 Linux에서는 첫 프로세스가 끝나면 창이 닫힌 것입니다. macOS의 Chrome은 창이 없어도 남으므로 Quartz로 창 수를 세어 0이 되면 끝냅니다.
 
 launch URL이 argv에 남습니다. 1회용이고 몇 초만 유효하며 같은 계정의 프로세스 목록에만 보입니다. 로그에는 남기지 않습니다. 비공개 `file://` 리다이렉트 페이지로 argv를 가리려 했으나 Chrome 앱 창에서 로그인이 풀렸습니다. 세션 쿠키가 `SameSite=Strict`이고 `file://`에서 시작한 이동의 리다이렉트에는 보내지지 않는 것으로 보입니다. 쿠키 규칙은 약화하지 않았습니다.
 

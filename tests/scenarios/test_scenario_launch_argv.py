@@ -239,3 +239,19 @@ def test_extra_window_page_is_deleted_once_its_value_is_spent(
             break
         threading.Event().wait(0.05)
     assert _pages(tmp_path) == []
+
+
+def test_a_failed_delete_does_not_stop_the_window_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A page that cannot be deleted is logged and never keeps the browser process alive."""
+    page = tmp_path / "launch-x.html"
+    page.write_text("x", encoding="utf-8")
+
+    def refuse(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    with caplog.at_level("WARNING"):
+        appwindow._discard_page(page)
+    assert "could not delete the launch page" in caplog.text

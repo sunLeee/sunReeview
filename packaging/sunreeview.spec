@@ -86,6 +86,8 @@ if find_spec("webview") is not None:
         for framework in ("objc", "Foundation", "AppKit", "WebKit", "Quartz", "Security"):
             hiddenimports += collect_submodules(framework)
         hiddenimports += ["UniformTypeIdentifiers"] if find_spec("UniformTypeIdentifiers") else []
+        # SIGINT and SIGTERM end the window app through PyObjC Mach signals (shell.py).
+        hiddenimports += ["PyObjCTools.MachSignals"] if find_spec("PyObjCTools") else []
     if IS_WINDOWS:
         hiddenimports += collect_submodules("clr_loader") + ["clr"]
         datas += collect_data_files("pythonnet") + collect_data_files("clr_loader")

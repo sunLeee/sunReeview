@@ -208,13 +208,25 @@ def write_launch_page(data_dir: Path, url: str) -> Path:
     return Path(name)
 
 
+def _discard_page(page: Path) -> None:
+    """Delete a redirect page. A failure (read-only folder, a sharing violation) is only logged.
+
+    The value in the page is single-use and expires, so a page that stays is not a risk, and the
+    browser process must still be ended by the caller.
+    """
+    try:
+        page.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("could not delete the launch page %s", page.name, exc_info=True)
+
+
 def remove_stale_launch_pages(data_dir: Path) -> None:
     """Delete redirect pages that an earlier run left behind (it was killed before cleaning).
 
     Only called with the instance lock held, so no other run owns a page in the folder.
     """
     for page in (data_dir / LAUNCH_PAGE_DIR_NAME).glob("*.html"):
-        page.unlink(missing_ok=True)
+        _discard_page(page)
 
 
 def start_app_window(
@@ -245,7 +257,7 @@ def start_app_window(
             stderr=subprocess.DEVNULL,
         )
     except BaseException:
-        page.unlink(missing_ok=True)
+        _discard_page(page)
         raise
     return StartedWindow(process, page)
 
@@ -253,7 +265,7 @@ def start_app_window(
 def drop_page_when_spent(page: Path, policy: SecurityPolicy) -> None:
     """Delete ``page`` once the launch value is spent or expired (the window has loaded it)."""
     if policy.tokens.launch_value is None:
-        page.unlink(missing_ok=True)
+        _discard_page(page)
 
 
 def _remove_page_when_spent_later(page: Path, policy: SecurityPolicy) -> None:
@@ -262,7 +274,7 @@ def _remove_page_when_spent_later(page: Path, policy: SecurityPolicy) -> None:
         while page.exists() and policy.tokens.launch_value is not None:
             time.sleep(POLL_SECONDS)
     finally:
-        page.unlink(missing_ok=True)
+        _discard_page(page)
 
 
 def open_extra_window(exe: Path, policy: SecurityPolicy, data_dir: Path) -> None:
@@ -360,8 +372,8 @@ def run_app_window(
             stop.wait(POLL_SECONDS)
         return True  # stopped from outside: the caller must not open another window
     finally:
-        page.unlink(missing_ok=True)
         _end_process(process)
+        _discard_page(page)
 
 
 def _end_process(process: subprocess.Popen[bytes]) -> None:
