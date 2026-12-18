@@ -142,22 +142,27 @@
         </div>
         <section class="setting-block" id="course-block" aria-labelledby="course-title">
           <div class="setting-label" id="course-title" data-course-text="courseTitle">Connect a course</div>
-          <div class="setting-hint" data-course-text="courseHint"></div>
+          <div class="setting-hint" id="course-hint" data-course-text="courseHint"></div>
           <p class="course-status" id="course-status" role="status"></p>
-          <div class="field">
-            <label for="course-repo" data-course-text="repoLabel">Repository</label>
-            <input type="text" id="course-repo" class="input" autocomplete="off" spellcheck="false"
-                   maxlength="140" placeholder="owner/name" aria-describedby="course-error">
-          </div>
-          <div class="field" id="course-client-field" hidden>
-            <label for="course-client" data-course-text="clientLabel">Client ID</label>
-            <input type="text" id="course-client" class="input" autocomplete="off" spellcheck="false"
-                   maxlength="64" aria-describedby="course-client-hint course-error">
-            <p class="setting-hint" id="course-client-hint" data-course-text="clientHint"></p>
-          </div>
-          <p class="field-error" id="course-error" role="alert" hidden></p>
+          <details class="course-advanced" id="course-advanced">
+            <summary data-course-text="advanced">Advanced</summary>
+            <div class="field">
+              <label for="course-repo" data-course-text="repoLabel">Repository</label>
+              <input type="text" id="course-repo" class="input" autocomplete="off" spellcheck="false"
+                     maxlength="140" placeholder="owner/name" aria-describedby="course-error">
+            </div>
+            <div class="field" id="course-client-field">
+              <label for="course-client" data-course-text="clientLabel">Client ID</label>
+              <input type="text" id="course-client" class="input" autocomplete="off" spellcheck="false"
+                     maxlength="64" aria-describedby="course-client-hint course-error">
+              <p class="setting-hint" id="course-client-hint" data-course-text="clientHint"></p>
+            </div>
+            <p class="field-error" id="course-error" role="alert" hidden></p>
+            <div class="row">
+              <button type="button" class="btn primary" id="course-save" data-course-text="save">Save</button>
+            </div>
+          </details>
           <div class="row">
-            <button type="button" class="btn primary" id="course-save" data-course-text="save">Save</button>
             <a class="btn" href="/sync" id="course-open-sync" hidden data-course-text="openSync">Open sync</a>
           </div>
         </section>

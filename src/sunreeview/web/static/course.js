@@ -14,13 +14,15 @@
   var TEXT = {
     ko: {
       courseTitle: "코스 연결",
-      courseHint: "선생님이 알려 준 저장소 이름을 한 줄 입력하세요. 저장하면 바로 동기화 화면에서 로그인할 수 있습니다.",
+      courseHint: "선생님이 알려 준 저장소 이름과 Client ID를 '고급'에 입력하세요. 저장하면 동기화 화면에서 로그인할 수 있습니다.",
+      courseHintReady: "보통은 아무것도 바꾸지 않아도 됩니다. 다른 과정에 연결할 때만 '고급'을 여세요.",
+      advanced: "고급",
       repoLabel: "저장소 이름 (owner/name)",
       clientLabel: "Client ID",
       clientHint: "선생님이 알려 주는 공개 값입니다. 비밀번호가 아닙니다.",
       save: "저장",
       openSync: "동기화 열기",
-      connected: "연결됨: {repo}. 동기화 화면에서 GitHub에 로그인하세요.",
+      connected: "이 앱은 선생님 과정({repo})에 연결되어 있습니다.",
       needClient: "저장소는 정했지만 Client ID가 없습니다. 선생님이 알려 준 값을 입력하세요.",
       notConnected: "아직 연결하지 않았습니다.",
       lockedEnv: "이 컴퓨터의 환경 설정으로 정해져 있어 여기서 바꿀 수 없습니다.",
@@ -52,13 +54,15 @@
     },
     en: {
       courseTitle: "Connect a course",
-      courseHint: "Enter the repository name your teacher gave you. After saving, you can log in on the sync screen at once.",
+      courseHint: "Enter the repository name and Client ID from your teacher under 'Advanced'. After saving, you can log in on the sync screen.",
+      courseHintReady: "Usually you change nothing here. Open 'Advanced' only to join a different course.",
+      advanced: "Advanced",
       repoLabel: "Repository (owner/name)",
       clientLabel: "Client ID",
       clientHint: "Your teacher gives you this public value. It is not a password.",
       save: "Save",
       openSync: "Open sync",
-      connected: "Connected: {repo}. Log in to GitHub on the sync screen.",
+      connected: "This app is connected to your teacher's course ({repo}).",
       needClient: "The repository is set but the Client ID is missing. Enter the value from your teacher.",
       notConnected: "Not connected yet.",
       lockedEnv: "This computer's environment sets the course, so it cannot be changed here.",
@@ -148,11 +152,14 @@
     var repo = $("course-repo");
     var client = $("course-client");
     if (document.activeElement !== repo) { repo.value = sync.operator_repo || ""; }
-    $("course-client-field").hidden = !sync.needs_client_id;
+    if (document.activeElement !== client) { client.value = sync.client_id || ""; }
     repo.disabled = locked;
     client.disabled = locked;
     $("course-save").disabled = locked;
     $("course-open-sync").hidden = !sync.ready;
+    $("course-hint").textContent = t(sync.ready ? "courseHintReady" : "courseHint");
+    // Folded while the course is set (the learner changes nothing); open when it is not.
+    if (!sync.ready) { $("course-advanced").open = true; }
     var text = t("notConnected");
     if (sync.ready) { text = t("connected", { repo: sync.operator_repo }); }
     else if (sync.operator_repo) { text = t("needClient"); }
@@ -190,7 +197,8 @@
     fail("course-error", "");
     var body = { operator_repo: $("course-repo").value };
     var client = $("course-client");
-    if (!$("course-client-field").hidden && client.value.trim() !== "") { body.client_id = client.value; }
+    var shown = view && view.sync.client_id;
+    if (client.value.trim() !== "" && client.value.trim() !== shown) { body.client_id = client.value; }
     api("POST", "/api/course/sync", body).then(function (res) {
       if (!res.ok) { fail("course-error", errorText(res.body)); return; }
       view = res.body;
