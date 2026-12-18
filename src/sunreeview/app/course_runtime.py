@@ -87,6 +87,9 @@ class LiveSync:
     def set_schedule(self, minutes: int | None) -> dict[str, Any]:
         return self._need().set_schedule(minutes)  # type: ignore[no-any-return]
 
+    def set_join_code(self, code: str) -> dict[str, Any]:
+        return self._need().set_join_code(code)  # type: ignore[no-any-return]
+
 
 class LiveOps:
     """Reader, mirror and dispatcher of the operator screen, empty until the mode is on."""

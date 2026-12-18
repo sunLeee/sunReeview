@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from sunreeview.app.sync import SyncManager
+from sunreeview.app.sync import JoinCodeError, SyncManager
 from sunreeview.app.sync_triggers import MIN_MINUTES, Schedule
 from sunreeview.web.sync_api import SyncError
 
@@ -87,4 +87,12 @@ class ManagerScreen:
 
     def set_schedule(self, minutes: int | None) -> dict[str, Any]:
         self.schedule.set_minutes(minutes)
+        return self.sync_status()
+
+    def set_join_code(self, code: str) -> dict[str, Any]:
+        """Pass the join code to the manager once; only the signature is kept."""
+        try:
+            self.manager.set_join_code(code)
+        except JoinCodeError as err:
+            raise SyncError(err.code, str(err)) from err
         return self.sync_status()
