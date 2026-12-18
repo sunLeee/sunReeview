@@ -5,6 +5,31 @@
 
 표기: **확정**은 사용자가 직접 정했다. **위임**은 사용자가 "best practice로 진행"을 승인했고 Claude가 제안했다. 위임 결정은 사용자가 언제든 바꿀 수 있다.
 
+## 창 엔진 우선순위: Windows는 Chrome 앱 창부터 (위임, 2026-12-18)
+
+결정: 앱 창은 첫 번째로 되는 엔진을 씁니다. 사용자가 "Edge(WebView2) 말고 Chrome 기준으로"를 요청했습니다.
+
+| 환경 | 순서 |
+|---|---|
+| Windows | Chrome 앱 창, Edge 앱 창, pywebview, 기본 브라우저 |
+| macOS | pywebview, Chrome 앱 창, 기본 브라우저 |
+| Linux | Chrome 또는 Chromium 앱 창, pywebview, 기본 브라우저 |
+
+환경변수 `SUNREEVIEW_WINDOW`가 `chrome`, `edge`, `webview`, `browser`를 고르면 그 엔진 하나만 시도하고 안 되면 기본 브라우저로 갑니다. 기본값은 `auto`입니다.
+
+이유:
+1. Windows는 이 Mac에서 실행할 수 없고 pywebview는 WebView2와 pythonnet에 기대므로 위험합니다. 앱 창은 `chrome.exe --app=<주소>`만 필요합니다.
+2. Edge는 Windows 10과 11에 기본으로 설치되어 있어 Chrome이 없어도 앱 창을 쓸 수 있습니다.
+3. macOS의 pywebview 창은 실제로 확인했으므로 첫 번째로 둡니다.
+
+방식: `src/sunreeview/app/appwindow.py`가 실행 파일을 찾고(레지스트리 App Paths, `Program Files`, `LOCALAPPDATA`, `/Applications`, `which`) `--user-data-dir=<데이터 폴더>/browser-profile`을 붙여 `--app=<launch URL>`로 실행합니다. 전용 프로필이라 평소 Chrome과 섞이지 않습니다. 두 번째 실행은 같은 프로필로 다시 실행해 새 창을 엽니다. Windows와 Linux에서는 첫 프로세스가 끝나면 창이 닫힌 것입니다. macOS의 Chrome은 창이 없어도 남으므로 Quartz로 창 수를 세어 0이 되면 끝냅니다.
+
+launch URL이 argv에 남습니다. 1회용이고 몇 초만 유효하며 같은 계정의 프로세스 목록에만 보입니다. 로그에는 남기지 않습니다. 비공개 `file://` 리다이렉트 페이지로 argv를 가리려 했으나 Chrome 앱 창에서 로그인이 풀렸습니다. 세션 쿠키가 `SameSite=Strict`이고 `file://`에서 시작한 이동의 리다이렉트에는 보내지지 않는 것으로 보입니다. 쿠키 규칙은 약화하지 않았습니다.
+
+macOS pywebview 창의 SIGINT, SIGTERM은 Cocoa 실행 루프가 파이썬 핸들러를 막아 무시됐습니다. `PyObjCTools.MachSignals`로 핸들러를 걸어 `stop`을 세우면 정상 종료합니다. `AppHelper.installMachInterrupter`는 설치된 PyObjC 13에 없고 이름이 `installMachInterrupt`이며 SIGINT만 다룹니다.
+
+한계: Windows의 세 엔진은 CI로도 확인하지 못했습니다. 사용자가 실제 Windows에서 한 번 열어 봐야 합니다.
+
 ## 학습자 자동 등록: 가입 코드 서명, 시크릿 없음, 인원 상한 없음 (확정, 2026-12-18)
 
 결정: 선생님은 1명이고 별도 계정입니다. 선생님은 학습자 명단에 들어가지 않습니다. 학습자는 10명 안팎입니다. 아이들이 앱에서 가입 코드를 입력하면 `roster.yml`이 저절로 갱신됩니다. GitHub 저장소 시크릿이나 변수는 쓰지 않습니다. 인원 상한(`max_learners` 같은 것)은 만들지 않습니다. 가입 코드는 선생님이 정합니다. 이 저장소의 소스, 시험, 문서 예시에는 쓰지 않습니다.

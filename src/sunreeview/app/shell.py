@@ -3,8 +3,10 @@
 ``sunreeview`` with no arguments (a double click on the frozen app) lands here through the
 ``serve`` handler. The shell makes the data folder, builds the ``LocalBackend`` once the
 single-instance lock is held, adds the ``/api/state`` routes (first-run hint) and opens the
-window. The window is pywebview when it works, else the system browser (plan 1.14). When the
-window closes, the server stops. ``NO_WINDOW=1`` opens nothing.
+window. The window comes from the first engine that works: Chrome or Edge app mode,
+pywebview or the system browser, in a per-platform order (``appwindow.AUTO_ORDER``;
+``SUNREEVIEW_WINDOW`` forces one). When the window closes, the server stops. ``NO_WINDOW=1``
+opens nothing.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from __future__ import annotations
 import argparse
 import functools
 import logging
+import os
+import signal
 import sys
 import threading
 from dataclasses import dataclass
@@ -23,7 +27,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from sunreeview import catalog
-from sunreeview.app import applog, paths
+from sunreeview.app import applog, appwindow, paths
 from sunreeview.app.course_runtime import CourseRuntime
 from sunreeview.web import server
 from sunreeview.web.backend import StudyBackend
@@ -222,55 +226,72 @@ def _close_window_ourselves(window: Any) -> bool:
 
 
 class WindowHandle:
-    """Holds the pywebview window once it exists, so a second start can bring it forward."""
+    """Holds the open window so a second start can reach it.
+
+    ``window`` is the pywebview window. ``app_browser`` is the Chrome or Edge executable of an
+    app-mode window; a second start asks that browser for one more window.
+    """
 
     def __init__(self) -> None:
         self.window: Any = None
+        self.app_browser: Path | None = None
 
 
 def make_open_handler(handle: WindowHandle) -> server.OpenRequestHandler:
-    """Build the server hook for a second start: raise the window, else open a browser tab."""
+    """Build the server hook for a second start: raise or reopen the window, else a browser tab."""
 
     def on_open(policy: SecurityPolicy, data_dir: Path) -> Path | None:
         window = handle.window
         if window is not None:
             _bring_forward(window)
             return None
+        if handle.app_browser is not None:
+            appwindow.open_extra_window(handle.app_browser, policy, data_dir)
+            return None
         return server._open_in_browser(policy, data_dir)
 
     return on_open
 
 
-def run_window(
-    policy: SecurityPolicy,
-    data_dir: Path,
-    stop: threading.Event,
-    thread: threading.Thread,
-    handle: WindowHandle | None = None,
-) -> None:
-    """Show the app in a pywebview window; fall back to the system browser.
+def _install_cocoa_signals(stop: threading.Event) -> None:  # pragma: no cover - macOS only
+    """Let SIGINT and SIGTERM end the app while Cocoa's run loop owns the main thread.
 
-    The window is shown on the main thread. Closing it ends this function and so the server.
-    A stop signal or a dead server closes the window. A second start of the app leaves an open
-    request; the server's watcher calls ``make_open_handler`` and the window comes forward.
+    Python signal handlers only run when the main thread executes Python code, and it is
+    blocked in the Cocoa loop. PyObjC's Mach-port signals run the handler inside that loop.
+    The handler sets ``stop``; the window watcher then destroys the window and ``serve`` ends
+    normally (final sync, lock release, ``instance.json`` removed).
     """
+    try:
+        from PyObjCTools import MachSignals  # type: ignore[import-not-found]
+    except ImportError:
+        logger.debug("PyObjC is not available; signals stay with Python")
+        return
+
+    def on_signal(signum: int) -> None:
+        logger.info("signal %d received; closing the window", signum)
+        stop.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        MachSignals.signal(sig, on_signal)
+
+
+def _run_webview(
+    policy: SecurityPolicy, stop: threading.Event, thread: threading.Thread, handle: WindowHandle
+) -> bool:
+    """Show the app in a pywebview window. False when no window could be made."""
     try:
         import webview  # type: ignore[import-not-found]
     except ImportError:
-        logger.warning("pywebview is not installed; using the system browser")
-        _open_browser(policy, data_dir, stop, thread)
-        return
+        logger.warning("pywebview is not installed")
+        return False
     if not webview2_installed():
-        logger.warning("the WebView2 runtime is missing; using the system browser")
-        print(catalog.get("shell.window_fallback"), file=sys.stderr)
-        _open_browser(policy, data_dir, stop, thread)
-        return
+        logger.warning("the WebView2 runtime is missing")
+        return False
     try:
         window = webview.create_window(
             WINDOW_TITLE, policy.launch_url(), width=WINDOW_WIDTH, height=WINDOW_HEIGHT
         )
-        if handle is not None:
-            handle.window = window
+        handle.window = window
         done = threading.Event()
         if sys.platform == "darwin":
             window.events.closing += lambda: _close_window_ourselves(window)
@@ -285,6 +306,8 @@ def run_window(
                     pass
 
         threading.Thread(target=watch, name="sunreeview-window-watch", daemon=True).start()
+        if sys.platform == "darwin":
+            _install_cocoa_signals(stop)
         try:
             # On Windows the Edge engine is named so that pywebview raises instead of falling
             # back to the old Internet Explorer engine, which cannot show this app.
@@ -293,7 +316,63 @@ def run_window(
             done.set()
     except Exception:
         # No GUI backend (for example a missing system library). The launch value may be
-        # spent; the browser path asks the policy again and fails only if it is expired.
-        logger.exception("the app window failed; using the system browser")
-        print(catalog.get("shell.window_fallback"), file=sys.stderr)
-        _open_browser(policy, data_dir, stop, thread)
+        # spent; the next engine asks the policy again and fails only if it is expired.
+        logger.exception("the pywebview window failed")
+        handle.window = None
+        return False
+    return True
+
+
+def _run_app_mode(
+    kind: str,
+    policy: SecurityPolicy,
+    data_dir: Path,
+    stop: threading.Event,
+    thread: threading.Thread,
+    handle: WindowHandle,
+) -> bool:
+    """Show the app in a Chrome or Edge app window. False when it is not installed or failed."""
+    exe = appwindow.find_browser(kind)
+    if exe is None:
+        logger.info("no %s found for an app window", kind)
+        return False
+    handle.app_browser = exe
+    if appwindow.run_app_window(exe, policy, data_dir, stop, thread):
+        return True
+    handle.app_browser = None
+    return False
+
+
+def run_window(
+    policy: SecurityPolicy,
+    data_dir: Path,
+    stop: threading.Event,
+    thread: threading.Thread,
+    handle: WindowHandle | None = None,
+) -> None:
+    """Show the app in the first window engine that works; the system browser is the last.
+
+    The order depends on the platform and on ``SUNREEVIEW_WINDOW`` (see ``appwindow``).
+    Closing the window ends this function and so the server. A stop signal or a dead server
+    closes the window. A second start of the app leaves an open request; the server's watcher
+    calls ``make_open_handler`` and the window comes forward or opens again.
+    """
+    handle = WindowHandle() if handle is None else handle
+    requested = appwindow.requested_engine(os.environ)
+    order = appwindow.engine_order(sys.platform, requested)
+    logger.info("window engines to try: %s", ", ".join(order))
+    for position, engine in enumerate(order):
+        if engine == appwindow.BROWSER:
+            if position > 0:
+                print(catalog.get("shell.window_fallback"), file=sys.stderr)
+            _open_browser(policy, data_dir, stop, thread)
+            return
+        if engine == appwindow.WEBVIEW:
+            shown = _run_webview(policy, stop, thread, handle)
+        else:
+            shown = _run_app_mode(engine, policy, data_dir, stop, thread, handle)
+        if shown:
+            logger.info("the app window was shown with %s", engine)
+            return
+        logger.warning("no app window with %s; trying the next engine", engine)
+    _open_browser(policy, data_dir, stop, thread)  # an order without the browser: never empty

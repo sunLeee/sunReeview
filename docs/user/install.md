@@ -41,13 +41,43 @@ uv tool install --editable .
 3. 설치가 끝나면 시작 메뉴의 `sunReeview`를 엽니다. 관리자 권한은 필요 없습니다.
 4. 새 버전은 새 설치 파일을 실행해 덮어 설치합니다.
 
-창에는 Microsoft Edge WebView2가 필요합니다. 없으면 기본 웹 브라우저로 열립니다.
+창은 설치된 Chrome의 앱 창으로 엽니다. Chrome이 없으면 Edge 앱 창을 씁니다.
+둘 다 없으면 WebView2 창, 그다음 기본 웹 브라우저입니다.
 Windows 앱은 아직 사람이 직접 확인하지 못했습니다.
 
 ### 문제가 생기면
 
 오류는 데이터 폴더의 `logs/app.log`에 남습니다. 문의할 때 이 파일을 함께 보내 주십시오.
 창 대신 브라우저가 열려도 앱은 같게 동작합니다.
+
+### 창이 안 뜰 때
+
+창은 아래 순서로 첫 번째로 되는 엔진을 씁니다. 모두 안 되면 기본 웹 브라우저가 열립니다.
+
+| 환경 | 순서 |
+|---|---|
+| Windows | 설치된 Chrome 앱 창, Edge 앱 창, pywebview, 기본 브라우저 |
+| macOS | pywebview, Chrome 앱 창, 기본 브라우저 |
+| Linux | Chrome 또는 Chromium 앱 창, pywebview, 기본 브라우저 |
+
+Chrome 앱 창은 주소창이 없는 별도 창입니다.
+앱 전용 프로필(데이터 폴더의 `browser-profile`)을 쓰므로 평소 Chrome에 영향이 없습니다.
+환경변수 `SUNREEVIEW_WINDOW`로 엔진을 정할 수 있습니다.
+값은 `chrome`, `edge`, `webview`, `browser`, `auto`이고 기본은 `auto`입니다.
+정한 엔진이 안 되면 기본 브라우저로 넘어갑니다.
+
+```bash
+SUNREEVIEW_WINDOW=browser sunreeview      # macOS, Linux
+set SUNREEVIEW_WINDOW=edge & sunreeview   # Windows 명령 프롬프트
+```
+
+어떤 엔진을 시도했는지는 `logs/app.log`에 남습니다. 위치는 아래와 같습니다.
+
+- macOS: `~/Library/Application Support/sunReeview/logs/app.log`
+- Windows: `%APPDATA%\sunreeview\logs\app.log`
+- Linux: `~/.local/share/sunreeview/logs/app.log`
+
+`SUNREEVIEW_DATA_DIR`을 지정했다면 그 폴더의 `logs/app.log`입니다.
 
 ## 소스에서 실행
 

@@ -85,10 +85,11 @@ def test_window_failure_falls_back_to_the_browser_and_logs_it(
     monkeypatch.setattr(
         shell.server, "_run_browser", lambda policy, data_dir, *a: opened.append(data_dir)
     )
+    monkeypatch.setenv("SUNREEVIEW_WINDOW", "webview")  # no Chrome or Edge window in this test
     caplog.set_level("ERROR", logger="sunreeview.app.shell")
     stop, thread = threading.Event(), threading.Thread(target=lambda: None)
 
     shell.run_window(Policy(), tmp_path, stop, thread)  # type: ignore[arg-type]
 
     assert opened == [tmp_path]
-    assert "the app window failed" in caplog.text
+    assert "the pywebview window failed" in caplog.text
