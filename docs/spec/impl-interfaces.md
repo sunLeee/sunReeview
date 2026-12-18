@@ -385,7 +385,7 @@ UI 레인과 다음 단계의 backend 서버가 공유합니다. 라우트 코�
 ### 5.1 공통 규칙
 
 - 모든 경로는 `/api/` 아래입니다. 서버는 `127.0.0.1`에서만 듣습니다.
-- 모든 요청에 세션 쿠키가 필요합니다(`web/security.py` H2). 없으면 401 `token_required`입니다.
+- 모든 요청에 세션 쿠키가 필요합니다(`web/security.py` H2). 없으면 401 `token_required`입니다. 브라우저가 `/api/` 밖의 주소를 직접 열면(GET, `Accept`에 `text/html`) JSON 대신 안내 페이지(`static/launch-needed.html`)를 같은 401로 돌려줍니다.
 - POST는 `Origin`이 앱 origin이어야 하고(H3) `Content-Type: application/json`이어야 합니다. 본문은 1 MiB 이하입니다(H4).
 - 응답은 UTF-8 JSON입니다. 예외는 media 경로입니다.
 - JSON 키는 5.2-5.6절의 표대로입니다. 모르는 키가 요청에 있으면 400 `bad_request`입니다.

@@ -15,6 +15,9 @@ ends, and h11 lets ``Transfer-Encoding`` win). Any ``Transfer-Encoding`` counts 
 
 Every refusal is ``{"error": <reason code>, "message": <catalog text>}``; the codes are
 ``ERROR_REASONS`` and the texts are the ``error.<reason>`` keys of ``sunreeview.catalog``.
+One exception: a browser that opens the address itself (GET, ``Accept`` has text/html, not an
+``/api/`` path) and fails the token check gets the short public page ``launch-needed.html`` with
+the same 401, so a person never sees JSON. The page holds no path and no token.
 
 The middleware also adds the default security headers to every response. A route that sets
 its own ``Content-Security-Policy`` (the card page) keeps it.
@@ -22,6 +25,7 @@ its own ``Content-Security-Policy`` (the card page) keeps it.
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
 import secrets
@@ -29,12 +33,13 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sunreeview import catalog
@@ -82,7 +87,16 @@ CARD_FRAME_MEDIA = re.compile(r"^/card/frame/[A-Za-z0-9_-]{1,64}/media/[^/]{1,25
 
 # Public static files. A browser fetches the page icon without the session cookie, so only this
 # one file is served without a token. Every other file under /static/ still needs the cookie.
-PUBLIC_STATIC_PATHS = frozenset({"/static/favicon.svg"})
+PUBLIC_STATIC_PATHS = frozenset(
+    {"/static/favicon.svg", "/static/launch-needed.html", "/static/launch-needed.css"}
+)
+
+# The page a browser gets instead of JSON when it opens the address without the launch value or
+# the cookie. Its style sheet is in PUBLIC_STATIC_PATHS because that request has no cookie either.
+LAUNCH_NEEDED_PAGE = Path(__file__).parent / "static" / "launch-needed.html"
+# Refusals of the token check. Only these may turn into the page above.
+LAUNCH_NEEDED_REASONS = frozenset({"token_required", "launch_value_invalid"})
+API_PREFIX = "/api/"
 
 
 def card_csp_with_assets(origin: str) -> str:
@@ -240,6 +254,20 @@ def error_response(reason: str, status_code: int) -> JSONResponse:
         raise ValueError(f"unknown error reason {reason!r}")
     body = {"error": reason, "message": catalog.get(f"error.{reason}")}
     return JSONResponse(body, status_code=status_code)
+
+
+@functools.cache
+def _launch_needed_html() -> str:
+    return LAUNCH_NEEDED_PAGE.read_text(encoding="utf-8")
+
+
+def _is_page_navigation(scope: Scope, headers: Headers) -> bool:
+    """True for a browser opening an address: GET, HTML accepted, and not an API path."""
+    return (
+        scope["method"] == "GET"
+        and not scope["path"].startswith(API_PREFIX)
+        and "text/html" in headers.get("accept", "").lower()
+    )
 
 
 def _is_json(content_type: str) -> bool:
@@ -405,7 +433,11 @@ class SecurityMiddleware:
         self.policy.logger.warning(
             "rejected %s %s: %s (%d)", scope["method"], ascii(scope["path"]), reason, status
         )
-        response = error_response(reason, status)
+        response: Response
+        if reason in LAUNCH_NEEDED_REASONS and _is_page_navigation(scope, Headers(scope=scope)):
+            response = HTMLResponse(_launch_needed_html(), status_code=status)
+        else:
+            response = error_response(reason, status)
         await response(scope, receive, send)
 
     @staticmethod
