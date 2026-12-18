@@ -8,6 +8,7 @@
   --ed-muted: var(--muted, light-dark(#5f6b7e, #9aa5b8));
   --ed-border: var(--border, light-dark(#cfd5e3, #2a2f3c));
   --ed-accent: var(--accent, light-dark(#4f46e5, #6366f1));
+  --ed-accent-text: var(--accent-text, var(--ed-accent));
   --ed-accent-fg: var(--accent-fg, #ffffff);
   --ed-focus: var(--focus, light-dark(#4f46e5, #a5b4fc));
   --ed-danger: var(--error-fg, light-dark(#b91c1c, #fca5a5));
@@ -17,7 +18,7 @@
   border-radius: 10px;
   background: var(--ed-bg);
   color: var(--ed-fg);
-  font: 15px/1.5 var(--font, system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);
+  font: 0.9375rem/1.5 var(--font, system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);
 }
 
 .sr-ed:focus-within { border-color: var(--ed-focus); box-shadow: 0 0 0 1px var(--ed-focus); }
@@ -34,30 +35,30 @@
 }
 .sr-ed-group { display: inline-flex; gap: 2px; position: relative; }
 .sr-ed-tb {
-  min-width: 30px;
-  height: 30px;
+  min-width: 32px;
+  height: 32px;
   padding: 0 6px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: var(--ed-fg);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 .sr-ed-tb:hover:not(:disabled) { background: var(--ed-bg); border-color: var(--ed-border); }
-.sr-ed-tb:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+.sr-ed-tb:focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 1px; }
 .sr-ed-tb[aria-pressed="true"] { background: var(--ed-accent); color: var(--ed-accent-fg); }
 .sr-ed-tb:disabled { opacity: 0.4; cursor: default; }
 .sr-ed-tb-strong { font-weight: 700; }
 .sr-ed-tb-em { font-style: italic; }
 .sr-ed-tb-under { text-decoration: underline; }
 .sr-ed-tb-colorbtn { border-bottom: 3px solid #dc2626; }
-.sr-ed-tb-cloze { color: var(--ed-accent); font-weight: 600; }
+.sr-ed-tb-cloze { color: var(--ed-accent-text); font-weight: 600; }
 
 .sr-ed-palette {
   position: absolute;
-  top: 34px;
+  top: 36px;
   left: 0;
   z-index: 20;
   display: flex;
@@ -70,15 +71,15 @@
   box-shadow: var(--ed-shadow);
 }
 .sr-ed-swatch {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border: 2px solid var(--ed-border);
   border-radius: 50%;
   cursor: pointer;
   padding: 0;
 }
-.sr-ed-swatch:focus-visible, .sr-ed-swatch-custom:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 2px; }
-.sr-ed-swatch-custom { width: 26px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
+.sr-ed-swatch:focus-visible, .sr-ed-swatch-custom:focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 2px; }
+.sr-ed-swatch-custom { width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 
 /* ----- field ----- */
 .sr-ed-body { position: relative; }
@@ -99,7 +100,7 @@
   position: absolute;
 }
 .sr-ed-field img { max-width: 100%; height: auto; }
-.sr-ed-field a { color: var(--ed-accent); text-decoration: underline; }
+.sr-ed-field a { color: var(--ed-accent-text); text-decoration: underline; }
 .sr-ed-field table { border-collapse: collapse; }
 .sr-ed-field td, .sr-ed-field th { border: 1px solid var(--ed-border); padding: 2px 6px; }
 .sr-ed-field pre, .sr-ed-field code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -114,7 +115,7 @@
   border: 0;
   background: var(--ed-bg-2);
   color: var(--ed-fg);
-  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 0.8125rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   resize: vertical;
   outline: none;
   border-radius: 0 0 10px 10px;
@@ -132,7 +133,7 @@
   vertical-align: baseline;
 }
 .sr-math:hover { background: color-mix(in srgb, var(--ed-accent) 20%, transparent); }
-.sr-math:focus-visible { outline: 2px solid var(--ed-focus); }
+.sr-math:focus-visible { outline: 3px solid var(--ed-focus); }
 .sr-math-display { display: block; text-align: center; margin: 4px 0; }
 .sr-math-empty { color: var(--ed-muted); font-style: italic; }
 
@@ -156,11 +157,11 @@
   border-radius: 6px;
   background: var(--ed-bg-2);
   color: var(--ed-fg);
-  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 0.8125rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   resize: vertical;
 }
-.sr-ed-math-input:focus, .sr-ed-link-input:focus { outline: 2px solid var(--ed-focus); outline-offset: -1px; }
-.sr-ed-pop-label { margin-top: 6px; font-size: 12px; color: var(--ed-muted); }
+.sr-ed-math-input:focus, .sr-ed-link-input:focus { outline: 3px solid var(--ed-focus); outline-offset: 1px; }
+.sr-ed-pop-label { margin-top: 6px; font-size: 0.75rem; color: var(--ed-muted); }
 .sr-ed-math-preview {
   min-height: 2em;
   padding: 4px 6px;
@@ -168,7 +169,7 @@
   background: var(--ed-bg-2);
   overflow-x: auto;
 }
-.sr-ed-pop-hint { margin-top: 4px; font-size: 12px; color: var(--ed-muted); }
+.sr-ed-pop-hint { margin-top: 4px; font-size: 0.75rem; color: var(--ed-muted); }
 .sr-ed-pop-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 .sr-ed-btn {
   padding: 4px 12px;
@@ -177,12 +178,19 @@
   background: var(--ed-bg);
   color: var(--ed-fg);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   cursor: pointer;
 }
-.sr-ed-btn:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+.sr-ed-btn:focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 1px; }
 .sr-ed-btn-primary { background: var(--ed-accent); border-color: var(--ed-accent); color: var(--ed-accent-fg); }
 .sr-ed-btn-danger { margin-right: auto; color: var(--ed-danger); }
 
-.sr-ed-status { min-height: 0; padding: 0 12px; font-size: 12px; color: var(--ed-muted); }
+.sr-ed-status { min-height: 0; padding: 0 12px; font-size: 0.75rem; color: var(--ed-muted); }
 .sr-ed-status:not(:empty) { padding: 2px 12px 4px; }
+
+/* Touch: toolbar buttons, swatches and the colour input reach the 44 px target. */
+@media (pointer: coarse) {
+  .sr-ed-tb { min-width: 44px; height: 44px; }
+  .sr-ed-swatch, .sr-ed-swatch-custom { width: 44px; height: 44px; }
+  .sr-ed-palette { top: 48px; flex-wrap: wrap; max-width: calc(100vw - 32px); }
+}
