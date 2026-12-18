@@ -42,7 +42,10 @@
 .nb-split.has-editor { grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); }
 
 .nb-table-wrap { background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--r-panel, 16px); box-shadow: var(--shadow); overflow-x: auto; }
+  border-radius: var(--r-panel, 16px); box-shadow: var(--shadow); overflow-x: auto;
+  /* Containing block for the absolutely placed .visually-hidden labels inside the chips. Without it
+     they sit relative to the page, escape this scroll box and widen the whole document. */
+  position: relative; }
 .nb-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .nb-table th { text-align: left; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em;
   color: var(--muted); padding: var(--s-12, 12px) var(--s-12, 12px); border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -90,10 +93,16 @@
 .nb-editor-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s2); }
 .nb-editor-head h2 { font-size: var(--fs-lg); }
 .nb-form, #editor-fields, #add-fields { display: grid; gap: var(--s3); }
+/* A bare grid column is as wide as its widest content (the editor toolbar), which pushed the edit
+   panel and the add dialog past their box on narrow screens. Let the column shrink to the box. */
+#editor-fields, #add-fields, .nb-form { grid-template-columns: minmax(0, 1fr); }
+.nb-field-editor, .nb-form .field { min-width: 0; }
 .nb-field-name { display: block; font-weight: 600; font-size: var(--fs-sm); margin-bottom: var(--s1); }
 .nb-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: var(--s2); }
 .nb-actions .danger { margin-left: auto; }
 
+/* A long tag wraps inside its pill instead of making the tag box wider than the panel. */
+.tag-box .tag { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .tag-box { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px 8px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-height: 40px; }
 .tag-box:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -130,7 +139,7 @@
 @media (max-width: 640px) {
   .c-tags, .c-due, .c-ivl { display: none; }
   .nb-sortfield { max-width: none; white-space: normal; display: -webkit-box;
-    -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .nb-table td { padding: 12px 10px; }
   .nb-table .c-cards { white-space: normal; flex-wrap: wrap; }
 }
