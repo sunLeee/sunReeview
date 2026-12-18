@@ -5,9 +5,17 @@
  *   - 401 with error "token_required": the session cookie is gone. The notice shows at once.
  *   - a network error: the server is gone. The notice shows after NETWORK_LIMIT in a row.
  *   - a 5xx answer: the notice shows after SERVER_LIMIT in a row.
- * Any other answer resets the count. The notice covers the page (role alertdialog) and asks the
- * person to close the app window and start the app again. After a network or 5xx notice, a later
- * good answer hides it; after a lost cookie it stays, because only a new launch can fix that.
+ * Any other answer resets the count. The notice covers the page (role alertdialog). After a
+ * network or 5xx notice it offers a "Try again" button and a later good answer hides it; after a
+ * lost cookie it only asks the person to close the app window and start the app again, because
+ * only a new launch can fix that.
+ *
+ * "Try again" asks GET /health (public, Host check only) whether the server answers, then GET
+ * /api/decks to see that the session cookie still works: a server restarted on the same port has
+ * a new token, so a good /health with a refused cookie turns the notice into the lost-cookie one.
+ * These two requests use the real fetch, so they do not touch the failure counts. While they run
+ * the button is disabled and aria-busy; a failure is said in the status line (role status).
+ * Focus moves to the button when the notice shows and goes back to where it was when it closes.
  * Texts are Korean and English here (the other pages have no shared dictionary); the language
  * follows the same "sunreeview.lang" choice as chrome.js.
  */
@@ -16,16 +24,27 @@
 
   var NETWORK_LIMIT = 2;
   var SERVER_LIMIT = 3;
+  var RETRY_TIMEOUT_MS = 5000;
+  var HEALTH_PATH = "/health";
+  var COOKIE_PROBE_PATH = "/api/decks";
   var LANG_KEY = "sunreeview.lang";
   var STYLE_HREF = "/static/connection.css";
   var TEXT = {
     ko: {
       title: "앱과의 연결이 끊어졌습니다",
-      body: "앱 창을 닫고 다시 실행해 주세요."
+      body: "앱 창을 닫고 다시 실행해 주세요.",
+      bodyRetry: "앱이 다시 응답하는지 확인해 보세요. 계속 안 되면 앱 창을 닫고 다시 실행해 주세요.",
+      retry: "다시 시도",
+      checking: "확인하는 중...",
+      stillDown: "아직 앱이 응답하지 않습니다. 앱이 실행 중인지 확인하고 다시 시도해 주세요."
     },
     en: {
       title: "The connection to the app was lost",
-      body: "Close this app window and start the app again."
+      body: "Close this app window and start the app again.",
+      bodyRetry: "Check whether the app answers again. If it still does not, close this app window and start the app again.",
+      retry: "Try again",
+      checking: "Checking...",
+      stillDown: "The app still does not answer. Make sure it is running, then try again."
     }
   };
 
@@ -37,6 +56,11 @@
   var overlay = null;
   var lostCookie = false;
   var inerted = [];
+  var retryButton = null;
+  var statusLine = null;
+  var bodyLine = null;
+  var returnFocus = null;
+  var checking = false;
 
   function language() {
     var saved = null;
@@ -75,25 +99,114 @@
     panel.tabIndex = -1;
     var title = make("h2", "conn-title", text.title);
     title.id = "conn-title";
-    var body = make("p", "conn-body", text.body);
+    var body = make("p", "conn-body", lostCookie ? text.body : text.bodyRetry);
     body.id = "conn-body";
+    bodyLine = body;
     panel.appendChild(title);
     panel.appendChild(body);
+    statusLine = make("p", "conn-status", "");
+    statusLine.setAttribute("role", "status");
+    statusLine.setAttribute("aria-live", "polite");
+    panel.appendChild(statusLine);
+    if (!lostCookie) {
+      retryButton = make("button", "conn-retry", text.retry);
+      retryButton.type = "button";
+      retryButton.addEventListener("click", retry);
+      panel.appendChild(retryButton);
+    }
     overlay.appendChild(panel);
+    returnFocus = document.activeElement;
     // Keep the page behind the notice out of reach of the keyboard and screen readers.
     Array.prototype.forEach.call(document.body.children, function (child) {
       if (!child.inert) { child.inert = true; inerted.push(child); }
     });
     document.body.appendChild(overlay);
-    panel.focus();
+    (retryButton || panel).focus();
   }
 
   function hide() {
     if (!overlay) { return; }
     overlay.remove();
     overlay = null;
+    retryButton = null;
+    statusLine = null;
+    bodyLine = null;
     inerted.forEach(function (child) { child.inert = false; });
     inerted = [];
+    var back = returnFocus;
+    returnFocus = null;
+    if (back && back !== document.body && document.contains(back) && typeof back.focus === "function") {
+      back.focus();
+    }
+  }
+
+  // The session cookie no longer works: only a new launch helps, so the notice drops its button.
+  function markCookieLost() {
+    lostCookie = true;
+    if (!overlay) { show(); return; }
+    var text = TEXT[language()];
+    if (bodyLine) { bodyLine.textContent = text.body; }
+    if (statusLine) { statusLine.textContent = ""; }
+    if (retryButton) {
+      retryButton.remove();
+      retryButton = null;
+      overlay.firstChild.focus();
+    }
+  }
+
+  function check(path) {
+    var controller = new AbortController();
+    var timer = window.setTimeout(function () { controller.abort(); }, RETRY_TIMEOUT_MS);
+    return realFetch.call(window, path, {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal
+    }).then(function (response) {
+      window.clearTimeout(timer);
+      return response;
+    }, function (error) {
+      window.clearTimeout(timer);
+      throw error;
+    });
+  }
+
+  function retryFailed() {
+    checking = false;
+    if (!retryButton) { return; }
+    retryButton.disabled = false;
+    retryButton.removeAttribute("aria-busy");
+    retryButton.textContent = TEXT[language()].retry;
+    statusLine.textContent = TEXT[language()].stillDown;
+    // A disabled button drops focus; give it back so the keyboard stays on the notice.
+    retryButton.focus();
+  }
+
+  function retry() {
+    if (checking || !retryButton) { return; }
+    checking = true;
+    var text = TEXT[language()];
+    retryButton.disabled = true;
+    retryButton.setAttribute("aria-busy", "true");
+    retryButton.textContent = text.checking;
+    statusLine.textContent = text.checking;
+    check(HEALTH_PATH).then(function (health) {
+      if (!health.ok) { throw new Error("health " + health.status); }
+      return check(COOKIE_PROBE_PATH);
+    }).then(function (probe) {
+      if (probe.status === 401) {
+        return probe.json().then(function (body) { return body && body.error === "token_required"; },
+          function () { return false; }).then(function (lost) {
+          if (!lost) { throw new Error("probe 401"); }
+          checking = false;
+          markCookieLost();
+        });
+      }
+      if (probe.status >= 500) { throw new Error("probe " + probe.status); }
+      checking = false;
+      networkFailures = 0;
+      serverFailures = 0;
+      hide();
+    }).catch(retryFailed);
   }
 
   function failedNetwork() {
@@ -124,10 +237,7 @@
   function inspect(response) {
     if (response.status === 401) {
       response.clone().json().then(function (body) {
-        if (body && body.error === "token_required") {
-          lostCookie = true;
-          show();
-        }
+        if (body && body.error === "token_required") { markCookieLost(); }
       }, function () { /* not our JSON: leave it to the page */ });
     } else if (response.status >= 500) {
       failedServer();
