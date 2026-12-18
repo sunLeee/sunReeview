@@ -525,9 +525,8 @@
 
   function countCell(kind, value, changed) {
     return h("span", {
-      class: "num count count-" + kind + (value === 0 ? " zero" : "") + (changed ? " tick" : ""),
-      "aria-label": t("decks." + kind) + ": " + fmtNum(value)
-    }, fmtNum(value));
+      class: "num count count-" + kind + (value === 0 ? " zero" : "") + (changed ? " tick" : "")
+    }, h("span", { class: "visually-hidden" }, t("decks." + kind) + ": "), fmtNum(value));
   }
 
   // What the last deck list showed, so the next one can mark rows and numbers that are new.
@@ -716,7 +715,7 @@
   function countsBar(s) {
     var current = queueKind(s.card);
     var slide = [];
-    var bar = h("div", { class: "study-counts", role: "group", "aria-label": t("decks.title") },
+    var bar = h("div", { class: "study-counts", role: "group", "aria-label": t("study.counts") },
       ["new", "learn", "review"].map(function (kind) {
         var changed = !!s.prevCounts && s.prevCounts[kind] !== s.counts[kind];
         var isCurrent = kind === current;
@@ -805,7 +804,7 @@
     s.info = null;
     main.replaceChildren(
       h("div", { class: "study-head" }, backButton(),
-        h("div", { class: "study-title", title: s.card.deck_name }, s.card.deck_name),
+        h("h1", { class: "study-title", title: s.card.deck_name }, s.card.deck_name),
         countsBar(s)),
       h("div", { class: "study-meta" }, progressBar(s), streakChip),
       studyTools(s),
@@ -824,7 +823,7 @@
           t("study.show"), h("kbd", null, "Space"))));
       return;
     }
-    var grid = h("div", { class: "rating-grid", role: "group", "aria-label": t("study.show") });
+    var grid = h("div", { class: "rating-grid", role: "group", "aria-label": t("study.rateGroup") });
     for (var rating = 1; rating <= 4; rating++) {
       grid.append(rateButton(s, rating));
     }
@@ -945,7 +944,7 @@
     }, t("done.again"));
     main.replaceChildren(
       h("div", { class: "study-head simple" }, backButton(),
-        h("div", { class: "study-title", title: name }, name)),
+        h("h1", { class: "study-title", title: name }, name)),
       h("div", { class: "done" },
         h("div", { class: "done-mark", "aria-hidden": "true" }, checkMark()),
         h("h2", null, t("done.title")),
@@ -1205,8 +1204,17 @@
   closeOnBackdrop(infoDialog, function () { return false; });
 
   /* The more menu. It lists the same actions as the keys, with their first key. */
-  var MENU_ITEMS = ["undo", "mark", "bury_card", "bury_note", "suspend_card", "suspend_note",
-    "forget", "set_due", "card_info", "prev_card_info", "edit", "options", "help"];
+  // The groups are told apart by a separator row. The flag colours sit after "mark".
+  var MENU_GROUPS = [
+    ["undo"],
+    ["mark", "flags"],
+    ["bury_card", "bury_note", "suspend_card", "suspend_note"],
+    ["forget", "set_due"],
+    ["card_info", "prev_card_info"],
+    ["edit", "options", "help"]
+  ];
+  // Items that destroy progress get the danger colour.
+  var DANGER_ITEMS = ["forget"];
 
   function closeMenu(s, restoreFocus) {
     if (!s.menu) { return; }
@@ -1220,10 +1228,16 @@
     var row = shortcuts.find(id);
     var status = row && row.status !== shortcuts.STATUS.SUPPORTED
       ? h("small", { class: "menu-status" }, t("shortcuts.status." + row.status)) : null;
-    return h("button", {
-      type: "button", role: "menuitem", class: "menu-item",
+    var attrs = {
+      type: "button", role: "menuitem",
+      class: "menu-item" + (DANGER_ITEMS.indexOf(id) >= 0 ? " danger" : ""),
       onclick: function () { closeMenu(s, false); runKey(id); }
-    }, h("span", { class: "menu-label" }, t("sc." + id), status),
+    };
+    if (id === "mark" && s.info) {
+      attrs.role = "menuitemcheckbox";
+      attrs["aria-checked"] = s.info.marked ? "true" : "false";
+    }
+    return h("button", attrs, h("span", { class: "menu-label" }, t("sc." + id), status),
     row ? h("kbd", null, row.show[0]) : null);
   }
 
@@ -1263,8 +1277,13 @@
     var s = study;
     if (!s || !s.card) { return false; }
     if (s.menu) { closeMenu(s, true); return undefined; }
-    var items = MENU_ITEMS.map(function (id) { return menuItem(s, id); });
-    items.splice(2, 0, menuFlags(s));   // the flag colours sit after "mark"
+    var items = [];
+    MENU_GROUPS.forEach(function (group, index) {
+      if (index > 0) { items.push(h("div", { class: "menu-sep", role: "separator" })); }
+      group.forEach(function (id) {
+        items.push(id === "flags" ? menuFlags(s) : menuItem(s, id));
+      });
+    });
     s.menu = h("div", {
       class: "more-menu", role: "menu", "aria-label": t("study.more"), onkeydown: menuKeys
     }, items);

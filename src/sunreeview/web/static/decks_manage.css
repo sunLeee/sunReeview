@@ -2,7 +2,9 @@
  * Colors come from the variables of style.css, so light and dark themes both work. */
 
 @media (min-width: 641px) {
-  .deck-head, .deck-row { grid-template-columns: minmax(0, 1fr) repeat(3, 64px) 176px; }
+  .deck-head, .deck-row {
+    grid-template-columns: minmax(0, 1fr) repeat(3, minmax(4rem, auto)) minmax(11rem, auto);
+  }
 }
 
 /* The menu opens below the button, so the table must not clip it. */
@@ -10,38 +12,42 @@
 .deck-head { border-radius: var(--r-card) var(--r-card) 0 0; }
 .deck-list .deck-row:last-child { border-radius: 0 0 var(--r-card) var(--r-card); }
 
-.deck-action { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.deck-action { display: flex; align-items: center; justify-content: flex-end; gap: var(--s1); }
+/* At 390 px the study button and the "..." button must fit the last column, so the row
+   stays inside the card. The buttons line up on the right edge. */
 @media (max-width: 640px) {
-  .deck-action { justify-content: flex-start; }
+  .deck-head, .deck-row {
+    grid-template-columns: minmax(0, 1fr) repeat(3, 40px) 88px;
+    gap: var(--s1); padding: var(--s3) var(--s-12, 12px);
+  }
+  .deck-action { justify-content: flex-end; gap: var(--s1); }
+  .dm-menu { max-width: calc(100vw - 2 * var(--s3)); right: 0; left: auto; }
 }
 
 .dm-wrap { position: relative; display: inline-flex; }
-.dm-more { min-width: 40px; padding: 8px 10px; font-size: 1.25rem; line-height: 1; }
+.dm-more { font-size: var(--fs-xl); line-height: 1; }
+/* Wins over ".deck-action .btn { min-width: 96px }" of style.css, so the "..." stays square. */
+.deck-action .dm-more { min-width: 40px; width: 40px; padding: 0; }
 
 .dm-menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px;
-  display: grid; padding: 6px; background: var(--surface-3); color: var(--text);
+  display: grid; padding: var(--s2); background: var(--surface-3); color: var(--text);
   border: 1px solid var(--border-strong); border-radius: var(--r-btn); box-shadow: var(--shadow-lg);
 }
 .dm-item {
   font: inherit; text-align: left; color: inherit; background: transparent; border: 0;
-  padding: 10px 12px; border-radius: 8px; cursor: pointer; min-height: 40px;
+  padding: var(--s2) var(--s-12, 12px); border-radius: var(--r-sm); cursor: pointer;
+  min-height: 40px;
 }
 .dm-item:hover, .dm-item:focus-visible { background: var(--surface-2); }
 .dm-item.danger { color: var(--error-fg); }
 
-.dm-head-actions { display: flex; gap: 8px; align-items: center; }
+.dm-head-actions { display: flex; gap: var(--s2); align-items: center; }
 
-.btn.danger { background: var(--again-solid); border-color: var(--again-solid); color: #fff; }
-.btn.danger:hover { filter: brightness(0.92); background: var(--again-solid); }
 .btn.danger-outline { color: var(--error-fg); border-color: var(--error-bd); background: var(--error-bg); }
 .btn.danger-outline:hover { filter: brightness(0.96); background: var(--error-bg); }
-/* style.css gives every plain dialog button a surface background, which would turn the white
-   text of the delete button white on white. The :not() pair repeats its specificity. */
-dialog .btn.danger:not(.primary):not(.ghost),
-dialog .btn.danger:not(.primary):not(.ghost):hover:not(:disabled) {
-  background: var(--again-solid); border-color: var(--again-solid);
-}
+/* style.css gives every plain dialog button a surface background; the :not() pair repeats its
+   specificity. The solid danger button lives in style.css. */
 dialog .btn.danger-outline:not(.primary):not(.ghost),
 dialog .btn.danger-outline:not(.primary):not(.ghost):hover:not(:disabled) {
   background: var(--error-bg); border-color: var(--error-bd);
@@ -51,18 +57,22 @@ dialog .btn.danger-outline:not(.primary):not(.ghost):hover:not(:disabled) {
 .dm-dialog p { margin: 0; }
 .dm-dialog .notice[hidden] { display: none; }
 
-.dm-trash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px;
+.dm-trash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2);
   max-height: 50vh; overflow: auto; }
 .dm-trash-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-12, 12px);
+  padding: var(--s-12, 12px) var(--s3); border: 1px solid var(--border);
+  border-radius: var(--r-panel, 16px);
   background: var(--surface-2);
 }
 .dm-trash-info { min-width: 0; }
 .dm-trash-name { font-weight: 600; overflow-wrap: anywhere; }
-.dm-trash-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.dm-trash-actions { display: flex; gap: var(--s2); flex-wrap: wrap; justify-content: flex-end; }
 
 @media (max-width: 640px) {
   .dm-trash-row { flex-direction: column; align-items: stretch; }
   .dm-trash-actions { justify-content: flex-start; }
 }
+
+/* The study deck name is the page heading. Keep it at the size it had as a plain div. */
+h1.study-title { font-size: var(--fs-md); letter-spacing: normal; line-height: inherit; }
