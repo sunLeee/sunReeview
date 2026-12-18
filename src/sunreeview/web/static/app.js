@@ -330,8 +330,8 @@
 
   function applyLanguage() {
     window.srI18n.setLanguage(settings.lang);
-    document.title = "sunReeview";
     applyStaticText();
+    setTitle();
     renderStreak();
   }
 
@@ -454,6 +454,7 @@
     } else {
       showDecks();
     }
+    setTitle();
     main.focus({ preventScroll: true });
   }
 
@@ -462,6 +463,28 @@
   }
 
   function goDecks() { window.location.hash = "#/"; }
+
+  // The name of the deck a study run belongs to: the card's deck, or the listed deck it started from.
+  function deckNameOf(s) {
+    if (s.deckName) { return s.deckName; }
+    var known = lastDecks.filter(function (deck) { return deck.deck_id === s.deckId; })[0];
+    return known ? known.name : "";
+  }
+
+  // "Decks - sunReeview" on the deck list, "<deck> - Study - sunReeview" while studying, so the
+  // window title, the window list and screen readers tell the two screens apart.
+  function setTitle() {
+    var parts = [];
+    if (isStudyHash(window.location.hash)) {
+      var name = study ? deckNameOf(study) : "";
+      if (name) { parts.push(name); }
+      parts.push(t("title.study"));
+    } else {
+      parts.push(t("decks.title"));
+    }
+    parts.push("sunReeview");
+    document.title = parts.join(" - ");
+  }
 
   // Grey shapes of the screen that is coming. The style sheet shows them only after 150 ms,
   // so a fast load never flashes them. The status text is there at once for screen readers.
@@ -701,6 +724,7 @@
     s.busy = false;
     s.chosen = 0;
     if (state.card) { s.deckName = state.card.deck_name; }
+    setTitle();
     if (!state.card) { renderDone(s); } else { renderStudy(s); }
   }
 
@@ -926,11 +950,7 @@
   }
 
   function renderDone(s) {
-    var name = s.deckName;
-    if (!name) {
-      var known = lastDecks.filter(function (deck) { return deck.deck_id === s.deckId; })[0];
-      name = known ? known.name : "";
-    }
+    var name = deckNameOf(s);
     var lines = [h("p", { class: "done-body" }, t("done.body"))];
     if (s.nextLabel) {
       lines.push(h("p", { class: "done-next" },

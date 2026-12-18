@@ -18,11 +18,11 @@
 
   var LABELS = {
     ko: {
-      decks: "덱", notes: "노트", stats: "통계", sync: "동기화", settings: "설정",
+      decks: "덱", notes: "노트", stats: "통계", sync: "동기화", settings: "설정", ops: "운영",
       lang: "언어", theme: "테마", auto: "자동", light: "밝게", dark: "어둡게"
     },
     en: {
-      decks: "Decks", notes: "Notes", stats: "Stats", sync: "Sync", settings: "Settings",
+      decks: "Decks", notes: "Notes", stats: "Stats", sync: "Sync", settings: "Settings", ops: "Operator",
       lang: "Language", theme: "Theme", auto: "Auto", light: "Light", dark: "Dark"
     }
   };
@@ -123,6 +123,8 @@
 
   function paint() {
     var text = LABELS[pageLang()];
+    // The operator page (ops.js) leaves the title to the bar; every other page sets its own.
+    if (current === "ops") { document.title = text.ops + " - sunReeview"; }
     Object.keys(links).forEach(function (key) { links[key].textContent = text[key]; });
     fields.forEach(function (item) {
       item.name.textContent = text[item.key];
