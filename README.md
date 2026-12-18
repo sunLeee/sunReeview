@@ -21,7 +21,20 @@ Anki 방식의 간격 반복(spaced repetition) 암기 카드 앱을 순수 Pyth
 
 공수 추정과 일정은 측정값이 아닙니다. 근거는 [계획 v2](docs/design/anki-port-plan-v2.md)에 있습니다.
 
-## 빠른 시작
+## 가장 빠른 시작
+
+저장소 폴더에서 한 번만 설치합니다.
+
+```bash
+uv tool install --editable .
+```
+
+이후에는 어느 폴더에서나 `sr`이나 `sunreeview`만 입력하면 앱이 열립니다.
+`sr`을 찾지 못하면 `uv tool update-shell`을 실행하고 터미널을 다시 엽니다.
+지울 때는 `uv tool uninstall sunreeview`를 씁니다.
+설치하지 않고 저장소 폴더에서 `./sr`(Windows는 `sr.cmd`)을 실행해도 됩니다.
+
+## 소스에서 시작
 
 ```bash
 uv sync

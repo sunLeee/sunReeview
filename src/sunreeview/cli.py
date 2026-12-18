@@ -4,8 +4,10 @@ With no arguments, or with only ``serve`` options, ``serve`` runs: the app opens
 data folder (the double-click start).
 
     sunreeview verify [--level L0|L1|L2|L3] [--cache CACHE.sqlite] [--repair] RECORDS
-    sunreeview serve [--port N] [--print-port] [--data-dir DIR] ...
+    sunreeview serve [--port N] [--data-dir DIR] ...
     sunreeview --version
+
+``sr`` is a short alias of ``sunreeview`` (same entry point).
 
 ``RECORDS`` is the records folder (the one that holds ``events/<device id>/``). The levels
 are cumulative: ``--level L2`` runs L0, L1 and L2. The exit code is 0 when nothing is wrong
@@ -29,9 +31,17 @@ EXIT_USAGE = 2
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="sunreeview", description="sunReeview command line")
+    parser = argparse.ArgumentParser(
+        prog="sunreeview",
+        description="sunReeview command line. With no command it opens the app (same as serve).",
+        epilog="Development options of serve: sunreeview serve --help (advanced options).",
+    )
     parser.add_argument("--version", action="version", version=f"sunreeview {__version__}")
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=True, metavar="{serve,ops,verify,relay}")
+    # Help lists the commands in this order: everyday ones first.
+    web.register(sub)  # adds the ``serve`` subcommand (handler stored in args.handler)
+    sub.choices["serve"].set_defaults(handler=shell.run_serve)  # real collection, window
+    validator.register(sub)  # adds ``ops init-records-repo`` (profile P operator tool)
     v = sub.add_parser("verify", help="check a records folder (contract 8.4)")
     v.add_argument(
         "--level",
@@ -53,9 +63,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     v.add_argument("records", type=Path, help="records folder (holds events/<device id>/)")
     relay.register(sub)  # adds the ``relay`` subcommand (server-based transport, optional)
-    validator.register(sub)  # adds ``ops init-records-repo`` (profile P operator tool)
-    web.register(sub)  # adds the ``serve`` subcommand (handler stored in args.handler)
-    sub.choices["serve"].set_defaults(handler=shell.run_serve)  # real collection, window
     return parser
 
 

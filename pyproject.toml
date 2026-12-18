@@ -38,6 +38,8 @@ desktop = ["pywebview"]
 
 [project.scripts]
 sunreeview = "sunreeview:main"
+# Short alias: the same entry point.
+sr = "sunreeview:main"
 
 [build-system]
 requires = ["hatchling"]
