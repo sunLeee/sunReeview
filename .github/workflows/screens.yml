@@ -1,0 +1,56 @@
+# Screenshots of the demo app on Windows and macOS, to see how the UI (the select controls in
+# particular) renders without owning a Windows PC. Manual only: GitHub Actions minutes are
+# limited for this private repo, so there is no push or pull_request trigger.
+#
+# Run it: Actions tab -> "screens" -> Run workflow (or `gh workflow run screens.yml`). Download
+# the artifacts "screens-windows-latest" and "screens-macos-latest" (PNG files plus browser.txt
+# with the browser version). They are kept for 7 days.
+#
+# scripts/ci_screens.py drives a headless Chrome (Edge as the Windows fallback). It cannot
+# capture the open drop-down list of a select: that is a native popup outside the page.
+name: screens
+
+on:
+  workflow_dispatch:
+
+# Least privilege: the job only reads the repository.
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON: "3.11"
+
+jobs:
+  screens:
+    name: screens (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: false
+
+      - name: Sync dependencies
+        run: uv sync --locked
+
+      - name: Take screenshots
+        run: uv run python scripts/ci_screens.py --out screens-out
+
+      # Runs even when a shot failed, so the ones that came out can still be looked at.
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-${{ matrix.os }}
+          path: screens-out
+          retention-days: 7
+          if-no-files-found: warn
