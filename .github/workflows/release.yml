@@ -1,0 +1,190 @@
+# Release candidate flow. Builds the onedir bundle on the same four targets as packaging.yml
+# with the same script (packaging/build.py), smoke-tests `--version`, archives, writes
+# SHA256SUMS and uploads everything as workflow artifacts.
+# A pushed tag `v*` additionally creates a DRAFT release in the last job.
+# The bundles are NOT signed or notarized. Docs: docs/release/how-to-release.md.
+#
+# DRAFT: written without being able to run GitHub Actions. Action versions follow the
+# existing workflows (packaging.yml, ci.yml).
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Least privilege: only the `release` job below gets `contents: write`.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  bundle:
+    name: bundle (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: macos-arm64
+            archive: tar.gz
+          - os: macos-15-intel
+            label: macos-x86_64
+            archive: tar.gz
+          - os: windows-latest
+            label: windows-x86_64
+            archive: zip
+          - os: ubuntu-22.04
+            label: linux-x86_64
+            archive: tar.gz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Read the version from pyproject.toml
+        id: meta
+        shell: bash
+        run: |
+          version=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])" | tr -d '\r')
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if [ "$TAG" != "v${VERSION}" ]; then
+            echo "tag ${TAG} does not match pyproject version ${VERSION}" >&2
+            exit 1
+          fi
+
+      - name: Install project, dev tools, build group and the desktop extra
+        run: uv sync --frozen --group build --extra desktop
+
+      - name: License check
+        run: uv run python scripts/check_licenses.py
+
+      # Same script and options as packaging.yml, without --probe: the probe adds a second
+      # executable that must not ship. The script starts the bundle headless and needs /health.
+      - name: Build the onedir bundle
+        run: >
+          uv run --no-sync python packaging/build.py
+          --keep --install tzdata --out-dir build-output
+
+      - name: Smoke test (--version of the bundled executable)
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          exe="build-output/dist/sunreeview/sunreeview"
+          if [ "$RUNNER_OS" = "Windows" ]; then exe="${exe}.exe"; fi
+          actual=$("$exe" --version | tr -d '\r')
+          echo "got: ${actual}"
+          if [ "$actual" != "sunreeview ${VERSION}" ]; then
+            echo "expected: sunreeview ${VERSION}" >&2
+            exit 1
+          fi
+
+      - name: Archive the bundle
+        id: archive
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          LABEL: ${{ matrix.label }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          mkdir -p release-files
+          name="sunreeview-${VERSION}-${LABEL}"
+          if [ "$ARCHIVE" = "zip" ]; then
+            (cd build-output/dist && uv run --no-project python -m zipfile -c "$GITHUB_WORKSPACE/release-files/${name}.zip" sunreeview)
+          else
+            tar -C build-output/dist -czf "release-files/${name}.tar.gz" sunreeview
+          fi
+          ls -l release-files
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.label }}
+          path: release-files/*
+          if-no-files-found: error
+
+      - name: Upload the measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.label }}
+          path: build-output/result.json
+          if-no-files-found: warn
+
+  checksums:
+    name: SHA256SUMS
+    needs: bundle
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: collected
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        run: |
+          mkdir -p out
+          cp collected/* out/
+          (cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Upload the archives and SHA256SUMS
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: draft release
+    needs: checksums
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    # The only job with write access. It runs no project code.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: out
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: >
+          gh release create "$TAG" out/*
+          --draft
+          --verify-tag
+          --title "sunReeview ${TAG} (unsigned release candidate)"
+          --notes-file docs/release/release-notes-template.md
