@@ -37,6 +37,7 @@ from sunreeview.web.security import SecurityPolicy
 EXIT_ERROR = 1
 LOCAL_BACKEND_MODULE = "sunreeview.app.local_backend"
 WINDOW_TITLE = "sunReeview"
+TITLE_MAX_CHARS = 120  # a very long deck name must not fill the title bar
 WINDOW_WIDTH = 1100
 WINDOW_HEIGHT = 780
 
@@ -275,6 +276,28 @@ def _install_cocoa_signals(stop: threading.Event) -> None:  # pragma: no cover -
         MachSignals.signal(sig, on_signal)
 
 
+def follow_page_title(window: Any, done: threading.Event, interval: float = 1.0) -> None:
+    """Copy the page's ``document.title`` to the native window title until ``done`` is set.
+
+    pywebview sets the title once at creation and does not follow the page, so the title bar
+    and the window list would read "sunReeview" on every screen. Chrome and Edge app windows
+    follow the page by themselves and do not use this. A read that fails (the window is
+    closing or the page is loading) is skipped; the next round tries again.
+    """
+    shown = WINDOW_TITLE
+    while not done.wait(interval):
+        try:
+            title = window.evaluate_js("document.title")
+            if not isinstance(title, str):
+                continue
+            title = " ".join(title.split())[:TITLE_MAX_CHARS] or WINDOW_TITLE
+            if title != shown:
+                window.set_title(title)
+                shown = title
+        except Exception:  # the window may be gone or not ready
+            logger.debug("could not read or set the window title", exc_info=True)
+
+
 def _run_webview(
     policy: SecurityPolicy, stop: threading.Event, thread: threading.Thread, handle: WindowHandle
 ) -> bool:
@@ -306,6 +329,12 @@ def _run_webview(
                     pass
 
         threading.Thread(target=watch, name="sunreeview-window-watch", daemon=True).start()
+        threading.Thread(
+            target=follow_page_title,
+            args=(window, done),
+            name="sunreeview-window-title",
+            daemon=True,
+        ).start()
         if sys.platform == "darwin":
             _install_cocoa_signals(stop)
         try:
