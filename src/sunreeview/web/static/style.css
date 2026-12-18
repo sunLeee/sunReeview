@@ -22,8 +22,12 @@
   --accent-active: light-dark(#3730a3, #4044cf);
   --accent-fg: light-dark(#ffffff, #ffffff);
   --accent-soft: light-dark(#eef0ff, #25285a);
+  /* --accent is for fills; --accent-text is the same hue for text and icons on a surface. */
+  --accent-text: light-dark(#4f46e5, #9a9df8);
   --sun: light-dark(#f59e0b, #fbbf24);
+  --sun-ink: light-dark(#b45309, #fbbf24);
   --focus: light-dark(#3730a3, #a5b4fc);
+  --info: light-dark(#4338ca, #a5b4fc);
   --new: light-dark(#2563eb, #60a5fa);
   --learn: light-dark(#c81e1e, #f87171);
   --again-bg: light-dark(#fef2f2, #3b1518);
@@ -35,13 +39,13 @@
   --hard-bd: light-dark(#fde68a, #78350f);
   --hard-solid: light-dark(#b45309, #fbbf24);
   --good-bg: light-dark(#f0fdf4, #0f2e1a);
-  --good-fg: light-dark(#15803d, #86efac);
+  --good-fg: light-dark(#166534, #86efac);
   --good-bd: light-dark(#bbf7d0, #14532d);
-  --good-solid: light-dark(#15803d, #4ade80);
+  --good-solid: light-dark(#166534, #4ade80);
   --easy-bg: light-dark(#eff6ff, #112240);
   --easy-fg: light-dark(#1d4ed8, #93c5fd);
   --easy-bd: light-dark(#bfdbfe, #1e3a8a);
-  --easy-solid: light-dark(#1d4ed8, #60a5fa);
+  --easy-solid: light-dark(#0369a1, #38bdf8);
   --rate-on: light-dark(#ffffff, #0b0e14);
   --error-bg: light-dark(#fef2f2, #3b1518);
   --error-fg: light-dark(#991b1b, #fca5a5);
@@ -59,6 +63,15 @@
   --scroll: light-dark(#b6bfd0, #3b4254);
   --shimmer: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07));
 
+  /* The one flag palette (flags 1 to 7). Notes and the study tools read it as var(--flag-c). */
+  --flag-1: light-dark(#dc2626, #f87171);
+  --flag-2: light-dark(#c2410c, #fb923c);
+  --flag-3: light-dark(#15803d, #4ade80);
+  --flag-4: light-dark(#2563eb, #60a5fa);
+  --flag-5: light-dark(#be185d, #f472b6);
+  --flag-6: light-dark(#0f766e, #2dd4bf);
+  --flag-7: light-dark(#7c3aed, #c084fc);
+
   /* The review colour is the "good" text colour: one place to change. */
   --review: var(--good-fg);
 
@@ -71,7 +84,9 @@
 
   /* Spacing (4px base), radius, type, motion. */
   --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 32px; --s6: 48px;
-  --r-btn: 12px; --r-card: 24px; --r-dialog: 24px; --r-sm: 6px;
+  --s-12: 12px; --s-20: 20px;
+  --r-btn: 12px; --r-card: 24px; --r-dialog: 24px; --r-sm: 6px; --r-panel: 16px;
+  --topbar-h: 57px;
 
   /* Short names that the page style sheets (notes, stats, ops, options, sync, decks_manage,
      editor) use. They point at the tokens above, so they follow light and dark. */
@@ -82,13 +97,15 @@
 
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Apple SD Gothic Neo", "Malgun Gothic",
     "Noto Sans KR", sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --mono: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "Liberation Mono",
+    monospace;
   --fs-xs: 0.8125rem;
   --fs-sm: 0.875rem;
   --fs-md: 1rem;
   --fs-lg: 1.125rem;
   --fs-xl: 1.25rem;
   --fs-2xl: clamp(1.5rem, 1.25rem + 1vw, 1.875rem);
+  --fs-stat: 1.75rem;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
@@ -114,8 +131,11 @@
     --accent-active: #3730a3;
     --accent-fg: #ffffff;
     --accent-soft: #eef0ff;
+    --accent-text: #4f46e5;
     --sun: #f59e0b;
+    --sun-ink: #b45309;
     --focus: #3730a3;
+    --info: #4338ca;
     --new: #2563eb;
     --learn: #c81e1e;
     --again-bg: #fef2f2;
@@ -127,13 +147,13 @@
     --hard-bd: #fde68a;
     --hard-solid: #b45309;
     --good-bg: #f0fdf4;
-    --good-fg: #15803d;
+    --good-fg: #166534;
     --good-bd: #bbf7d0;
-    --good-solid: #15803d;
+    --good-solid: #166534;
     --easy-bg: #eff6ff;
     --easy-fg: #1d4ed8;
     --easy-bd: #bfdbfe;
-    --easy-solid: #1d4ed8;
+    --easy-solid: #0369a1;
     --rate-on: #ffffff;
     --error-bg: #fef2f2;
     --error-fg: #991b1b;
@@ -150,6 +170,8 @@
     --sel: #c7d2fe;
     --scroll: #b6bfd0;
     --shimmer: rgba(255, 255, 255, 0.7);
+    --flag-1: #dc2626; --flag-2: #c2410c; --flag-3: #15803d; --flag-4: #2563eb;
+    --flag-5: #be185d; --flag-6: #0f766e; --flag-7: #7c3aed;
   }
   :root[data-theme="dark"] {
       --surface-0: #0f1117;
@@ -165,8 +187,11 @@
       --accent-active: #4044cf;
       --accent-fg: #ffffff;
       --accent-soft: #25285a;
+      --accent-text: #9a9df8;
       --sun: #fbbf24;
+      --sun-ink: #fbbf24;
       --focus: #a5b4fc;
+      --info: #a5b4fc;
       --new: #60a5fa;
       --learn: #f87171;
       --again-bg: #3b1518;
@@ -184,7 +209,7 @@
       --easy-bg: #112240;
       --easy-fg: #93c5fd;
       --easy-bd: #1e3a8a;
-      --easy-solid: #60a5fa;
+      --easy-solid: #38bdf8;
       --rate-on: #0b0e14;
       --error-bg: #3b1518;
       --error-fg: #fca5a5;
@@ -201,6 +226,8 @@
       --sel: #3a3d8f;
       --scroll: #3b4254;
       --shimmer: rgba(255, 255, 255, 0.07);
+      --flag-1: #f87171; --flag-2: #fb923c; --flag-3: #4ade80; --flag-4: #60a5fa;
+      --flag-5: #f472b6; --flag-6: #2dd4bf; --flag-7: #c084fc;
   }
 }
 
@@ -278,6 +305,7 @@ main:focus, dialog h2:focus { outline: none; box-shadow: none; }
 .topbar {
   position: sticky; top: 0; z-index: 20; background: transparent;
   border-bottom: 1px solid transparent;
+  min-height: var(--topbar-h);
   transition: border-color var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out);
 }
 .topbar.scrolled { background: var(--surface-0); border-bottom-color: var(--border); }
@@ -290,18 +318,26 @@ main:focus, dialog h2:focus { outline: none; box-shadow: none; }
 }
 .topbar-in {
   display: flex; align-items: center; justify-content: space-between;
-  max-width: 880px; margin: 0 auto; padding: var(--s2) var(--s4);
+  max-width: 1120px; margin: 0 auto; padding: var(--s2) var(--s4);
 }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text);
   text-decoration: none; font-weight: 700; font-size: var(--fs-lg); letter-spacing: -0.01em;
   transition: opacity var(--dur-2) var(--ease-out); }
-.brand-mark { width: 26px; height: 26px; display: block; }
-.topbar-actions { display: flex; align-items: center; gap: var(--s1); }
+.brand-mark { width: 26px; height: 26px; display: block; border-radius: 6px;
+  box-shadow: 0 1px 2px var(--sh-2); }
+/* The links keep one fixed place at the left on every page. What follows them (the page's own
+   buttons, then language and theme) starts at .topbar-extra, which chrome.js sets. */
+.topbar-actions { display: flex; align-items: center; justify-content: flex-start; gap: var(--s1);
+  flex: 1; margin-left: var(--s3); }
+.topbar-extra { margin-left: auto; }
 .topbar-in { gap: var(--s3); flex-wrap: wrap; }
 .topbar-in .brand { flex: none; }
 .topbar-actions { flex-wrap: wrap; }
 .topbar-actions a.btn { text-decoration: none; }
-.topbar-actions .btn[aria-current="page"] { background: var(--accent-soft); color: var(--text); }
+.topbar-actions .btn[aria-current="page"] { background: var(--accent-soft); color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent); }
+.topbar-actions .btn[aria-current="page"]:focus-visible {
+  box-shadow: inset 0 -2px 0 var(--accent), 0 0 0 2px var(--surface-0); }
 /* Language and theme choices of the shared bar (chrome.js): a short label before each select. */
 .chrome-field { display: inline-flex; align-items: center; gap: 4px;
   color: var(--muted); font-size: var(--fs-sm); }
@@ -321,14 +357,14 @@ main { max-width: 880px; margin: 0 auto; padding: var(--s2) var(--s4) var(--s6);
 /* While studying: a narrower column (the top bar keeps its width) and a quieter logo until the bar is used. */
 body[data-view="study"] main { max-width: 720px; }
 body[data-view="study"] main { padding-bottom: 72px; }
-body[data-view="study"] .topbar:not(:hover):not(:focus-within) .brand { opacity: 0.55; }
+body[data-view="study"] .topbar:not(:hover):not(:focus-within) .brand { opacity: 0.7; }
 
 /* Buttons and inputs */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
   font: inherit; font-weight: 600; line-height: 1.2;
   min-height: 40px; padding: var(--s2) var(--s3); border-radius: var(--r-btn); cursor: pointer;
-  color: var(--text); background: var(--surface-1); border: 1px solid var(--border);
+  color: var(--text); background: var(--surface-1); border: 1px solid var(--border-strong);
   transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out),
     transform 50ms var(--ease-out);
@@ -345,6 +381,11 @@ body[data-view="study"] .topbar:not(:hover):not(:focus-within) .brand { opacity:
 }
 .btn.primary:active:not(:disabled) { background: var(--accent-active); border-color: var(--accent-active); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+/* The one destructive button: solid red. Plain dialog buttons get a surface background below,
+   so the dialog rule repeats this one with the same specificity as that override. */
+.btn.danger, .btn.danger:hover:not(:disabled) {
+  background: var(--again-solid); border-color: var(--again-solid); color: var(--rate-on); }
+@media (hover: hover) { .btn.danger:hover:not(:disabled) { filter: brightness(0.92); } }
 .btn.big { min-height: 56px; padding: var(--s3) var(--s5); font-size: var(--fs-lg); }
 .btn.sm { min-height: 36px; padding: 6px 12px; font-size: var(--fs-sm); }
 .btn.icon-only { width: 40px; padding: 0; }
@@ -387,6 +428,11 @@ kbd {
 @media (hover: hover) { .input:hover:not(:focus) { border-color: var(--text); } }
 .input:focus { border-color: var(--focus); }
 .input[aria-invalid="true"] { border-color: var(--error-fg); }
+/* Language and theme in the top bar: quiet until used. The focus ring of :focus-visible stays. */
+.topbar .input.compact { background: transparent; border-color: transparent; color: var(--muted); }
+@media (hover: hover) {
+  .topbar .input.compact:hover:not(:focus) { border-color: var(--border); color: var(--text); }
+}
 .field-error { margin: 6px 0 0; color: var(--error-fg); font-size: var(--fs-sm); font-weight: 600; }
 
 /* Decks */
@@ -398,7 +444,7 @@ kbd {
   padding: var(--s3) var(--s4); border-radius: var(--r-card);
   background: var(--accent-soft); border: 1px solid var(--border);
 }
-.today-icon { color: var(--sun); width: 36px; height: 36px; flex: none; }
+.today-icon { color: var(--sun-ink); width: 36px; height: 36px; flex: none; }
 .today-greet { color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
 .today-main { font-size: var(--fs-lg); font-weight: 700; }
 .today-main strong { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; }
@@ -509,7 +555,7 @@ kbd {
   margin: calc(var(--s2) * -1) 0 var(--s3); }
 .study-progress { flex: 1; min-width: 0; height: 4px; border-radius: 999px; background: var(--border);
   overflow: hidden; }
-.progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--focus);
+.progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--info);
   transform-origin: left center; transform: scaleX(var(--p, 0));
   transition: transform 360ms var(--ease-out); }
 
@@ -553,7 +599,8 @@ kbd {
 }
 /* The rating that was pressed is filled; the other three step back. */
 .rate-btn[data-state="chosen"] { transform: scale(0.98); }
-.rate-btn[data-state="dim"] { opacity: 0.45; }
+.rate-btn[data-state="dim"] { opacity: 0.6; }
+.rating-grid[aria-busy="true"] .rate-btn:not([data-state="chosen"]) { pointer-events: none; }
 @media (hover: hover) {
   .rate-btn:hover:not(:active):not([data-state]) { background: var(--rbg); }
 }
@@ -623,8 +670,10 @@ dialog {
   background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-lg);
   width: min(560px, calc(100vw - 32px));
   margin: max(24px, 10vh) auto auto;
-  max-height: calc(100vh - max(24px, 10vh) - 24px); overflow: auto;
+  max-height: calc(100vh - max(24px, 10vh) - 24px); overflow: auto; overscroll-behavior: contain;
 }
+body:has(dialog[open]) { overflow: hidden; }
+.dm-menu, .dm-trash-list { overscroll-behavior: contain; }
 @supports (height: 1dvh) {
   dialog { max-height: calc(100dvh - max(24px, 10dvh) - 24px); }
 }
@@ -632,7 +681,10 @@ dialog::backdrop {
   background: rgba(8, 10, 18, 0.55);
   -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
 }
-dialog .btn:not(.primary):not(.ghost) { background: var(--surface-3); border-color: var(--border-strong); }
+dialog .btn:not(.primary):not(.ghost) { background: var(--surface-3); }
+dialog .btn.danger:not(.primary):not(.ghost),
+dialog .btn.danger:not(.primary):not(.ghost):hover:not(:disabled) {
+  background: var(--again-solid); border-color: var(--again-solid); }
 @media (hover: hover) {
   dialog .btn:not(.primary):not(.ghost):hover:not(:disabled) { background: var(--surface-2); }
 }
@@ -671,7 +723,7 @@ dialog .btn:not(.primary):not(.ghost) { background: var(--surface-3); border-col
 .working-file { font-weight: 400; overflow-wrap: anywhere; }
 .bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
 .bar-fill { display: block; width: 40%; height: 100%; border-radius: inherit;
-  background: var(--focus); animation: bar-slide 1.3s var(--ease-in-out) infinite; }
+  background: var(--info); animation: bar-slide 1.3s var(--ease-in-out) infinite; }
 
 .notice { border-radius: var(--r-btn); padding: 12px 14px; border: 1px solid; }
 .notice.error { background: var(--error-bg); color: var(--error-fg); border-color: var(--error-bd); }
@@ -685,6 +737,8 @@ dialog .btn:not(.primary):not(.ghost) { background: var(--surface-3); border-col
 .setting-row { display: flex; align-items: center; justify-content: space-between;
   gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--border); }
 .setting-row:first-of-type { border-top: 0; padding-top: 0; }
+.setting-row > .btn { flex: none; white-space: nowrap; }
+.setting-row > div:first-child { flex: 1 1 0; min-width: 0; }
 .setting-label { font-weight: 600; }
 .setting-hint { color: var(--muted); font-size: var(--fs-sm); }
 .seg { display: inline-flex; padding: 3px; gap: 2px; flex: none; border-radius: var(--r-btn);
@@ -721,7 +775,8 @@ dialog .btn:not(.primary):not(.ghost) { background: var(--surface-3); border-col
 #import-result .chip { font-family: var(--font); font-size: var(--fs-sm); }
 .warn-details { margin-top: var(--s3); }
 .warn-details summary { cursor: pointer; font-weight: 600; }
-.warn-list { margin: var(--s2) 0 0; padding-left: 20px; max-height: 160px; overflow: auto; }
+.warn-list { margin: var(--s2) 0 0; padding-left: 20px; max-height: 160px; overflow: auto;
+  overscroll-behavior: contain; }
 code { font-family: var(--mono); }
 .warn-list code { font-size: var(--fs-xs); }
 .warn-raw { margin-top: var(--s1); }
@@ -736,14 +791,14 @@ code { font-family: var(--mono); }
 body[data-view="study"] #toasts { bottom: 112px; }
 .toast { display: flex; align-items: center; gap: 10px; pointer-events: auto;
   background: var(--surface-3); color: var(--text); border: 1px solid var(--border);
-  border-left: 4px solid var(--focus); padding: 8px 8px 8px 14px; border-radius: var(--r-btn);
+  border-left: 4px solid var(--info); padding: 8px 8px 8px 14px; border-radius: var(--r-btn);
   box-shadow: var(--shadow-lg); font-weight: 500; --ring-gap: var(--surface-3);
   animation: toast-in 240ms var(--ease-out); }
 .toast.error { background: var(--error-bg); color: var(--error-fg); border-color: var(--error-bd);
   border-left-color: var(--error-fg); --ring-gap: var(--error-bg); }
 .toast.bump { animation: bump 240ms var(--ease-out); }
 .toast.leaving { animation: toast-out 200ms var(--ease-in-out) forwards; pointer-events: none; }
-.toast-icon { color: var(--focus); }
+.toast-icon { color: var(--info); }
 .toast.error .toast-icon { color: currentColor; }
 .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 4px 0; }
 .toast-count { flex: none; font-size: var(--fs-xs); font-weight: 700; line-height: 1;
@@ -804,6 +859,7 @@ body[data-view="study"] #toasts { bottom: 112px; }
 
 @media (max-width: 480px) {
   .setting-row { flex-direction: column; align-items: stretch; gap: var(--s2); }
+  .setting-row > div:first-child { flex: none; }
   .seg { display: flex; }
   .seg label { flex: 1 1 0; }
   .stat b { font-size: var(--fs-lg); }
@@ -868,19 +924,20 @@ body[data-view="study"] #toasts { bottom: 112px; }
     transition-duration: 0.01ms !important; scroll-behavior: auto !important;
   }
   .skel::after { display: none; }
-  .bar-fill { animation: none; }
+  .bar-fill { animation: none; width: 100%; opacity: 0.45; }
+  .btn[aria-busy="true"]::before { animation: none; opacity: 0.6; }
   .dropzone.over { transform: none; }
   .rate-btn, .deck-row.rise { animation-delay: 0s; }
 }
 
 /* Study tools: flag and mark of the card, undo, card info and the more menu. */
-.flag-1 { --flag-c: #ef4444; }
-.flag-2 { --flag-c: #f97316; }
-.flag-3 { --flag-c: #22c55e; }
-.flag-4 { --flag-c: #3b82f6; }
-.flag-5 { --flag-c: #ec4899; }
-.flag-6 { --flag-c: #14b8a6; }
-.flag-7 { --flag-c: #a855f7; }
+.flag-1 { --flag-c: var(--flag-1); }
+.flag-2 { --flag-c: var(--flag-2); }
+.flag-3 { --flag-c: var(--flag-3); }
+.flag-4 { --flag-c: var(--flag-4); }
+.flag-5 { --flag-c: var(--flag-5); }
+.flag-6 { --flag-c: var(--flag-6); }
+.flag-7 { --flag-c: var(--flag-7); }
 
 .study-tools { position: relative; z-index: 6; display: flex; align-items: center;
   justify-content: space-between; gap: var(--s2); min-height: 40px; margin: 0 0 var(--s2); }
@@ -898,7 +955,7 @@ body[data-view="study"] #toasts { bottom: 112px; }
 .more-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20;
   width: min(360px, 100%); max-height: min(78vh, 640px); overflow: auto; padding: 6px;
   background: var(--surface-3); border: 1px solid var(--border-strong);
-  border-radius: var(--r-btn); box-shadow: var(--shadow-lg);
+  border-radius: var(--r-btn); box-shadow: var(--shadow-lg); overscroll-behavior: contain;
   animation: fade-in var(--dur-2) var(--ease-out); }
 .menu-item { display: flex; width: 100%; align-items: center; justify-content: space-between;
   gap: var(--s3); min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px;
@@ -910,7 +967,7 @@ body[data-view="study"] #toasts { bottom: 112px; }
 .menu-status { margin-left: 8px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .menu-flags { display: flex; gap: 6px; padding: 6px 10px; }
 .flag-dot { width: 36px; height: 36px; border-radius: 50%; border: 2px solid transparent;
-  background: var(--flag-c); color: #0b0e14; font: inherit; font-size: var(--fs-xs);
+  background: var(--flag-c); color: var(--rate-on); font: inherit; font-size: var(--fs-xs);
   font-weight: 700; cursor: pointer; }
 .flag-dot[aria-checked="true"] { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--surface-3); }
 
@@ -933,7 +990,7 @@ dialog.wide { width: min(720px, calc(100vw - 32px)); }
   border-style: dotted; }
 
 .info-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--s3);
-  margin: 0; }
+  align-items: baseline; margin: 0; }
 .info-list dt { color: var(--muted); font-size: var(--fs-sm); }
 .info-list dd { margin: 0; font-weight: 600; overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums; }
@@ -977,11 +1034,62 @@ dialog.wide { width: min(720px, calc(100vw - 32px)); }
    settings dialog (the "settings" link opens it), so the two selects of chrome.js are hidden. */
 @media (max-width: 639.98px) {
   .topbar-in { gap: var(--s1); }
-  .topbar-actions { gap: 0; }
+  .topbar-actions { gap: 0; margin-left: 0; }
   .topbar-actions .btn { padding-left: 8px; padding-right: 8px; font-size: var(--fs-sm); }
   .topbar-actions .btn.icon-only { width: 36px; padding: 0; }
   [data-chrome-pref] { display: none; }
   /* The logo alone names the app here; the link keeps its aria-label. */
   .brand-name { display: none; }
   .brand { gap: 6px; }
+}
+
+/* Forced colours: the browser drops backgrounds and shadows, so state is drawn with system
+   colours and borders. */
+@media (forced-colors: active) {
+  .seg input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .progress-fill, .bar-fill, .cnt::after, .cnt small::before {
+    forced-color-adjust: none; background: Highlight; }
+  .study-progress, .bar { border: 1px solid ButtonText; }
+  .rate-btn { border: 2px solid ButtonText; }
+  .rate-btn[data-state="chosen"], .rate-btn:active {
+    forced-color-adjust: none; background: Highlight; border-color: Highlight; }
+  .rate-btn[data-state="chosen"] .rate-top, .rate-btn[data-state="chosen"] .rate-int,
+  .rate-btn:active .rate-top, .rate-btn:active .rate-int { color: HighlightText; }
+  /* box-shadow is removed here, so the current page is marked with an underline instead. */
+  .topbar-actions .btn[aria-current="page"] {
+    text-decoration: underline 2px Highlight; text-underline-offset: 6px; }
+  .deck-row.has-due { border-left: 3px solid Highlight; padding-left: calc(var(--s4) - 3px); }
+  @media (max-width: 640px) { .deck-row.has-due { padding-left: calc(var(--s3) - 3px); } }
+}
+
+/* More contrast: the hairlines become the strong border colour. */
+@media (prefers-contrast: more) {
+  :root { --border: var(--border-strong); }
+  .topbar.scrolled { border-bottom-color: var(--border-strong); }
+  dialog { border-color: var(--border-strong); }
+}
+
+/* Reduced transparency: the bar and the dialog backdrop become opaque, with no blur. */
+@media (prefers-reduced-transparency: reduce) {
+  .topbar.scrolled { background: var(--surface-0); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  dialog::backdrop { background: var(--surface-0); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Touch: 44 px targets (accessibility > Mobility). The top bar uses less padding so it still
+   fits at 390 px, and may wrap. */
+@media (pointer: coarse) {
+  .btn, .btn.sm, .input.compact, .menu-item, .dm-item { min-height: 44px; }
+  .btn.icon-only, .topbar-actions .btn.icon-only { min-width: 44px; width: 44px; }
+  .topbar-actions .btn { padding-left: 6px; padding-right: 6px; }
+  .flag-dot, .toast-x { width: 44px; height: 44px; }
+  .menu-flags { flex-wrap: wrap; gap: 2px; }
+  .seg span { min-height: 38px; }
+  .tool-buttons { gap: 0; }
+  details > summary { min-height: 44px; padding-block: 10px; }
+  /* Under 640 px these three are icon buttons (see the rules above), so they get the full size. */
+  @media (max-width: 640px) {
+    .study-head > .btn, .deck-action .btn,
+    .topbar-actions .btn:not(.nav-link):not(.ops-link) { min-width: 44px; width: 44px; }
+    .deck-head, .deck-row { grid-template-columns: minmax(0, 1fr) repeat(3, 44px) 44px; }
+  }
 }

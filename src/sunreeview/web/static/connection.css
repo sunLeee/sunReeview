@@ -7,7 +7,7 @@
   --conn-text: #1b1f2a;
   --conn-muted: #5f6b7e;
   --conn-line: #d5dae6;
-  --conn-accent: #b91c1c;
+  --conn-accent: #991b1b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -27,7 +27,7 @@
   --conn-text: #1b1f2a;
   --conn-muted: #5f6b7e;
   --conn-line: #d5dae6;
-  --conn-accent: #b91c1c;
+  --conn-accent: #991b1b;
 }
 
 :root[data-theme="dark"] .conn-overlay {
