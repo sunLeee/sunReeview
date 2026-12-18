@@ -308,7 +308,8 @@ main:focus, dialog h2:focus { outline: none; box-shadow: none; }
 .input.compact { width: auto; min-width: 0; min-height: 36px; padding: 4px 8px; }
 
 /* The streak chip counts days studied on this device. */
-.streak { display: inline-flex; align-items: center; gap: 6px; margin: 0 var(--s2) 0 var(--s3);
+/* It sits in the 'today' row of the deck list and beside the progress bar while studying. */
+.streak { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto;
   padding: 4px 12px 4px 10px; border-radius: 999px; background: var(--accent-soft);
   border: 1px solid var(--border); font-size: var(--fs-sm); font-weight: 700;
   font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
@@ -504,8 +505,10 @@ kbd {
 .card-frame.pending { opacity: 0; }
 
 /* Thin progress bar under the study head. app.js sets --p (0 to 1) from the script. */
-.study-progress { height: 4px; border-radius: 999px; background: var(--border);
-  overflow: hidden; margin: calc(var(--s2) * -1) 0 var(--s3); }
+.study-meta { display: flex; align-items: center; gap: var(--s3);
+  margin: calc(var(--s2) * -1) 0 var(--s3); }
+.study-progress { flex: 1; min-width: 0; height: 4px; border-radius: 999px; background: var(--border);
+  overflow: hidden; }
 .progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--focus);
   transform-origin: left center; transform: scaleX(var(--p, 0));
   transition: transform 360ms var(--ease-out); }
@@ -766,7 +769,7 @@ body[data-view="study"] #toasts { bottom: 112px; }
   .topbar-actions .btn:not(.nav-link) { width: 40px; padding: 0; }
   .chrome-field-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
     clip: rect(0 0 0 0); white-space: nowrap; }
-  .streak { margin-right: var(--s1); padding: 4px 10px 4px 8px; }
+  .streak { padding: 4px 10px 4px 8px; }
   .streak-short { display: inline; }
   .streak-full { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
     clip: rect(0 0 0 0); white-space: nowrap; }
