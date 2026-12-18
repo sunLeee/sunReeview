@@ -51,10 +51,10 @@ def test_c1_saving_the_course_turns_sync_on_without_a_restart(
     app = start_app(data, ["--launch-file", str(launch)], tmp_path)
     try:
         app.sign_in(launch.read_text(encoding="utf-8").strip())
-        status, _, body = app.request("GET", "/api/sync/status")
-        assert status == 501 and json.loads(body)["error"] == "sync_unavailable"
+        # The bundled defaults already connect the course: a learner has nothing to enter.
+        assert app.json("GET", "/api/sync/status")["state"] == "logged_out"
         view = app.json("GET", "/api/course")
-        assert view["sync"]["ready"] is False and view["sync"]["needs_client_id"] is True
+        assert view["sync"]["ready"] is True and view["sync"]["repo_source"] == "defaults"
 
         for bad in BAD_REPOS:
             status, _, body = app.request("POST", "/api/course/sync", {"operator_repo": bad})
@@ -64,11 +64,6 @@ def test_c1_saving_the_course_turns_sync_on_without_a_restart(
         )
         assert status == 400 and json.loads(body)["error"] == "bad_client_id"
         assert not (data / "course.json").exists()
-
-        # No client id anywhere (no bundled default): the repository alone is not enough.
-        view = app.json("POST", "/api/course/sync", {"operator_repo": "course-ops/records"})
-        assert view["sync"]["ready"] is False and view["sync"]["needs_client_id"] is True
-        assert app.request("GET", "/api/sync/status")[0] == 501
 
         view = app.json(
             "POST",

@@ -8,3 +8,5 @@
 .course-status.ok { font-weight: 600; }
 .setting-block .setting-hint { margin: 0; }
 .setting-block a.btn { text-decoration: none; }
+.course-advanced > summary { cursor: pointer; font-size: var(--fs-sm); color: var(--muted); }
+.course-advanced > :not(summary) { margin-top: var(--s2); }

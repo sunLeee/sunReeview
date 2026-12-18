@@ -36,6 +36,7 @@
       "time.ago.h": "{n}시간 전",
       "time.ago.d": "{n}일 전",
       "login.title": "GitHub로 로그인",
+      "login.course": "이 앱은 선생님 과정({repo})에 연결되어 있습니다.",
       "login.intro": "GitHub 로그인은 누구인지 확인하는 데만 씁니다. 이 앱은 당신의 GitHub 저장소에 접근하지 않습니다.",
       "login.expiredBanner": "로그인이 만료됐습니다. 기록은 이 컴퓨터에 그대로 있습니다.",
       "login.button": "GitHub로 로그인",
@@ -263,6 +264,7 @@
       "time.ago.h": "{n} h ago",
       "time.ago.d": "{n} d ago",
       "login.title": "Log in with GitHub",
+      "login.course": "This app is connected to your teacher's course ({repo}).",
       "login.intro": "GitHub login only proves who you are. This app does not access your GitHub repositories.",
       "login.expiredBanner": "Your login has expired. Your records are still on this computer.",
       "login.button": "Log in with GitHub",
@@ -555,6 +557,7 @@
     checked: {},         // item id -> true
     declined: false,
     loadError: null,
+    courseRepo: null,    // the course this app is connected to (settings of the app; null in the demo)
     actionError: null,
     result: null,        // sync_now() answer
     syncing: false,
@@ -812,6 +815,7 @@
     wrap.append(h("h2", { id: "login-title" }, t("login.title")));
     if (state === "relogin_required") { wrap.append(h("p", { class: "notice warn" }, t("login.expiredBanner"))); }
     if (state === "erased") { wrap.append(h("p", {}, t("erase.done"))); }
+    if (S.courseRepo) { wrap.append(h("p", { class: "muted", id: "login-course" }, t("login.course", { repo: S.courseRepo }))); }
     wrap.append(h("p", { class: "muted" }, t("login.intro")));
     var login = S.login;
     if (!login) {
@@ -1300,8 +1304,17 @@
     render();
   });
 
+  function loadCourse() {
+    // Only the real app has this route; a failure just leaves the line out.
+    return request("GET", "/api/course").then(function (view) {
+      S.courseRepo = view && view.sync && view.sync.ready ? view.sync.operator_repo : null;
+      render();
+    }, function () { S.courseRepo = null; });
+  }
+
   applyTheme();
   applyLanguage();
   render();
   refresh();
+  loadCourse();
 })();
