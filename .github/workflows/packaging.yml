@@ -108,3 +108,8 @@ jobs:
           name: packaging-result-${{ matrix.os }}
           path: build-output/result.json
           if-no-files-found: warn
+
+      # Added after the headless exit check, not instead of it: the first run of the built
+      # bundle (import, study one card, restart on the same data folder).
+      - name: Smoke the bundle (first run, import, study, restart)
+        run: uv run --no-sync python scripts/smoke_bundle.py build-output/dist/sunreeview/sunreeview
