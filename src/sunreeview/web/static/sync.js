@@ -139,6 +139,7 @@
       "review.open": "PR #{n} 검토를 기다립니다",
       "review.link": "PR #{n} 열기",
       "review.pending": "승인 대기 (pending-approval): 운영자가 명단에 올리면 병합됩니다.",
+      "merge.delay": "검증과 병합은 GitHub 사정으로 40분 이상 걸릴 수 있습니다. 운영자가 즉시 실행하면 더 빠릅니다.",
       "review.rejected": "거절됨 (rejected): 아래 코드를 고친 뒤 다시 보냅니다.",
       "review.merged": "병합됨: {n}번",
       "review.codes": "거절 코드",
@@ -354,6 +355,7 @@
       "review.open": "PR #{n} is waiting for review",
       "review.link": "Open PR #{n}",
       "review.pending": "Pending approval: it is merged once the operator lists you.",
+      "merge.delay": "Validation and merging can take 40 minutes or more because of GitHub. It is faster when the operator runs it right away.",
       "review.rejected": "Rejected: fix the codes below, then send again.",
       "review.merged": "Merged: {n} times",
       "review.codes": "Rejection codes",
@@ -705,6 +707,11 @@
 
   function codeText(code) { return hasKey("code." + code) ? t("code." + code) : t("code.unknown"); }
 
+  // A rejected PR needs a fix first, so the delay hint is only prominent while a PR waits for the merge.
+  function waitingForMerge(status) {
+    return Boolean(status.pr_number && status.pr_pending && !status.rejected);
+  }
+
   function reviewView(status) {
     var wrap = h("section", { class: "panel review", id: "review", "aria-labelledby": "review-title" },
       h("h2", { id: "review-title" }, t("review.title")));
@@ -717,6 +724,9 @@
     if (n && status.pr_pending) {
       wrap.append(h("p", { id: "review-open" }, t("review.open", { n: n }), " ",
         safeUrl ? h("a", { href: status.pr_url, target: "_blank", rel: "noopener noreferrer", id: "review-link" }, t("review.link", { n: n })) : null));
+    }
+    if (waitingForMerge(status)) {
+      wrap.append(h("p", { class: "notice warn", id: "merge-delay-open" }, t("merge.delay")));
     }
     if (status.pending_approval) {
       wrap.append(h("p", { class: "notice warn", id: "review-pending" }, t("review.pending")));
@@ -983,6 +993,7 @@
       h("div", { class: "row" }, now, on ? null : h("span", { class: "muted small" }, t("ctl.nowOff"))));
     if (S.syncing) { wrap.append(h("p", { class: "working" }, h("span", { class: "spinner", "aria-hidden": "true" }), t("ctl.nowBusy"))); }
     wrap.append(h("h3", { class: "section-h" }, t("when.title")), h("p", { class: "muted", id: "when-body" }, t("when.body")));
+    if (!waitingForMerge(status)) { wrap.append(h("p", { class: "muted small", id: "merge-delay-note" }, t("merge.delay"))); }
     if (status.periodic_min !== undefined) { wrap.append(periodicControl(status)); }
     var out = h("div", { id: "sync-result", "aria-live": "polite" });
     if (S.result) { out.append(resultNode(S.result)); }

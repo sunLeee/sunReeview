@@ -157,3 +157,12 @@ def test_no_backend_answers_501_on_every_sync_route_and_the_page_still_loads(
     assert page.status_code == 200 and "<script>" not in page.text
     assert "script-src 'self'" in page.headers["content-security-policy"]
     assert bare_client.get("/api/sync/demo").status_code in {404, 405}
+
+
+def test_screen_script_carries_the_merge_delay_hint_in_both_languages(
+    client: TestClient,
+) -> None:
+    """The sync screen ships the 40 minute hint in ko and en."""
+    script = client.get("/static/sync.js").text
+    assert "검증과 병합은 GitHub 사정으로 40분 이상 걸릴 수 있습니다." in script
+    assert "Validation and merging can take 40 minutes or more" in script
