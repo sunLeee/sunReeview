@@ -92,6 +92,8 @@
   line-height: 1.6;
 }
 
+.conn-status-busy { color: var(--conn-muted); }
+
 .conn-retry {
   display: inline-flex;
   align-items: center;

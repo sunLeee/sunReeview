@@ -176,6 +176,7 @@
     retryButton.disabled = false;
     retryButton.removeAttribute("aria-busy");
     retryButton.textContent = TEXT[language()].retry;
+    statusLine.className = "conn-status";
     statusLine.textContent = TEXT[language()].stillDown;
     // A disabled button drops focus; give it back so the keyboard stays on the notice.
     retryButton.focus();
@@ -188,6 +189,7 @@
     retryButton.disabled = true;
     retryButton.setAttribute("aria-busy", "true");
     retryButton.textContent = text.checking;
+    statusLine.className = "conn-status conn-status-busy";
     statusLine.textContent = text.checking;
     check(HEALTH_PATH).then(function (health) {
       if (!health.ok) { throw new Error("health " + health.status); }
