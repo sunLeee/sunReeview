@@ -210,6 +210,7 @@ def serve(
     repo: str | None = None,
     refresh_minutes: int = 30,
     api_base: str | None = None,
+    live_ops: Any = None,
 ) -> int:
     """Run until a signal or the window ends. Returns the process exit code.
 
@@ -222,7 +223,9 @@ def serve(
     ``records`` serves the operator dashboard of that records folder; ``demo_ops`` builds a
     synthetic one in a temporary folder first (removed when the server stops). ``repo`` keeps
     the folder under the data folder up to date from the public records repository (no
-    ``records`` needed); ``api_base`` is for tests only.
+    ``records`` needed); ``api_base`` is for tests only. ``live_ops`` is the switchable stand-in
+    of the app (``app.course_runtime.LiveOps``): the operator routes are always mounted and answer
+    ``ops_not_enabled`` until the teacher turns the mode on.
     """
     with contextlib.ExitStack() as stack:
         ops = None
@@ -259,6 +262,8 @@ def serve(
                 mirror_loop.attach(ops.invalidate)
                 mirror_loop.start()
                 stack.callback(mirror_loop.stop)
+        if live_ops is not None:
+            ops, mirror_loop, dispatcher = live_ops, live_ops, live_ops
         return _serve(
             port=port,
             data_dir=data_dir,
