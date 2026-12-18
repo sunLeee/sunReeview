@@ -366,3 +366,11 @@ macOS pywebview 창의 SIGINT, SIGTERM은 Cocoa 실행 루프가 파이썬 핸�
 - 표식에는 비밀이 없으므로 같은 계정의 다른 프로세스도 만들 수 있습니다. 영향은 앱 창이 다시 열리는 것과 아직 쓰지 않은 launch 링크가 바뀌는 것뿐입니다.
 - 첫 번째 실행이 죽어 표식이 남으면 다음 시작 때 지웁니다. 정상 종료 때도 지웁니다. `instance.json`에는 pid와 port만 있습니다.
 - 창 러너는 `serve(on_open_request=...)`로 자기 동작을 넘깁니다. 기본값은 브라우저의 새 탭입니다.
+
+## 화면 디자인은 Apple HIG skill로 한 번 점검했습니다 (확정, 2026-12-18)
+
+- 도구: `.claude/skills/apple-design/`에 `dickwu/apple-design-skill`의 plugin 형태(MIT)를 설치했습니다. Apple 원문 쪽(`references/hig/`)은 MIT 범위 밖이고 이 저장소는 AGPL이라 넣지 않았습니다. 출처는 `SOURCE.md`입니다.
+- 범위: 앱 아이콘과 모든 화면의 CSS입니다. 서버 코드, i18n 키, 동작은 바꾸지 않았습니다. 화면 110장을 6개 관점(색·대비, 타이포·여백, 컨트롤, 접근성, 아이콘, 데스크톱 느낌)으로 검토해 84건을 모았습니다.
+- 반영: 공용 토큰과 상단 막대, 덱·학습 화면, 노트, 통계·운영, 설정·동기화·launch-needed, 아이콘입니다. 새 아이콘은 순환 화살표 하나와 중심점입니다(`packaging/icons/app-icon.svg`).
+- 보류(제품 결정 또는 동작 변경이 필요해 하지 않았습니다): 상단 막대의 언어·테마 선택 제거, 덱 메뉴에서 옵션으로 가는 링크, 연결 끊김 화면의 재시도 단추, 라우트별 `document.title`, 창 최소 크기와 컨텍스트 메뉴 정책, 6개 페이지의 테마 부팅 스크립트 통합.
+- 검증하지 못한 것: forced-colors, prefers-contrast, prefers-reduced-motion 규칙은 파싱만 확인했습니다. Orca 브라우저 폭이 976 px라 1280 px 화면은 찍지 못했습니다. Windows 창과 영어 화면은 확인하지 못했습니다.
