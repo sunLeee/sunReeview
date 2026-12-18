@@ -429,9 +429,30 @@ kbd {
 .input:focus { border-color: var(--focus); }
 .input[aria-invalid="true"] { border-color: var(--error-fg); }
 /* Language and theme in the top bar: quiet until used. The focus ring of :focus-visible stays. */
-.topbar .input.compact { background: transparent; border-color: transparent; color: var(--muted); }
+.topbar .input.compact { background-color: transparent; border-color: transparent; color: var(--muted); }
 @media (hover: hover) {
   .topbar .input.compact:hover:not(:focus) { border-color: var(--border); color: var(--text); }
+}
+/* Every <select>: the same box in WKWebView, Chrome and Edge. The system arrows are replaced by
+   one chevron. A data URI cannot read CSS variables, so the stroke colour (--muted of each theme)
+   is written into two copies of the image, chosen by the theme attribute or the system setting.
+   color-scheme comes from :root and makes the open list follow the theme. */
+:root { --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235f6b7e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:root[data-theme="dark"] { --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%239aa5b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%239aa5b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+}
+select.input {
+  -webkit-appearance: none; appearance: none;
+  background-image: var(--select-chevron); background-repeat: no-repeat;
+  background-position: right 10px center; background-size: 12px 12px;
+  padding-inline-end: 34px; text-overflow: ellipsis; cursor: pointer;
+}
+select.input.compact { padding-inline-end: 28px; background-position: right 8px center; }
+select.input:disabled { opacity: 0.5; cursor: not-allowed; }
+select.input option { background: var(--surface-1); color: var(--text); }
+@media (pointer: coarse) {
+  select.input, select.input.compact { min-height: 44px; }
 }
 .field-error { margin: 6px 0 0; color: var(--error-fg); font-size: var(--fs-sm); font-weight: 600; }
 
