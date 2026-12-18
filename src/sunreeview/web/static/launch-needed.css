@@ -8,6 +8,7 @@
   --muted: #5f6b7e;
   --line: #d5dae6;
   --accent: #4f46e5;
+  --heading: #4f46e5;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -18,6 +19,7 @@
     --muted: #9aa5b8;
     --line: #303646;
     --accent: #a5b4fc;
+    --heading: #9a9df8;
   }
 }
 
@@ -31,7 +33,7 @@ body {
   padding: 24px;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
 
 .card {
@@ -44,11 +46,17 @@ body {
 }
 
 h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 0 0 16px;
-  font-size: 1.1rem;
-  color: var(--accent);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--heading);
   letter-spacing: 0.02em;
 }
+
+h1 img { border-radius: 9px; flex: none; }
 
 h2 { margin: 0 0 6px; font-size: 1.15rem; }
 p { margin: 0 0 6px; }
