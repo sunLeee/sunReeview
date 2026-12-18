@@ -1,0 +1,74 @@
+/* Lost-connection notice (connection.js). Self-contained: colours do not depend on style.css.
+ * Light by default, dark by system, and data-theme (set by the page script) wins over both. */
+
+.conn-overlay {
+  --conn-scrim: rgba(245, 246, 250, 0.92);
+  --conn-panel: #ffffff;
+  --conn-text: #1b1f2a;
+  --conn-muted: #5f6b7e;
+  --conn-line: #d5dae6;
+  --conn-accent: #b91c1c;
+}
+
+@media (prefers-color-scheme: dark) {
+  .conn-overlay {
+    --conn-scrim: rgba(15, 17, 23, 0.92);
+    --conn-panel: #181b24;
+    --conn-text: #e8eaf0;
+    --conn-muted: #9aa5b8;
+    --conn-line: #303646;
+    --conn-accent: #fca5a5;
+  }
+}
+
+:root[data-theme="light"] .conn-overlay {
+  --conn-scrim: rgba(245, 246, 250, 0.92);
+  --conn-panel: #ffffff;
+  --conn-text: #1b1f2a;
+  --conn-muted: #5f6b7e;
+  --conn-line: #d5dae6;
+  --conn-accent: #b91c1c;
+}
+
+:root[data-theme="dark"] .conn-overlay {
+  --conn-scrim: rgba(15, 17, 23, 0.92);
+  --conn-panel: #181b24;
+  --conn-text: #e8eaf0;
+  --conn-muted: #9aa5b8;
+  --conn-line: #303646;
+  --conn-accent: #fca5a5;
+}
+
+.conn-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--conn-scrim);
+}
+
+.conn-panel {
+  width: 100%;
+  max-width: 440px;
+  padding: 24px 28px;
+  background: var(--conn-panel);
+  color: var(--conn-text);
+  border: 1px solid var(--conn-line);
+  border-left: 4px solid var(--conn-accent);
+  border-radius: 12px;
+  outline: none;
+}
+
+.conn-title {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+  color: var(--conn-accent);
+}
+
+.conn-body {
+  margin: 0;
+  color: var(--conn-muted);
+  line-height: 1.6;
+}

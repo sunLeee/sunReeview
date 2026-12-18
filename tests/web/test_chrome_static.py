@@ -27,10 +27,13 @@ def test_every_css_variable_in_use_is_defined() -> None:
 
 def test_every_page_uses_the_shared_top_bar() -> None:
     """Each static page marks its header for chrome.js and loads it, so the menus stay equal."""
-    pages = sorted(p for p in STATIC.glob("*.html"))
+    # launch-needed.html is the public guide page for a bare address: no bar, no script.
+    pages = sorted(p for p in STATIC.glob("*.html") if p.name != "launch-needed.html")
     assert len(pages) >= 6
     for page in pages:
         text = page.read_text(encoding="utf-8")
+        # connection.js wraps fetch, so it must come before every script that calls fetch.
+        assert text.index("/static/connection.js") < text.index("/static/chrome.js"), page.name
         assert re.search(r'<header class="topbar" id="topbar" data-chrome="\w+"', text), page.name
         assert "/static/chrome.js" in text, page.name
         assert 'class="ops-top"' not in text, page.name

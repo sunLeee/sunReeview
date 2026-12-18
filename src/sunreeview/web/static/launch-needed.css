@@ -1,0 +1,63 @@
+/* Public guide page (no cookie, so no style.css). Colours: light by default, dark by system. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6fa;
+  --panel: #ffffff;
+  --text: #1b1f2a;
+  --muted: #5f6b7e;
+  --line: #d5dae6;
+  --accent: #4f46e5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1117;
+    --panel: #181b24;
+    --text: #e8eaf0;
+    --muted: #9aa5b8;
+    --line: #303646;
+    --accent: #a5b4fc;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+
+.card {
+  width: 100%;
+  max-width: 520px;
+  padding: 28px 28px 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: 1.1rem;
+  color: var(--accent);
+  letter-spacing: 0.02em;
+}
+
+h2 { margin: 0 0 6px; font-size: 1.15rem; }
+p { margin: 0 0 6px; }
+
+section + section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+section + section h2 { color: var(--text); }
