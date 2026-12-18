@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sunreeview.render.textutil import strip_html
-from sunreeview.store.fsutil import replace_file
+from sunreeview.store.fsutil import CREATE_NO_WINDOW, replace_file
 
 WARNING = "latex_not_rendered"
 MAX_MATH_SPAN = 100_000  # a longer \( \) span is left alone
@@ -249,6 +249,7 @@ def _run(args: list[str], cwd: Path) -> bool:
             stderr=subprocess.DEVNULL,
             timeout=TOOL_TIMEOUT_SECONDS,
             check=False,
+            creationflags=CREATE_NO_WINDOW,
         )
     except (OSError, subprocess.TimeoutExpired):
         return False

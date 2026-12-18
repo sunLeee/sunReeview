@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sunreeview.relay.credentials import GitCredentials, NoCredentials
-from sunreeview.store.fsutil import replace_file
+from sunreeview.store.fsutil import CREATE_NO_WINDOW, replace_file
 
 BRANCH_RE = re.compile(r"learner/([1-9][0-9]{0,15})")
 RELAY_NAME = "sunreeview-relay"
@@ -129,6 +129,7 @@ class RecordsClone:
                 capture_output=True,
                 check=False,
                 timeout=300,
+                creationflags=CREATE_NO_WINDOW,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise GitError(_scrub(f"git {args[0]} did not run: {exc}", secrets)) from None

@@ -155,7 +155,7 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.meta.outputs.version }}
-        run: ./packaging/windows/build_installer.ps1 -Version $env:VERSION -BundleDir build-output/dist/sunreeview -OutDir installer-files
+        run: ./packaging/windows/build_installer.ps1 -Version $env:VERSION -BundleDir build-output/dist/sunreeview -OutDir installer-files -RequireKorean
 
       - name: Verify the Windows installer (install, run, uninstall)
         if: runner.os == 'Windows'
@@ -179,6 +179,7 @@ jobs:
           name: result-${{ matrix.label }}
           path: build-output/result.json
           if-no-files-found: warn
+          overwrite: true  # a re-run of the failed jobs would otherwise hit a name conflict
 
   checksums:
     name: SHA256SUMS

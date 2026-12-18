@@ -86,6 +86,8 @@ def test_window_failure_falls_back_to_the_browser_and_logs_it(
         shell.server, "_run_browser", lambda policy, data_dir, *a: opened.append(data_dir)
     )
     monkeypatch.setenv("SUNREEVIEW_WINDOW", "webview")  # no Chrome or Edge window in this test
+    # A Windows runner may have no registered WebView2 runtime; then create_window is never tried.
+    monkeypatch.setattr(shell, "webview2_installed", lambda: True)
     caplog.set_level("ERROR", logger="sunreeview.app.shell")
     stop, thread = threading.Event(), threading.Thread(target=lambda: None)
 
@@ -93,3 +95,54 @@ def test_window_failure_falls_back_to_the_browser_and_logs_it(
 
     assert opened == [tmp_path]
     assert "the pywebview window failed" in caplog.text
+
+
+def test_stderr_warning_before_the_file_log_does_not_recurse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With sys.stderr None, a warning logged before setup_file_log must not loop forever.
+
+    logging.lastResort writes to sys.stderr; that is the log stream, which logs again.
+    """
+    import logging
+
+    from sunreeview.app import applog
+
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    root = logging.getLogger("sunreeview")
+    monkeypatch.setattr(root, "handlers", [])
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])  # pytest's capture handlers
+    monkeypatch.setattr(logging, "lastResort", logging._StderrHandler(logging.WARNING))
+    try:
+        applog.ensure_std_streams()
+        logging.getLogger("sunreeview.web.trust").warning("truststore failed")
+        logging.getLogger("not.sunreeview").warning("from another library")
+        print("to stderr", file=sys.stderr)
+    finally:
+        monkeypatch.undo()  # put back the real streams before pytest prints anything
+
+
+def test_log_stream_drops_a_write_made_while_it_is_logging() -> None:
+    """A handler that prints its own failure to this stream must not loop."""
+    import logging
+
+    from sunreeview.app import applog
+
+    logger = logging.getLogger("sunreeview.test_reentrant")
+    stream = applog.LogStream(logger, logging.WARNING)
+    seen: list[str] = []
+
+    class Echo(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record.getMessage())
+            stream.write("handler failed\n")  # what Handler.handleError does to sys.stderr
+
+    handler = Echo()
+    logger.addHandler(handler)
+    try:
+        stream.write("one line\n")
+    finally:
+        logger.removeHandler(handler)
+
+    assert seen == ["one line"]
