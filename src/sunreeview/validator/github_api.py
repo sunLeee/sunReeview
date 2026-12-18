@@ -115,6 +115,22 @@ class GitHubAPI:
         except ValueError:
             raise GitHubError(0, f"file {path} has bad base64") from None
 
+    def put_file(
+        self, repo: str, path: str, data: bytes, *, blob_sha: str, message: str, branch: str
+    ) -> None:
+        """Replace one file of ``branch`` with a commit. ``blob_sha`` is the blob it replaces.
+
+        A 409 or 422 (the file changed meanwhile) raises ``GitHubError``: the sweep reports an
+        error for that pull request and the next sweep reads the newer file.
+        """
+        body = {
+            "message": message,
+            "content": base64.b64encode(data).decode("ascii"),
+            "sha": blob_sha,
+            "branch": branch,
+        }
+        self.request("PUT", f"/repos/{repo}/contents/{_quote(path)}", body)
+
     def list_dir(self, repo: str, path: str, ref: str) -> list[dict[str, Any]] | None:
         """Entries of a folder (``name``, ``type``, ``size``), or ``None`` when it is missing."""
         q = urllib.parse.urlencode({"ref": ref})

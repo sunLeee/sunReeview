@@ -82,6 +82,12 @@ class _Analysis:
     rows: Rows = field(default_factory=list)
 
 
+def _latest_enrolled(roster: Roster) -> str | None:
+    """The newest ``enrolled`` date of the roster as ``YYYY-MM-DD``, or ``None`` when empty."""
+    dates = [e.enrolled for e in roster.learners]
+    return max(dates).isoformat() if dates else None
+
+
 class OpsReader:
     """Reads one records folder. ``now_ms`` and ``today`` are injectable for tests."""
 
@@ -179,6 +185,10 @@ class OpsReader:
             "course": {"title": self.course_title(), "stale_days": stale},
             "warnings": warnings,
             "counts": dict(sorted(counts.items())),
+            "enrollment": {
+                "count": len(roster.learners),
+                "latest": _latest_enrolled(roster),
+            },
             "learners": [a.summary for a in analyses],
             "self_reported": True,
         }

@@ -158,6 +158,16 @@
       "code.E_STALE": "서버 상태가 바뀌었습니다. 곧 다시 시도합니다.",
       "code.E_BUSY": "서버가 바쁩니다. 곧 다시 시도합니다.",
       "code.E_AUTH": "로그인 정보가 맞지 않습니다.",
+      "code.E_ENROLL_CODE": "가입 코드가 없거나 맞지 않습니다. 선생님께 코드를 확인해 주세요.",
+      "code.E_ENROLL_CLOSED": "지금은 새 학습자를 받지 않습니다. 선생님께 문의해 주세요.",
+      "join.title": "가입 코드",
+      "join.body": "선생님이 알려 준 가입 코드를 한 번 입력합니다. 코드는 저장하지 않고 서명만 이 컴퓨터에 남깁니다.",
+      "join.label": "가입 코드",
+      "join.save": "코드 확인",
+      "join.saving": "확인하는 중...",
+      "join.empty": "가입 코드를 입력해 주세요.",
+      "join.done": "가입 코드를 확인했습니다. 다음 동기화 때 보냅니다.",
+      "join.have": "가입 코드를 이미 입력했습니다. 바꾸려면 다시 입력합니다.",
       "code.unknown": "알 수 없는 코드입니다.",
       "off.title": "동기화를 끌까요?",
       "off.warn": "끈 동안의 기록은 영구히 보내지 않습니다.",
@@ -374,6 +384,16 @@
       "code.E_STALE": "The server state changed. The app tries again soon.",
       "code.E_BUSY": "The server is busy. The app tries again soon.",
       "code.E_AUTH": "The login does not match.",
+      "code.E_ENROLL_CODE": "The join code is missing or wrong. Ask your teacher for the code.",
+      "code.E_ENROLL_CLOSED": "New learners are not accepted now. Ask your teacher.",
+      "join.title": "Join code",
+      "join.body": "Enter the join code from your teacher once. The code is not kept. Only a signature stays on this computer.",
+      "join.label": "Join code",
+      "join.save": "Check code",
+      "join.saving": "Checking...",
+      "join.empty": "Enter the join code.",
+      "join.done": "The join code is saved. It is sent with the next sync.",
+      "join.have": "A join code is already entered. Enter it again to change it.",
       "code.unknown": "Unknown code.",
       "off.title": "Turn sync off?",
       "off.warn": "Records made while sync is off are never sent.",
@@ -658,7 +678,7 @@
     } else if (state === "needs_consent" || state === "consent_outdated") {
       view.append(S.declined ? declinedView() : consentView(state));
     } else if (state === "sync_on" || state === "sync_off") {
-      view.append(controlsView(status, state), reviewView(status), eraseView(), logoutView());
+      add(view, [controlsView(status, state), joinCodeView(status), reviewView(status), eraseView(), logoutView()]);
     } else if (state === "erasure_requested") {
       view.append(h("div", { class: "panel" }, h("p", {}, t("erase.requested"))), logoutView());
     } else {
@@ -744,6 +764,41 @@
       wrap.append(h("p", { class: "muted", id: "review-merged" }, h("span", { "aria-hidden": "true" }, "✓ "), t("review.merged", { n: status.merged_prs })));
     }
     return wrap;
+  }
+
+  /* ----- join code (open enrollment) ----- */
+
+  // One self-contained panel: when the course connection item arrives, move this call there.
+  function joinCodeView(status) {
+    if (status.join_code_set === undefined || status.roster === "active") { return null; }
+    var input = h("input", { type: "password", id: "join-code", class: "input", autocomplete: "off",
+      spellcheck: "false", maxlength: "200", "aria-describedby": "join-desc" });
+    var button = h("button", { type: "button", class: "btn", id: "join-save" }, t("join.save"));
+    var note = h("p", { class: "muted small", id: "join-note", "aria-live": "polite" },
+      status.join_code_set ? t("join.have") : "");
+    button.addEventListener("click", function () { saveJoinCode(input, button, note); });
+    return h("section", { class: "panel", id: "join-panel", "aria-labelledby": "join-title" },
+      h("h2", { id: "join-title" }, t("join.title")),
+      h("p", { class: "muted", id: "join-desc" }, t("join.body")),
+      h("label", { for: "join-code", class: "field-label" }, t("join.label")),
+      h("div", { class: "row" }, input, button), note);
+  }
+
+  function saveJoinCode(input, button, note) {
+    var code = input.value;
+    input.value = "";   // the code leaves the page at once; only the server calculation sees it
+    if (!code.trim()) { note.textContent = t("join.empty"); return; }
+    button.disabled = true;
+    note.textContent = t("join.saving");
+    request("POST", "/api/sync/join-code", { code: code }).then(function () {
+      toast(t("join.done"));
+      refresh();
+    }, function (error) {
+      button.disabled = false;
+      note.textContent = "";
+      S.actionError = error;
+      render();
+    });
   }
 
   /* ----- login ----- */

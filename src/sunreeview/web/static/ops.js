@@ -42,6 +42,7 @@
       "col.week": "주", "col.period": "기간", "col.young": "young", "col.mature": "mature", "col.all": "전체",
       "inactive": "{n}일 활동 없음", "inactive.never": "기록 없음", "none": "없음", "id": "ID {id}",
       "counts": "상태별 학습자 수",
+      "enroll.line": "등록 현황: {n}명, 최근 등록 {date}", "enroll.none": "등록 현황: 아직 등록한 학습자가 없습니다.",
       "t.today": "오늘 (부분 값)", "t.d7": "최근 7일", "t.d30": "최근 30일", "t.streak": "현재/최장 연속일",
       "t.pass": "정답률", "t.newrev": "새 / 복습", "t.overdue": "연체 카드", "t.leech": "leech", "t.time": "총 학습 시간",
       "s.daily": "일별 답변 수 (최근 90일)", "s.calendar": "학습 달력 (최근 26주)", "s.buttons": "답변 버튼 분포",
@@ -131,6 +132,7 @@
       "col.week": "Week", "col.period": "Period", "col.young": "young", "col.mature": "mature", "col.all": "All",
       "inactive": "No activity for {n} days", "inactive.never": "No answers yet", "none": "none", "id": "ID {id}",
       "counts": "Learners by state",
+      "enroll.line": "Enrollment: {n} learners, latest {date}", "enroll.none": "Enrollment: no learner is enrolled yet.",
       "t.today": "Today (partial)", "t.d7": "Last 7 days", "t.d30": "Last 30 days", "t.streak": "Streak now / longest",
       "t.pass": "Pass rate", "t.newrev": "New / review", "t.overdue": "Overdue cards", "t.leech": "Leech", "t.time": "Total study time",
       "s.daily": "Answers per day (last 90 days)", "s.calendar": "Study calendar (last 26 weeks)", "s.buttons": "Answer buttons",
@@ -447,8 +449,11 @@
       });
       var heads = ["col.name", "col.state", "col.last", "col.d7", "col.d30", "col.streak", "col.pass",
         "col.new", "col.review", "col.overdue", "col.leech", "col.warn"].map(t);
+      var enrolled = data.enrollment || { count: 0, latest: null };
       main.replaceChildren(
         warningsBlock(data.warnings),
+        h("p", { class: "muted", id: "enroll-line" },
+          enrolled.latest ? t("enroll.line", { n: enrolled.count, date: enrolled.latest }) : t("enroll.none")),
         section(t("counts"), h("div", { class: "cards" }, tiles)),
         section(t("nav.learners"), h("div", { class: "panel" }, table(null, heads, rows, 3)))
       );

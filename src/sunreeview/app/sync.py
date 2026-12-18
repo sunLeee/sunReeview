@@ -71,6 +71,7 @@ from sunreeview.store.eventlog import (
     list_devices,
     resolve_device_fork,
 )
+from sunreeview.validator import join
 
 __all__ = ["CONSENT_VERSION", "SyncManager"]
 
@@ -126,6 +127,15 @@ AUDIENCE = (
 
 _Abort = TransportAbort
 """Stop the sync run with an error dict (it ends up in ``result['error']``)."""
+
+
+class JoinCodeError(Exception):
+    """The join code cannot be used now. ``code`` and ``message`` reach the screen."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
 
 
 def _err(code: str, detail: str, **extra: Any) -> dict[str, Any]:
@@ -429,6 +439,11 @@ class PrTransport:
         self._t = inner
         self._bytes: dict[str, bytes] = {}
         self._review: dict[str, Any] | None = None
+        self._join: bytes | None = None
+
+    def offer_join(self, data: bytes | None) -> None:
+        """Put ``join.json`` into the next commit (a learner who is not on the roster yet)."""
+        self._join = data
 
     def forget_identity(self) -> None:
         self._t.forget_identity()
@@ -482,6 +497,8 @@ class PrTransport:
         files = {up.path: up.data for up in uploads}
         if profile_bytes is not None:
             files["profile.json"] = profile_bytes
+        if self._join is not None:
+            files[join.JOIN_FILE] = self._join
         if not files:
             return "done"
         try:
@@ -723,6 +740,22 @@ class SyncManager:
             self._tr.forget_identity()
             self._store.clear()
 
+    # ------------------------------------------------------------------ join code
+
+    def set_join_code(self, code: str) -> dict[str, Any]:
+        """Sign the learner's id with the join code and keep only the signature (open enrollment).
+
+        The code is used for this one calculation and is not stored or logged. The signature
+        fits this id alone and goes into the next commit as ``join.json``. The file is 0600.
+        """
+        with self._lock:
+            gid = self._github_id()
+            if gid is None:
+                raise JoinCodeError("E_AUTH", "Log in before you enter the join code.")
+            data = join.join_file_bytes(join.sign_join(code, gid))
+            atomic_write(self._layout(gid).data_dir / join.JOIN_FILE, data, 0o600)
+            return {"ok": True, "join_code_set": True}
+
     # ------------------------------------------------------------------ status and consent
 
     def _unsent(self, layout: LocalLayout, info: DeviceInfo, sstate: SyncState) -> tuple[int, int]:
@@ -799,6 +832,7 @@ class SyncManager:
                 "last_sync_at": sstate.last_sync_at,
                 "last_error": sstate.last_error,
                 "roster": sstate.roster,
+                "join_code_set": (layout.data_dir / join.JOIN_FILE).is_file(),
                 "erasure_requested": info.erasure_requested_at is not None,
                 **self._review_status(sstate),
             }
@@ -871,6 +905,9 @@ class SyncManager:
             "syncing": bool(raw.get("syncing")),
             "transport": raw.get("transport"),
         }
+        if "join_code_set" in raw and raw.get("transport") == "pr":
+            out["roster"] = raw.get("roster")
+            out["join_code_set"] = raw["join_code_set"]
         for key in (
             "pr_number",
             "pr_url",
@@ -1312,15 +1349,34 @@ class SyncManager:
                 if attempt:
                     raise _Abort(_err("E_FORK", "the device fork could not be resolved"))
                 device = self._resolve_fork(layout, info, sstate, server, device, res)
-        if not uploads and not send_profile:
+        join_bytes = self._join_file(layout, server)
+        send_join = join_bytes is not None and _sha(join_bytes) != sstate.join_sent
+        if not uploads and not send_profile and not send_join:
             return "done"
         profile_bytes = profile.to_bytes() if send_profile and profile else None
+        offer = getattr(self._tr, "offer_join", None)
+        if offer is not None:
+            offer(join_bytes)
 
         def on_ack(path: str, size: int, sha: str) -> None:
             sstate.files[path] = FileOffset(size, sha)
             sstate.save(layout.sync_state_path)
 
-        return self._tr.submit(uploads, profile_bytes, res, on_ack)
+        outcome = self._tr.submit(uploads, profile_bytes, res, on_ack)
+        if join_bytes is not None and offer is not None and res["committed"]:
+            sstate.join_sent = _sha(join_bytes)
+            sstate.save(layout.sync_state_path)
+        return outcome
+
+    @staticmethod
+    def _join_file(layout: LocalLayout, server: _Server) -> bytes | None:
+        """The signed ``join.json`` while the learner is not on the roster, else ``None``."""
+        if server.roster == "active":
+            return None
+        try:
+            return (layout.data_dir / join.JOIN_FILE).read_bytes()
+        except OSError:
+            return None
 
     @staticmethod
     def _digests(device: str, server: _Server) -> dict[str, tuple[int, str]]:

@@ -160,7 +160,8 @@ class RelayService:
         if decision.action == "reject":
             detail = {"E_ERASED": "the learner is erased", "E_ROSTER": "the learner is not allowed"}
             raise Rejection(decision.code or "E_ROSTER", detail.get(decision.code or "", "refused"))
-        hold = decision.action == "hold"
+        # The relay has no join code check: an ``open`` course only holds an unlisted learner.
+        hold = decision.action in ("hold", "enroll")
         limits = self.limits or course.limits.to_event_limits()
         plan = validate_submission(
             learner_id,

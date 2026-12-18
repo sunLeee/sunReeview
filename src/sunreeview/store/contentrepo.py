@@ -461,10 +461,12 @@ def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _check_keys(obj: object, what: str, keys: Sequence[str], strict: bool) -> Mapping[str, Any]:
+def _check_keys(
+    obj: object, what: str, keys: Sequence[str], strict: bool, *, optional: Sequence[str] = ()
+) -> Mapping[str, Any]:
     if not isinstance(obj, dict):
         raise RepoFormatError(f"{what} must be an object")
-    missing = [k for k in keys if k not in obj]
+    missing = [k for k in keys if k not in obj and k not in optional]
     if missing:
         raise RepoFormatError(f"{what} is missing keys {missing}")
     if strict:
@@ -928,7 +930,7 @@ class ContentRepo(RepoRoot):
 
 COURSE_FORMAT_VERSION = 1
 TRANSPORTS = ("unset", "relay", "pr")
-ENROLLMENT_MODES = ("pending", "closed")
+ENROLLMENT_MODES = ("pending", "closed", "open")
 DECK_VISIBILITIES = ("public", "private")
 COURSE_ID_RE = re.compile(r"[a-z2-7]{12}")
 MIN_CONSENT_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[a-z]")
@@ -945,6 +947,7 @@ _COURSE_KEYS = (
     "records_repo",
     "deck_repos",
     "enrollment_mode",
+    "join_public_key",
     "v_max",
     "min_app",
     "min_consent",
@@ -953,6 +956,9 @@ _COURSE_KEYS = (
     "limits",
     "retention",
 )
+_COURSE_OPTIONAL_KEYS = ("join_public_key",)
+"""Keys a ``course.json`` may lack (written before the 2026-12-18 decision). Read as ``null``."""
+JOIN_PUBLIC_KEY_RE = re.compile(r"[0-9a-f]{64}")
 _LIMIT_KEYS = (
     "line_bytes",
     "part_bytes",
@@ -1029,6 +1035,8 @@ class Course:
     limits: CourseLimits = field(default_factory=CourseLimits)
     retention: Retention = field(default_factory=Retention)
     format_version: int = COURSE_FORMAT_VERSION
+    join_public_key: str | None = None
+    """Hex Ed25519 public key of the join code (2026-12-18 decision). Public, not a secret."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1042,6 +1050,7 @@ class Course:
                 {"url": d.url, "visibility": d.visibility, "ref": d.ref} for d in self.deck_repos
             ],
             "enrollment_mode": self.enrollment_mode,
+            "join_public_key": self.join_public_key,
             "v_max": self.v_max,
             "min_app": self.min_app,
             "min_consent": self.min_consent,
@@ -1072,7 +1081,7 @@ class Course:
     @classmethod
     def from_dict(cls, data: object, *, strict: bool = True) -> Course:
         """Validate a decoded ``course.json``. ``strict`` rejects unknown keys."""
-        top = _check_keys(data, "course.json", _COURSE_KEYS, strict)
+        top = _check_keys(data, "course.json", _COURSE_KEYS, strict, optional=_COURSE_OPTIONAL_KEYS)
         version = top["format_version"]
         if not _is_int(version) or version != COURSE_FORMAT_VERSION:
             raise RepoFormatError(
@@ -1119,6 +1128,12 @@ class Course:
         if sla is not None:
             sla = _pos_int(sla, "retention.erasure_sla_days")
         purge = _regex(raw_ret["history_purge"], HISTORY_PURGE_RE, "retention.history_purge")
+        mode = _choice(top["enrollment_mode"], ENROLLMENT_MODES, "enrollment_mode")
+        join_key = top.get("join_public_key")
+        if join_key is not None:
+            join_key = _regex(join_key, JOIN_PUBLIC_KEY_RE, "join_public_key")
+        if mode == "open" and join_key is None:
+            raise RepoFormatError("enrollment_mode open needs join_public_key")
         return cls(
             course_id=course_id,
             title=title,
@@ -1126,7 +1141,8 @@ class Course:
             relay_url=relay_url,
             records_repo=records_repo,
             deck_repos=tuple(repos),
-            enrollment_mode=_choice(top["enrollment_mode"], ENROLLMENT_MODES, "enrollment_mode"),
+            join_public_key=join_key,
+            enrollment_mode=mode,
             v_max=_pos_int(top["v_max"], "v_max"),
             min_app=_regex(top["min_app"], SEMVER_RE, "min_app"),
             min_consent=_regex(top["min_consent"], MIN_CONSENT_RE, "min_consent"),
@@ -1395,7 +1411,8 @@ def _roster_entry(item: Mapping[str, str]) -> RosterEntry:
 class RosterDecision:
     """What the validator does with a submission from a learner (5.2 table, V12).
 
-    ``action`` is ``merge``, ``hold`` (write to the branch only, wait for approval) or
+    ``action`` is ``merge``, ``hold`` (write to the branch only, wait for approval),
+    ``enroll`` (not listed and the course is ``open``: the join code decides, 2026-12-18) or
     ``reject``. ``code`` is ``E_ROSTER`` or ``E_ERASED`` for a rejection.
     """
 
@@ -1416,8 +1433,45 @@ def roster_decision(roster: Roster, enrollment_mode: str, github_id: int | str) 
             return RosterDecision("hold")
         if enrollment_mode == "closed":
             return RosterDecision("reject", "E_ROSTER")
+        if enrollment_mode == "open":
+            return RosterDecision("enroll")
         raise RepoFormatError(f"unknown enrollment_mode {enrollment_mode!r}")
     raise RepoFormatError(f"unknown roster status {status!r}")  # pragma: no cover
+
+
+_ROSTER_ITEM_INDENT_RE = re.compile(r"^( *)- github_id:", re.MULTILINE)
+
+
+def roster_text_with_learner(raw: bytes, github_id: int, enrolled: date) -> bytes:
+    """``roster.yml`` with one more ``active`` learner and every other byte as it was.
+
+    The operator's comments stay. The new entry goes to the end, indented like the first one.
+    The result is parsed again, so a roster this reader cannot read is never written.
+    """
+    roster = Roster.loads(raw)
+    if roster.get(github_id) is not None:
+        raise RepoFormatError(f"roster.yml already lists github_id {github_id}")
+    text = raw.decode("utf-8")
+    found = _ROSTER_ITEM_INDENT_RE.search(text)
+    indent = found.group(1) if found else "  "
+    entry = (
+        f"{indent}- github_id: {github_id}\n"
+        f"{indent}  enrolled: {enrolled.isoformat()}\n"
+        f"{indent}  status: active\n"
+    )
+    empty = re.compile(r"^learners: \[\][ \t]*$", re.MULTILINE)
+    if empty.search(text):
+        text = empty.sub("learners:\n" + entry.rstrip("\n"), text, count=1)
+    else:
+        text = text.rstrip("\n") + "\n" + entry
+    out = text.encode("utf-8")
+    after = Roster.loads(out)
+    if after.get(github_id) is None or len(after.learners) != len(roster.learners) + 1:
+        raise RepoFormatError("roster.yml could not take the new learner")
+    return out
+
+
+JOIN_PATH_RE = re.compile(r"learners/(?P<id>[1-9][0-9]{0,15})/join\.json")
 
 
 # ---------------------------------------------------------------------------

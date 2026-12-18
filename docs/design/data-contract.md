@@ -269,6 +269,7 @@ flowchart LR
 ├─ erasure-log/<숫자 id>.json           요청 시각과 처리 시각만. 기록 내용 없음
 ├─ feedback/<숫자 id>/                  예약. 교사에서 학습자 방향. 사용자 결정 대기 (H11)
 └─ learners/<숫자 GitHub id>/
+    ├─ join.json                        가입 코드 서명. `open` 코스의 첫 PR에만 필요합니다 (V17)
     ├─ profile.json                     동의, 동기화 상태, 등록 덱
     └─ events/<장치 id>/<YYYY-MM>[.pN].jsonl
 ```
@@ -492,6 +493,7 @@ learners/**/*.jsonl merge=binary
     {"url": "https://github.com/teacher/cs-basics.git", "visibility": "public", "ref": "main"}
   ],
   "enrollment_mode": "pending",
+  "join_public_key": null,
   "v_max": 1,
   "min_app": "0.1.0",
   "min_consent": "2026-12-a",
@@ -516,7 +518,8 @@ learners/**/*.jsonl merge=binary
 |---|---|---|
 | `transport` | `unset`, `relay`, `pr` | `unset`은 전송 설정 전의 초기값입니다. `pr`은 P(확정, 2026-12-17)입니다. `relay`는 R(대안으로 남긴 기록)입니다. |
 | `relay_url`, `records_repo` | 문자열 또는 null | `relay`이면 `relay_url`만, `pr`이면 `records_repo`(`owner/name`)만 씁니다. |
-| `enrollment_mode` | `pending`, `closed` | roster에 없는 id를 브랜치에만 받을지(`pending`), 거부할지(`closed`)입니다. 결정 3.3의 수동 승인입니다. |
+| `enrollment_mode` | `pending`, `closed`, `open` | roster에 없는 id를 브랜치에만 받을지(`pending`), 거부할지(`closed`), 가입 코드로 자동 등록할지(`open`)입니다. `pending`은 결정 3.3의 수동 승인입니다. `open`은 2026-12-18 결정입니다. |
+| `join_public_key` | 64자리 소문자 16진수 또는 null | 2026-12-18 결정. 가입 코드에서 유도한 Ed25519 공개 키입니다. 공개 정보이고 비밀이 아닙니다. `open`이면 필수입니다. 이 키가 없는 옛 `course.json`은 null로 읽습니다. |
 | `min_consent` | `YYYY-MM-x` | `^[0-9]{4}-[0-9]{2}-[a-z]$`. 문자열 사전순으로 비교합니다. |
 | `stale_days` | 정수 | 운영자 화면에서 "알 수 없음"으로 바꾸는 기준입니다. 추측입니다: 7은 근거 없는 값입니다. |
 | `limits` | 객체 | 수치는 모두 추측입니다. 실측하지 않았습니다. 운영자가 바꿉니다. |
@@ -581,7 +584,7 @@ learners:
 | `status` | 뜻 | 검증기 동작 |
 |---|---|---|
 | `active` | 자동 병합 대상 | 검증 후 `main`에 병합 |
-| (명단에 없음) | 승인 대기 | `enrollment_mode`가 `pending`이면 브랜치에만 쓰고 병합하지 않음. `closed`이면 거부 |
+| (명단에 없음) | 승인 대기 | `enrollment_mode`가 `pending`이면 브랜치에만 쓰고 병합하지 않음. `closed`이면 거부. `open`이면 `join.json` 서명을 확인하고(V17) 맞으면 검증기가 이 파일에 `active` 항목을 덧붙인 뒤 병합합니다(2026-12-18 결정) |
 | `paused` | 운영자가 임시로 막음 | 거부(`E_ROSTER`) |
 | `erased` | 삭제 완료. id를 남김 | 거부(`E_ERASED`). 삭제된 학습자의 오래된 로컬 데이터가 다시 올라오는 것을 막습니다. |
 
@@ -1911,6 +1914,7 @@ merge commit을 쓰는 이유입니다.
 | V14 | `v`가 `course.json`의 `v_max` 이하이고 `format_version`이 같습니다. | `E_FORMAT` | 14절 |
 | V15 | 한 제출에 학습자 id가 하나입니다. | `E_AUTHOR` | 초안 B의 V17 |
 | V16 | 표시만 합니다. 비정상 패턴을 보고서에 적습니다. 거부하지 않습니다. | (표시) | 결정 3.5 |
+| V17 | 2026-12-18 결정. 명단에 없는 작성자가 `enrollment_mode` `open` 코스에 보낸 PR은 `learners/<자기 id>/join.json`(`{"v":1,"sig":"<128자리 16진수>"}`)이 있고, `course.json`의 `join_public_key`로 `sunreeview-join:v1:<숫자 id>`의 Ed25519 서명을 검증할 수 있어야 합니다. 맞으면 검증기가 `roster.yml`에 `status: active` 항목을 덧붙이는 commit을 `main`에 먼저 만들고(기본 `GITHUB_TOKEN`, 별도 시크릿 없음) 그 뒤 PR을 병합합니다. 학습자 수 상한은 없습니다. `closed`이고 `join.json`이 있으면 `E_ENROLL_CLOSED`입니다. 명단에 있는 학습자의 `join.json`은 모양만 봅니다. 코멘트에 서명이나 코드를 쓰지 않습니다. | `E_ENROLL_CODE`, `E_ENROLL_CLOSED`. 모양이 틀리면 `E_SCHEMA` | 결정 문서 2026-12-18 |
 
 V01의 정규식입니다.
 
@@ -1992,6 +1996,8 @@ PR 한도 근거입니다. PR files API는 최대 3,000개 파일을 줍니다(V
 | `E_AUTH` | 토큰이 없거나, 만료됐거나, 이 앱이 발급한 토큰이 아닙니다. | 401 |
 | `E_ROSTER` | 명단에서 `paused`이거나 `closed` 모드에서 명단에 없습니다. | 403 (대기는 202) |
 | `E_ERASED` | 삭제된 학습자입니다. | 403 |
+| `E_ENROLL_CODE` | `open` 코스인데 `join.json`이 없거나 가입 코드 서명이 맞지 않습니다(V17). 프로필 P만 씁니다. | (없음) |
+| `E_ENROLL_CLOSED` | 명단에 없는 학습자가 가입 서명을 보냈는데 코스가 `closed`입니다(V17). 프로필 P만 씁니다. | (없음) |
 | `E_PATH`, `E_AUTHOR` | 경로나 작성자가 규칙에 어긋납니다. | 422 |
 | `E_SCHEMA`, `E_SEQ`, `E_TS`, `E_SIZE`, `E_APPEND` | 내용이 규칙에 어긋납니다. 줄 번호와 필드를 알려줍니다. | 422 |
 | `E_CONSENT`, `E_FORMAT` | `E_CONSENT`는 profile이 없거나, 동의 버전이 낮거나, 동의 항목이 아홉 개를 다 담지 않습니다(V13). `E_FORMAT`은 형식 버전이 맞지 않습니다. | 426 |

@@ -87,6 +87,8 @@ class SyncState:
     """Profile P: the last pull request ``{number, state, labels, codes, url}``."""
     merged_prs: int = 0
     """Profile P: how many pull requests this app saw merged."""
+    join_sent: str | None = None
+    """sha256 of the ``join.json`` last committed (open enrollment). Neither code nor signature."""
 
     @classmethod
     def load(cls, path: Path) -> SyncState:
@@ -107,6 +109,7 @@ class SyncState:
         roster = data.get("roster")
         pr = data.get("pr")
         merged = data.get("merged_prs")
+        join_sent = data.get("join_sent")
         return cls(
             files,
             float(last) if isinstance(last, int | float) else None,
@@ -117,6 +120,7 @@ class SyncState:
             roster if isinstance(roster, str) else None,
             pr if isinstance(pr, dict) and isinstance(pr.get("number"), int) else None,
             merged if isinstance(merged, int) and not isinstance(merged, bool) else 0,
+            join_sent if isinstance(join_sent, str) else None,
         )
 
     def save(self, path: Path) -> None:
@@ -131,6 +135,7 @@ class SyncState:
             "roster": self.roster,
             "pr": self.pr,
             "merged_prs": self.merged_prs,
+            "join_sent": self.join_sent,
         }
         atomic_write(path, (json.dumps(data, sort_keys=True, indent=1) + "\n").encode("utf-8"))
 
