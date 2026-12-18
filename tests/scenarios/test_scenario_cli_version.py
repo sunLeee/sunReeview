@@ -1,0 +1,39 @@
+"""Scenario 'version': ``sunreeview --version`` prints the pyproject version and exits with 0.
+
+The frozen app starts through ``sunreeview.web.launcher`` and not through ``cli``, so the
+same flag is checked there too.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from sunreeview.web import launcher
+
+PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+
+
+def project_version() -> str:
+    return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
+
+
+def test_version_flag_prints_the_pyproject_version() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "sunreeview", "--version"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert result.stdout == f"sunreeview {project_version()}\n"
+
+
+def test_frozen_entry_prints_the_same_line(capsys: pytest.CaptureFixture[str]) -> None:
+    assert launcher.main(["--version"]) == 0
+    assert capsys.readouterr().out == f"sunreeview {project_version()}\n"

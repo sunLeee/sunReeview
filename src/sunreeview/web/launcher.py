@@ -6,7 +6,7 @@ script all start the server here, through the same ``serve`` subcommand that
 subcommand once it calls ``web.register``; until then this module is the only caller of it.
 
 With no arguments (a double click on the frozen app) the command is ``serve``. Arguments that
-start with ``-`` (except ``-h`` and ``--help``) are options of ``serve``.
+start with ``-`` (except ``-h``, ``--help`` and ``--version``) are options of ``serve``.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 
+from sunreeview import __version__
 from sunreeview.app.shell import run_serve
 from sunreeview.web import register
 
@@ -23,6 +24,7 @@ EXIT_USAGE = 2
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sunreeview", description="sunReeview")
+    parser.add_argument("--version", action="version", version=f"sunreeview {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     register(sub)
     sub.choices["serve"].set_defaults(handler=run_serve)  # real collection, window
@@ -32,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
 def normalize(argv: Sequence[str]) -> list[str]:
     """Insert the implicit ``serve`` command for a bare start or a leading option."""
     args = list(argv)
-    if not args or (args[0].startswith("-") and args[0] not in {"-h", "--help"}):
+    if not args or (args[0].startswith("-") and args[0] not in {"-h", "--help", "--version"}):
         return ["serve", *args]
     return args
 

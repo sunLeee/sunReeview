@@ -5,6 +5,7 @@ data folder (the double-click start).
 
     sunreeview verify [--level L0|L1|L2|L3] [--cache CACHE.sqlite] [--repair] RECORDS
     sunreeview serve [--port N] [--print-port] [--data-dir DIR] ...
+    sunreeview --version
 
 ``RECORDS`` is the records folder (the one that holds ``events/<device id>/``). The levels
 are cumulative: ``--level L2`` runs L0, L1 and L2. The exit code is 0 when nothing is wrong
@@ -18,7 +19,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from sunreeview import relay, validator, web
+from sunreeview import __version__, relay, validator, web
 from sunreeview import verify as verify_mod
 from sunreeview.app import shell
 
@@ -29,6 +30,7 @@ EXIT_USAGE = 2
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sunreeview", description="sunReeview command line")
+    parser.add_argument("--version", action="version", version=f"sunreeview {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     v = sub.add_parser("verify", help="check a records folder (contract 8.4)")
     v.add_argument(
@@ -58,9 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def normalize(argv: Sequence[str]) -> list[str]:
-    """Insert the implicit ``serve`` for a bare start or a leading option (not ``-h``)."""
+    """Insert the implicit ``serve`` for a bare start or a leading option.
+
+    ``-h``, ``--help`` and ``--version`` stay as they are.
+    """
     args = list(argv)
-    if not args or (args[0].startswith("-") and args[0] not in {"-h", "--help"}):
+    if not args or (args[0].startswith("-") and args[0] not in {"-h", "--help", "--version"}):
         return ["serve", *args]
     return args
 
