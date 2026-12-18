@@ -75,9 +75,11 @@ class LogStream(io.TextIOBase):
 
 def ensure_std_streams() -> None:
     """Replace a missing ``sys.stdout`` or ``sys.stderr`` with a stream that logs its text."""
-    # Until setup_file_log adds the file handler a warning would reach logging.lastResort, which
-    # writes to sys.stderr, that is to the stream below: a loop. A handler on the parent stops it.
-    logging.getLogger("sunreeview").addHandler(logging.NullHandler())
+    if sys.stdout is None or sys.stderr is None:
+        # Until setup_file_log adds the file handler a warning would reach logging.lastResort,
+        # which writes to sys.stderr, that is to the stream below: a loop. A handler on the
+        # parent stops it. With real streams the notice may still reach the console.
+        logging.getLogger("sunreeview").addHandler(logging.NullHandler())
     logger = logging.getLogger(STREAM_LOGGER)
     if sys.stdout is None:
         sys.stdout = LogStream(logger, logging.INFO)  # type: ignore[unreachable]

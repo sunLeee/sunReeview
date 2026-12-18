@@ -157,3 +157,4 @@ jobs:
           name: sunReeview-app-${{ matrix.os }}
           path: build-output/dist/sunReeview-*.zip
           if-no-files-found: warn
+          overwrite: true  # a re-run of the failed jobs would otherwise hit a name conflict

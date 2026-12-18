@@ -135,6 +135,7 @@ jobs:
           name: release-${{ matrix.label }}
           path: release-files/*
           if-no-files-found: error
+          overwrite: true  # a re-run of the failed jobs would otherwise hit a name conflict
 
       # Installers. The disk image is checked by make_dmg.py itself (mounts it, looks for the
       # app and the Applications link, runs codesign --verify). The Windows installer is built
@@ -171,6 +172,7 @@ jobs:
           name: installer-${{ matrix.label }}
           path: installer-files/*
           if-no-files-found: error
+          overwrite: true  # a re-run of the failed jobs would otherwise hit a name conflict
 
       - name: Upload the measurements
         if: always()
@@ -211,6 +213,7 @@ jobs:
           name: release-files
           path: out/*
           if-no-files-found: error
+          overwrite: true  # a re-run of the failed jobs would otherwise hit a name conflict
 
   release:
     name: draft release
