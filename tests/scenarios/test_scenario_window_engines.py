@@ -107,7 +107,7 @@ def test_detection_and_arguments_never_expose_the_launch_value(
     data = tmp_path / "data"
     data.mkdir()
     with caplog.at_level(logging.DEBUG):
-        process = appwindow.start_app_window(
+        process, page = appwindow.start_app_window(
             mac_chrome,
             policy,
             data,
@@ -116,12 +116,13 @@ def test_detection_and_arguments_never_expose_the_launch_value(
     argv = started[0].args
     assert process is started[0]
     assert argv[0] == str(mac_chrome)
-    assert argv[1] == f"--app={policy.launch_url()}"  # the one place the value goes
+    assert argv[1] == f"--app={page.as_uri()}"  # a redirect page, not the launch URL
     assert f"--user-data-dir={data / 'browser-profile'}" in argv
     for flag in ("--no-first-run", "--no-default-browser-check", "--window-size=1100,780"):
         assert flag in argv
     assert "--disable-features=Translate" in argv
-    assert launch_value in argv[1]
+    assert launch_value not in " ".join(argv)  # the value is in the page only
+    assert launch_value in page.read_text(encoding="utf-8")
     assert launch_value not in caplog.text
 
 
