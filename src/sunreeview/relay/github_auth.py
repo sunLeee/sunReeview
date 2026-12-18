@@ -29,6 +29,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
+from sunreeview.store.fsutil import CREATE_NO_WINDOW
+
 # The relay lane owns auth.py and credentials.py. Until they are merged, the same public
 # names are declared here so that this module imports on its own.
 try:
@@ -277,6 +279,7 @@ class InstallationCredentials:
                 capture_output=True,
                 timeout=15,
                 check=False,
+                creationflags=CREATE_NO_WINDOW,
             )
         except (OSError, subprocess.SubprocessError):
             raise GitHubConfigError("openssl could not run") from None

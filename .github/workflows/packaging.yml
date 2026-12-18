@@ -36,7 +36,7 @@ jobs:
   packaging:
     name: packaging (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45  # the Windows leg builds, installs and uninstalls; no timing data yet
     # Only macos-15-intel is best effort (delegated decision 6). Windows is NOT exempt for the
     # job: plan 7.6 exempts it for exit checks 3 and 12 only (the writer lock and CRLF step
     # below has its own continue-on-error), so a Windows build, /health, license or NOTICE
@@ -113,6 +113,7 @@ jobs:
           name: packaging-result-${{ matrix.os }}
           path: build-output/result.json
           if-no-files-found: warn
+          overwrite: true  # a re-run of the failed jobs would otherwise hit a name conflict
 
       # Added after the headless exit check, not instead of it: the first run of the built
       # bundle (import, study one card, restart on the same data folder).

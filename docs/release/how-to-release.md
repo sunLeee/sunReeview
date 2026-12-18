@@ -24,6 +24,8 @@
 
    태그와 `pyproject.toml`의 버전이 다르면 워크플로가 실패합니다.
 5. `release` 워크플로가 끝나기를 기다립니다. 4개 대상이 모두 초록이어야 합니다.
+   한 대상이라도 빨강이면 체크섬과 초안 릴리스 단계가 건너뛰어집니다(다른 대상의 설치 파일은 산출물로만 남습니다).
+   Windows 설치 파일 단계는 아직 한 번도 돌지 않았으니, 처음에는 태그 없이 `workflow_dispatch`로 돌려 보고 Windows가 빨강일 수 있다고 생각합니다.
    대상은 macOS(arm64, x86_64), Windows, Linux입니다.
 6. 초안을 확인합니다. GitHub의 Releases 화면에 초안(draft)이 생깁니다.
    - 파일이 설치 파일 3개, 압축 파일 4개, `SHA256SUMS`인지 봅니다.
@@ -118,10 +120,11 @@ sha256sum -c SHA256SUMS --ignore-missing
 Windows(PowerShell):
 
 ```powershell
-Get-FileHash .\sunReeview-Setup-0.1.0-win-x64.exe -Algorithm SHA256
+(Get-FileHash .\sunReeview-Setup-0.1.0-win-x64.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-출력된 값을 `SHA256SUMS`의 해당 줄과 눈으로 비교합니다. 한 글자라도 다르면 실행하지 않습니다.
+출력된 값을 `SHA256SUMS`의 해당 줄과 눈으로 비교합니다. `Get-FileHash`는 대문자로 출력하고 `SHA256SUMS`는 소문자이므로 `.ToLower()`로 맞춥니다.
+한 글자라도 다르면 실행하지 않습니다.
 
 체크섬은 내려받는 중에 파일이 깨졌는지만 알려 줍니다. 만든 사람을 증명하지는 않습니다.
 `SHA256SUMS`가 릴리스와 같은 곳에 있기 때문입니다.

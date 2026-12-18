@@ -40,6 +40,8 @@ uv tool install --editable .
 2. SmartScreen이 뜨면 "추가 정보"에서 "실행"을 누릅니다.
 3. 설치가 끝나면 시작 메뉴의 `sunReeview`를 엽니다. 관리자 권한은 필요 없습니다.
 4. 새 버전은 새 설치 파일을 실행해 덮어 설치합니다.
+5. 지울 때는 설정, 앱, 설치된 앱에서 `sunReeview`를 제거합니다.
+   학습 기록이 든 `%APPDATA%\sunreeview` 폴더는 지워지지 않습니다. 기록까지 지우려면 그 폴더를 직접 지웁니다.
 
 창은 설치된 Chrome의 앱 창으로 엽니다. Chrome이 없으면 Edge 앱 창을 씁니다.
 둘 다 없으면 WebView2 창, 그다음 기본 웹 브라우저입니다.

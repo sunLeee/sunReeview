@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from sunreeview.store.fsutil import replace_file
+from sunreeview.store.fsutil import CREATE_NO_WINDOW, replace_file
 
 DEFAULT_API_BASE = "https://api.github.com"
 DEFAULT_BRANCH = "main"
@@ -334,6 +334,7 @@ class RecordsMirror:
                 text=True,
                 timeout=GIT_TIMEOUT_SECONDS,
                 check=False,
+                creationflags=CREATE_NO_WINDOW,
             )
         except (OSError, subprocess.TimeoutExpired):
             raise MirrorError(E_GIT, "git could not run.") from None

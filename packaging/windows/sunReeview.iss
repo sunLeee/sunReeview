@@ -16,12 +16,18 @@
 
 ; The Korean translation is an official file only in newer Inno Setup 6 releases; older ones
 ; ship it as an unofficial file. Use whichever exists. Without it the wizard is English only.
-#define KoreanIsl AddBackslash(CompilerPath) + "Languages\Korean.isl"
-#if !FileExists(KoreanIsl)
-  #define KoreanIsl AddBackslash(CompilerPath) + "Languages\Unofficial\Korean.isl"
+; Two separate names, because ISPP may not allow #define on a name that already exists.
+#define KoreanOfficial AddBackslash(CompilerPath) + "Languages\Korean.isl"
+#define KoreanUnofficial AddBackslash(CompilerPath) + "Languages\Unofficial\Korean.isl"
+#if FileExists(KoreanOfficial)
+  #define KoreanIsl KoreanOfficial
+#elif FileExists(KoreanUnofficial)
+  #define KoreanIsl KoreanUnofficial
 #endif
-#define HasKorean FileExists(KoreanIsl)
-#if !HasKorean
+#ifdef KoreanIsl
+  #define HasKorean 1
+#else
+  #define HasKorean 0
   #pragma message "Korean.isl was not found: the installer will be English only"
 #endif
 
@@ -50,10 +56,12 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
+; English first: when the Windows display language is neither Korean nor English, Setup uses
+; the first language listed. A Korean Windows still gets Korean (matched by language ID).
+Name: "english"; MessagesFile: "compiler:Default.isl"
 #if HasKorean
 Name: "korean"; MessagesFile: "{#KoreanIsl}"
 #endif
-Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

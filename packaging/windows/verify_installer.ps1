@@ -20,7 +20,7 @@ if (Test-Path $installDir) { throw "the install folder already exists: $installD
 
 Write-Host "Installing $installerPath into $installDir"
 $setup = Start-Process -FilePath $installerPath -Wait -PassThru -ArgumentList @(
-    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$installDir", "/LOG=$setupLog"
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$setupLog`""
 )
 if ($setup.ExitCode -ne 0) {
     if (Test-Path $setupLog) { Get-Content $setupLog -Tail 40 }

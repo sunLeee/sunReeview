@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import logging
 import sys
+import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -31,12 +32,17 @@ class _LfRotatingFileHandler(RotatingFileHandler):
 
 
 class LogStream(io.TextIOBase):
-    """A text stream that turns every written line into one log record."""
+    """A text stream that turns every written line into one log record.
+
+    A write made while a record is being logged is dropped: a log handler that prints its own
+    failure to ``sys.stderr`` (this stream) would otherwise log again without end.
+    """
 
     def __init__(self, logger: logging.Logger, level: int) -> None:
         self._logger = logger
         self._level = level
         self._pending = ""
+        self._busy = threading.local()
 
     def writable(self) -> bool:
         return True
@@ -44,22 +50,34 @@ class LogStream(io.TextIOBase):
     def isatty(self) -> bool:
         return False
 
+    def _log(self, line: str) -> None:
+        if getattr(self._busy, "active", False):
+            return
+        self._busy.active = True
+        try:
+            self._logger.log(self._level, "%s", line.rstrip())
+        finally:
+            self._busy.active = False
+
     def write(self, text: str) -> int:
         self._pending += text
         *lines, self._pending = self._pending.split("\n")
         for line in lines:
             if line.strip():
-                self._logger.log(self._level, "%s", line.rstrip())
+                self._log(line)
         return len(text)
 
     def flush(self) -> None:
         if self._pending.strip():
-            self._logger.log(self._level, "%s", self._pending.rstrip())
+            self._log(self._pending)
         self._pending = ""
 
 
 def ensure_std_streams() -> None:
     """Replace a missing ``sys.stdout`` or ``sys.stderr`` with a stream that logs its text."""
+    # Until setup_file_log adds the file handler a warning would reach logging.lastResort, which
+    # writes to sys.stderr, that is to the stream below: a loop. A handler on the parent stops it.
+    logging.getLogger("sunreeview").addHandler(logging.NullHandler())
     logger = logging.getLogger(STREAM_LOGGER)
     if sys.stdout is None:
         sys.stdout = LogStream(logger, logging.INFO)  # type: ignore[unreachable]
