@@ -221,14 +221,20 @@
     return count;
   }
 
+  // One chip node, built once and moved into the deck list and the study screen. It is not
+  // part of the shared top bar, so that bar always stays on one line.
+  var streakFull = h("span", { class: "streak-full" });
+  var streakShort = h("span", { class: "streak-short", "aria-hidden": "true" });
+  var streakChip = h("span", { class: "streak", id: "streak", hidden: true },
+    icon("sun"), streakFull, streakShort);
+
   function renderStreak() {
     var count = streakCount();
-    var chip = $("streak");
-    chip.hidden = count === 0;
+    streakChip.hidden = count === 0;
     if (count === 0) { return; }
-    chip.title = t("streak.title");
-    $("streak-full").textContent = t("streak.label", { n: fmtNum(count) });
-    $("streak-short").textContent = fmtNum(count);
+    streakChip.title = t("streak.title");
+    streakFull.textContent = t("streak.label", { n: fmtNum(count) });
+    streakShort.textContent = fmtNum(count);
   }
 
   /* ---------- API ---------- */
@@ -558,7 +564,8 @@
     return h("div", { class: "today" }, icon("sun", "today-icon"),
       h("div", null,
         h("div", { class: "today-greet" }, t(greetingKey())),
-        h("div", { class: "today-main" }, line)));
+        h("div", { class: "today-main" }, line)),
+      streakChip);
   }
 
   function renderWelcome() {
@@ -800,7 +807,7 @@
       h("div", { class: "study-head" }, backButton(),
         h("div", { class: "study-title", title: s.card.deck_name }, s.card.deck_name),
         countsBar(s)),
-      progressBar(s),
+      h("div", { class: "study-meta" }, progressBar(s), streakChip),
       studyTools(s),
       h("div", { class: "card-wrap" + (enter ? " enter" : "") }, frame),
       s.actions,

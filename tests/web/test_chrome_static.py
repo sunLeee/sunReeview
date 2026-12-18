@@ -44,3 +44,11 @@ def test_only_the_favicon_is_public(anon: TestClient) -> None:
     for path in ("/static/style.css", "/static/chrome.js", "/static/notes.html"):
         assert anon.get(path).status_code == 401
     assert anon.post("/static/favicon.svg").status_code in (401, 403, 405)
+
+
+def test_streak_chip_is_not_in_the_top_bar() -> None:
+    """The chip lives in the deck list and the study screen, so the shared bar stays on one line."""
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    bar = page[page.index('<header class="topbar"') : page.index("</header>")]
+    assert "streak" not in bar
+    assert "streakChip" in (STATIC / "app.js").read_text(encoding="utf-8")
