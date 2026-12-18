@@ -1,7 +1,8 @@
 # 릴리스 방법
 
 릴리스 후보는 GitHub Actions의 `release` 워크플로(`.github/workflows/release.yml`)가 만듭니다.
-번들은 서명하지 않습니다. 공증도 하지 않습니다.
+번들과 설치 파일은 서명하지 않습니다. 공증도 하지 않습니다.
+배포는 선생님이 설치 파일을 학습자에게 직접 건네는 방식입니다. 학습자는 GitHub에 들어가지 않습니다.
 이 문서는 이 흐름을 실제 GitHub에서 한 번도 돌리지 않은 상태에서 썼습니다.
 첫 실행에서 어긋나는 곳이 있으면 이 문서와 워크플로를 함께 고칩니다.
 
@@ -25,14 +26,40 @@
 5. `release` 워크플로가 끝나기를 기다립니다. 4개 대상이 모두 초록이어야 합니다.
    대상은 macOS(arm64, x86_64), Windows, Linux입니다.
 6. 초안을 확인합니다. GitHub의 Releases 화면에 초안(draft)이 생깁니다.
-   - 파일이 4개의 압축 파일과 `SHA256SUMS`인지 봅니다.
-   - 파일 이름에 플랫폼과 버전이 있는지 봅니다.
+   - 파일이 설치 파일 3개, 압축 파일 4개, `SHA256SUMS`인지 봅니다.
+   - 파일 이름에 플랫폼과 버전이 있는지 봅니다. 설치 파일 이름은 아래 표와 같아야 합니다.
    - 본문의 "서명하지 않았습니다" 문구가 남아 있는지 봅니다.
-   - 한 대상 이상에서 내려받아 실행하고 `--version`을 확인합니다.
+   - 한 대상 이상에서 설치 파일을 내려받아 설치하고 앱이 열리는지 봅니다.
 7. 공개합니다. 초안을 편집해 `Publish release`를 누릅니다.
+8. 설치 파일(dmg, Setup.exe)을 내려받아 학습자에게 직접 건넵니다.
 
 태그 없이 `workflow_dispatch`로 돌리면 번들과 체크섬을 Actions의 산출물로만 올립니다.
 이 경우에는 릴리스를 만들지 않습니다. 첫 점검에 쓰면 됩니다.
+
+## 설치 파일
+
+학습자에게는 설치 파일을 줍니다. 압축 파일은 CI와 직접 풀어 쓰는 사람을 위한 것입니다.
+
+| 파일 | 대상 | 만드는 곳 |
+|---|---|---|
+| `sunReeview-<버전>-mac-arm64.dmg` | Apple Silicon Mac | `macos-latest` |
+| `sunReeview-<버전>-mac-x64.dmg` | Intel Mac | `macos-15-intel` |
+| `sunReeview-Setup-<버전>-win-x64.exe` | Windows | `windows-latest` |
+
+- dmg는 `packaging/make_dmg.py`가 만듭니다. `sunReeview.app`과 `Applications` 바로가기를 담습니다.
+  만든 뒤 스스로 열어 앱과 `codesign --verify --deep --strict`를 확인합니다.
+- Windows 설치 파일은 `packaging/windows/sunReeview.iss`(Inno Setup)로 만듭니다.
+  사용자 단위 설치라서 관리자 권한이 필요 없습니다. 위치는 `%LOCALAPPDATA%\Programs\sunReeview`입니다.
+- Windows 설치 파일은 CI에서 임시 폴더에 조용히 설치합니다. 설치한 `sunreeview-cli.exe`로 스모크를 돌리고 제거까지 확인합니다.
+  하나라도 틀리면 job이 실패합니다(`packaging/windows/verify_installer.ps1`).
+- 업데이트는 새 설치 파일을 덮어 설치합니다. 설치 파일의 `AppId`는 바꾸지 않습니다.
+  바꾸면 옛 버전과 나란히 설치되어 덮어쓰기가 되지 않습니다.
+- Mac의 칩 종류를 모르는 학습자가 있으면 애플 메뉴의 "이 Mac에 관하여"를 보게 합니다. Apple이면 arm64, Intel이면 x64입니다.
+- 이 Mac에서 dmg를 만들어 보려면 아래처럼 합니다.
+
+  ```bash
+  uv run python packaging/make_dmg.py /path/to/sunReeview.app sunReeview-0.1.0-mac-arm64.dmg
+  ```
 
 ## 서명하지 않은 번들 여는 법
 
@@ -40,7 +67,9 @@
 
 ### macOS
 
-zip을 풀면 `sunReeview.app`이 나옵니다. 처음 실행할 때 "열 수 없습니다"가 나옵니다.
+dmg를 열면 `sunReeview.app`과 `Applications` 바로가기가 보입니다. 앱을 바로가기로 끌어 놓습니다.
+zip을 받았다면 풀면 `sunReeview.app`이 나옵니다.
+처음 실행할 때 "열 수 없습니다"가 나옵니다.
 
 - 방법 1: Finder에서 `sunReeview.app`을 우클릭하고 "열기"를 고릅니다. 대화상자에서 다시 "열기"를 누릅니다.
 - 방법 2: 터미널에서 격리 속성을 지웁니다.
@@ -55,7 +84,8 @@ zip을 풀면 `sunReeview.app`이 나옵니다. 처음 실행할 때 "열 수 �
 
 ### Windows
 
-zip을 풀고 `sunreeview\sunReeview.exe`를 실행합니다. SmartScreen 창이 뜹니다.
+`sunReeview-Setup-<버전>-win-x64.exe`를 실행합니다. SmartScreen 창이 뜹니다.
+zip을 받았다면 풀고 `sunreeview\sunReeview.exe`를 실행합니다.
 `sunreeview-cli.exe`는 검사용 콘솔 실행 파일입니다. 사용자는 쓰지 않습니다.
 
 1. "추가 정보"를 누릅니다.
@@ -88,7 +118,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 Windows(PowerShell):
 
 ```powershell
-Get-FileHash .\sunreeview-0.1.0-windows-x86_64.zip -Algorithm SHA256
+Get-FileHash .\sunReeview-Setup-0.1.0-win-x64.exe -Algorithm SHA256
 ```
 
 출력된 값을 `SHA256SUMS`의 해당 줄과 눈으로 비교합니다. 한 글자라도 다르면 실행하지 않습니다.
@@ -100,6 +130,9 @@ Get-FileHash .\sunreeview-0.1.0-windows-x86_64.zip -Algorithm SHA256
 
 - 서명과 공증이 없습니다. 서명 인증서는 소유자의 결정이 필요합니다.
 - 번들 실행은 CI로만 확인합니다. Windows는 이 Mac에서 실행하지 못했습니다.
+- Windows 설치 파일 단계(Inno Setup 설치, 컴파일, 조용한 설치와 제거)는 아직 GitHub에서 한 번도 돌지 않았습니다.
+  첫 실행에서 어긋나면 `build_installer.ps1`과 `verify_installer.ps1`을 먼저 봅니다.
+- dmg는 이 Mac(Apple Silicon)에서 만들어 열어 보았고 앱 실행까지 확인했습니다. Intel용 dmg는 CI로만 만듭니다.
 - Windows 창 모드(WebView2, pythonnet 포함)는 CI에서 `/health`까지만 봅니다. 창은 사람이 확인해야 합니다.
 - macOS 앱은 이 Mac(Apple Silicon, macOS 14)에서 열어 가져오기와 학습까지 확인했습니다.
 - `pywebview` 창은 실기로 확인하지 않았습니다(점검표 1절).

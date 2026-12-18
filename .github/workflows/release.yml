@@ -1,6 +1,9 @@
 # Release candidate flow. Builds the onedir bundle on the same four targets as packaging.yml
 # with the same script (packaging/build.py), smoke-tests `--version`, archives, writes
 # SHA256SUMS and uploads everything as workflow artifacts.
+# The teacher hands the INSTALLERS to learners: a .dmg per Mac chip and a Windows Setup.exe
+# (built on the macOS and Windows targets and checked there, artifacts `installer-*`). The
+# zip and tar.gz archives stay for CI and for people who prefer them.
 # A pushed tag `v*` additionally creates a DRAFT release in the last job.
 # The bundles are NOT signed or notarized. Docs: docs/release/how-to-release.md.
 #
@@ -37,9 +40,11 @@ jobs:
           - os: macos-latest
             label: macos-arm64
             archive: app-zip
+            dmg_arch: arm64
           - os: macos-15-intel
             label: macos-x86_64
             archive: app-zip
+            dmg_arch: x64
           - os: windows-latest
             label: windows-x86_64
             archive: zip
@@ -131,6 +136,42 @@ jobs:
           path: release-files/*
           if-no-files-found: error
 
+      # Installers. The disk image is checked by make_dmg.py itself (mounts it, looks for the
+      # app and the Applications link, runs codesign --verify). The Windows installer is built
+      # with Inno Setup and then installed, run and uninstalled by verify_installer.ps1; any
+      # failure there fails the job.
+      - name: Build the disk image (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DMG_ARCH: ${{ matrix.dmg_arch }}
+        run: |
+          mkdir -p installer-files
+          uv run --no-sync python packaging/make_dmg.py build-output/dist/sunReeview.app "installer-files/sunReeview-${VERSION}-mac-${DMG_ARCH}.dmg"
+
+      - name: Build the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: ./packaging/windows/build_installer.ps1 -Version $env:VERSION -BundleDir build-output/dist/sunreeview -OutDir installer-files
+
+      - name: Verify the Windows installer (install, run, uninstall)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: ./packaging/windows/verify_installer.ps1 -Installer "installer-files/sunReeview-Setup-$env:VERSION-win-x64.exe" -Version $env:VERSION -SmokeScript scripts/smoke_bundle.py
+
+      - name: Upload the installer
+        if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.label }}
+          path: installer-files/*
+          if-no-files-found: error
+
       - name: Upload the measurements
         if: always()
         uses: actions/upload-artifact@v4
@@ -151,13 +192,19 @@ jobs:
           path: collected
           merge-multiple: true
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: collected
+          merge-multiple: true
+
       - name: Write SHA256SUMS
         run: |
           mkdir -p out
           cp collected/* out/
           (cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
 
-      - name: Upload the archives and SHA256SUMS
+      - name: Upload the archives, installers and SHA256SUMS
         uses: actions/upload-artifact@v4
         with:
           name: release-files

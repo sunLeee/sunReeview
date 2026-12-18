@@ -20,13 +20,15 @@ uv tool install --editable .
 
 ## 앱으로 설치 (더블클릭)
 
-터미널이 필요 없는 방법입니다. 선생님이 알려 준 GitHub 릴리스에서 파일을 받습니다.
+터미널이 필요 없는 방법입니다. 선생님이 설치 파일을 직접 건네 줍니다.
 
 ### macOS
 
-1. `sunReeview-<버전>-macos-<arm64 또는 x86_64>.zip`을 받아 풉니다.
-2. `sunReeview.app`을 응용 프로그램 폴더로 옮깁니다.
-3. 더블클릭합니다. 창이 열리고 서버는 저절로 시작됩니다.
+1. `sunReeview-<버전>-mac-arm64.dmg` 또는 `-mac-x64.dmg`를 엽니다.
+   애플 메뉴의 "이 Mac에 관하여"에서 칩이 Apple이면 arm64, Intel이면 x64입니다.
+2. 열린 창에서 `sunReeview.app`을 `Applications`로 끌어 놓습니다.
+3. 응용 프로그램 폴더의 `sunReeview`를 더블클릭합니다. 창이 열리고 서버는 저절로 시작됩니다.
+4. 새 버전은 같은 방법으로 덮어 설치합니다.
 
 앱에 서명이 없어서 처음에는 "열 수 없습니다"가 나옵니다.
 앱을 우클릭하고 "열기"를 고른 뒤 대화상자에서 다시 "열기"를 누릅니다.
@@ -34,9 +36,10 @@ uv tool install --editable .
 
 ### Windows
 
-1. `sunReeview-<버전>-windows-x86_64.zip`을 받아 풉니다.
-2. 폴더 안의 `sunReeview.exe`를 더블클릭합니다.
-3. SmartScreen이 뜨면 "추가 정보"에서 "실행"을 누릅니다.
+1. `sunReeview-Setup-<버전>-win-x64.exe`를 실행합니다.
+2. SmartScreen이 뜨면 "추가 정보"에서 "실행"을 누릅니다.
+3. 설치가 끝나면 시작 메뉴의 `sunReeview`를 엽니다. 관리자 권한은 필요 없습니다.
+4. 새 버전은 새 설치 파일을 실행해 덮어 설치합니다.
 
 창에는 Microsoft Edge WebView2가 필요합니다. 없으면 기본 웹 브라우저로 열립니다.
 Windows 앱은 아직 사람이 직접 확인하지 못했습니다.
