@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from sunreeview import __version__
 from sunreeview.app.applog import ensure_std_streams
 from sunreeview.app.shell import run_serve
+from sunreeview.trust import use_system_trust
 from sunreeview.web import register
 
 EXIT_USAGE = 2
@@ -43,6 +44,7 @@ def normalize(argv: Sequence[str]) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run ``sunreeview <argv>``. Returns the process exit code."""
     ensure_std_streams()  # a windowed app has no stdout; uvicorn would crash on it
+    use_system_trust()
     parser = build_parser()
     try:
         args = parser.parse_args(normalize(sys.argv[1:] if argv is None else argv))

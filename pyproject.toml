@@ -25,6 +25,8 @@ dependencies = [
     "tzdata; sys_platform == 'win32'",
     # Reads Anki V18 packages (collection.anki21b is zstd). Python 3.14 has compression.zstd.
     "zstandard; python_version < '3.14'",
+    # HTTPS checks certificates with the OS store, so a network that inspects TLS still works.
+    "truststore>=0.10",
 ]
 
 [project.urls]
