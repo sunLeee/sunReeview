@@ -7,6 +7,8 @@
  *   - data-chrome-item="settings" replaces the settings link (the deck list opens a dialog);
  *   - data-chrome-slot="brand" goes inside the logo link (the operator tag);
  *   - any other child goes after the links.
+ * Under 640px wide the two choices are hidden by style.css (they carry data-chrome-pref); the
+ * settings dialog of the deck list holds them there.
  * The link text follows document.documentElement.lang. A change of language or theme is saved
  * in localStorage and announced with the "sunreeview:prefs" event; a page that changes the
  * choices itself fires the same event so the bar can follow.
@@ -90,7 +92,7 @@
   function field(id, key, values) {
     var select = el("select", { id: id, "class": "input compact" });
     var name = el("span", { "class": "chrome-field-label" });
-    var box = el("label", { "class": "chrome-field", "for": id }, [name, select]);
+    var box = el("label", { "class": "chrome-field", "for": id, "data-chrome-pref": key }, [name, select]);
     values.forEach(function (value) {
       var option = el("option", { value: value });
       select.appendChild(option);

@@ -85,7 +85,7 @@ class DemoSyncBackend:
         self._erased = False
         self._fault: str | None = None
         self._error: dict[str, str] | None = None
-        self._pr: str | None = None  # open, pending, rejected or merged (profile P)
+        self._pr: str | None = None  # open, pending_approval, rejected or merged (profile P)
         self._merged = 0
         self._minutes: int | None = None
         self._busy = False
@@ -138,10 +138,10 @@ class DemoSyncBackend:
         return {
             "pr_number": 7 if shown else None,
             "pr_url": PR_URL if shown else None,
-            "pr_pending": pr in ("open", "pending", "rejected") and self._consented,
+            "pr_pending": pr in ("open", "pending_approval", "rejected") and self._consented,
             "pr_merged": pr == "merged",
             "merged_prs": self._merged,
-            "pending_approval": pr == "pending",
+            "pending_approval": pr == "pending_approval",
             "rejected": pr == "rejected",
             "reject_codes": ["E_SCHEMA", "E_APPEND"] if pr == "rejected" else [],
         }

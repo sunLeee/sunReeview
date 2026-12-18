@@ -766,7 +766,7 @@ body[data-view="study"] #toasts { bottom: 112px; }
     position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
     clip: rect(0 0 0 0); white-space: nowrap;
   }
-  .topbar-actions .btn:not(.nav-link) { width: 40px; padding: 0; }
+  .topbar-actions .btn:not(.nav-link):not(.ops-link) { width: 40px; padding: 0; }
   .chrome-field-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
     clip: rect(0 0 0 0); white-space: nowrap; }
   .streak { padding: 4px 10px 4px 8px; }
@@ -972,3 +972,16 @@ dialog.wide { width: min(720px, calc(100vw - 32px)); }
 
 /* top bar links stay on one line */
 .topbar-actions .btn { white-space: nowrap; }
+
+/* Narrow windows: the bar keeps the logo and the links. Language and theme are chosen in the
+   settings dialog (the "settings" link opens it), so the two selects of chrome.js are hidden. */
+@media (max-width: 639.98px) {
+  .topbar-in { gap: var(--s1); }
+  .topbar-actions { gap: 0; }
+  .topbar-actions .btn { padding-left: 8px; padding-right: 8px; font-size: var(--fs-sm); }
+  .topbar-actions .btn.icon-only { width: 36px; padding: 0; }
+  [data-chrome-pref] { display: none; }
+  /* The logo alone names the app here; the link keeps its aria-label. */
+  .brand-name { display: none; }
+  .brand { gap: 6px; }
+}

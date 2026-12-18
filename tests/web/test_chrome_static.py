@@ -52,3 +52,15 @@ def test_streak_chip_is_not_in_the_top_bar() -> None:
     bar = page[page.index('<header class="topbar"') : page.index("</header>")]
     assert "streak" not in bar
     assert "streakChip" in (STATIC / "app.js").read_text(encoding="utf-8")
+
+
+def test_narrow_bar_hides_language_and_theme_choices() -> None:
+    """Under 640px the bar drops the two selects; the settings dialog is the place for them."""
+    script = (STATIC / "chrome.js").read_text(encoding="utf-8")
+    assert script.count("data-chrome-pref") >= 2  # the marker on the box of each select
+    sheet = (STATIC / "style.css").read_text(encoding="utf-8")
+    block = re.search(r"@media \(max-width: 639\.98px\) \{(.*?)\n\}", sheet, re.DOTALL)
+    assert block is not None
+    assert "[data-chrome-pref] { display: none; }" in block.group(1)
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert 'name="lang"' in index and 'name="theme"' in index  # the dialog still has both
