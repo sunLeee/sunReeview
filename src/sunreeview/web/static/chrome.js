@@ -3,7 +3,8 @@
  * A page has <header class="topbar" id="topbar" data-chrome="decks|notes|stats|sync|options|ops">.
  * This file builds the bar: logo, links to decks, notes, stats, sync and settings, then the
  * page's own items, then the language and theme choices. It is the one place that holds these
- * two choices. Children of the header stay in the bar:
+ * two choices. The page's own items and the two choices sit at the right edge of the bar (the
+ * first of them carries the class topbar-extra); the links do not move from page to page. Children of the header stay in the bar:
  *   - data-chrome-item="settings" replaces the settings link (the deck list opens a dialog);
  *   - data-chrome-slot="brand" goes inside the logo link (the operator tag);
  *   - any other child goes after the links.
@@ -104,6 +105,9 @@
     field("chrome-theme", "theme", ["auto", "light", "dark"])
   ];
   fields.forEach(function (item) { nav.appendChild(item.box); });
+  // The links keep their place at the left on every page. The first thing after them (the
+  // page's own items, or else the language choice) and everything after it sits at the right.
+  (extras[0] || fields[0].box).classList.add("topbar-extra");
 
   var brand = el("a", { "class": "brand", href: "/#/", "aria-label": "sunReeview" }, [
     el("img", { "class": "brand-mark", src: "/static/favicon.svg", alt: "", width: "26", height: "26" }),
