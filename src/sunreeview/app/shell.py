@@ -10,6 +10,7 @@ window closes, the server stops. ``NO_WINDOW=1`` opens nothing.
 from __future__ import annotations
 
 import argparse
+import functools
 import logging
 import sys
 import threading
@@ -27,7 +28,6 @@ from sunreeview.app.course_runtime import CourseRuntime
 from sunreeview.web import server
 from sunreeview.web.backend import StudyBackend
 from sunreeview.web.course_api import course_routes
-from sunreeview.web.instance import take_focus_request
 from sunreeview.web.security import SecurityPolicy
 
 EXIT_ERROR = 1
@@ -142,6 +142,7 @@ def run_serve(args: argparse.Namespace) -> int:
     # The course and the teacher mode are read from the data folder and can change while the
     # app runs, so the sync screen and the operator routes are always mounted.
     course = CourseRuntime(data_dir)
+    window_handle = WindowHandle()
     return server.serve(
         **common,
         backend_factory=make_backend_factory(state),
@@ -149,7 +150,8 @@ def run_serve(args: argparse.Namespace) -> int:
             *state_routes(state),
             *course_routes(course, logger=logging.getLogger("sunreeview.web")),
         ],
-        window_runner=run_window,
+        window_runner=functools.partial(run_window, handle=window_handle),
+        on_open_request=make_open_handler(window_handle),
         sync_wiring=course.wire,
         live_ops=course.ops,
     )
@@ -219,14 +221,38 @@ def _close_window_ourselves(window: Any) -> bool:
     return False
 
 
+class WindowHandle:
+    """Holds the pywebview window once it exists, so a second start can bring it forward."""
+
+    def __init__(self) -> None:
+        self.window: Any = None
+
+
+def make_open_handler(handle: WindowHandle) -> server.OpenRequestHandler:
+    """Build the server hook for a second start: raise the window, else open a browser tab."""
+
+    def on_open(policy: SecurityPolicy, data_dir: Path) -> Path | None:
+        window = handle.window
+        if window is not None:
+            _bring_forward(window)
+            return None
+        return server._open_in_browser(policy, data_dir)
+
+    return on_open
+
+
 def run_window(
-    policy: SecurityPolicy, data_dir: Path, stop: threading.Event, thread: threading.Thread
+    policy: SecurityPolicy,
+    data_dir: Path,
+    stop: threading.Event,
+    thread: threading.Thread,
+    handle: WindowHandle | None = None,
 ) -> None:
     """Show the app in a pywebview window; fall back to the system browser.
 
     The window is shown on the main thread. Closing it ends this function and so the server.
-    A stop signal or a dead server closes the window. A second start of the app leaves a
-    focus request in the data folder; the window comes forward when it sees one.
+    A stop signal or a dead server closes the window. A second start of the app leaves an open
+    request; the server's watcher calls ``make_open_handler`` and the window comes forward.
     """
     try:
         import webview  # type: ignore[import-not-found]
@@ -243,14 +269,14 @@ def run_window(
         window = webview.create_window(
             WINDOW_TITLE, policy.launch_url(), width=WINDOW_WIDTH, height=WINDOW_HEIGHT
         )
+        if handle is not None:
+            handle.window = window
         done = threading.Event()
         if sys.platform == "darwin":
             window.events.closing += lambda: _close_window_ourselves(window)
 
         def watch() -> None:
             while not done.is_set() and not stop.is_set() and thread.is_alive():
-                if take_focus_request(data_dir):
-                    _bring_forward(window)
                 done.wait(0.2)
             if not done.is_set():
                 try:

@@ -28,7 +28,7 @@ def test_a_busy_port_is_an_error_not_a_crash(tmp_path: Path, capsys: pytest.Capt
     assert InstanceLock(tmp_path).acquire()  # the lock was released again
 
 
-def test_second_instance_points_to_the_first_and_exits(
+def test_second_instance_asks_the_first_to_reopen_and_exits_ok(
     tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:
     first = InstanceLock(tmp_path)
@@ -38,12 +38,14 @@ def test_second_instance_points_to_the_first_and_exits(
         code = server.serve(
             port=0, data_dir=tmp_path, print_port=True, launch_file=None, no_window=True
         )
+        asked = (tmp_path / "open-request").exists()  # release() would clear it
     finally:
         first.release()
-    assert code == server.EXIT_ALREADY_RUNNING
+    assert code == server.EXIT_OK
     captured = capsys.readouterr()
     assert "already running" in captured.err
-    assert "127.0.0.1:5555" in captured.err
+    assert "5555" not in captured.err  # no address, so nobody opens a link without a token
+    assert asked
     assert "PORT=" not in captured.out
 
 

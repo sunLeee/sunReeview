@@ -64,9 +64,7 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "serve.port_range": "error: --port must be 0-65535, got {port}",
         "serve.cannot_listen": "error: cannot listen on {host}:{port}: {reason}",
         "serve.not_started": "error: the server did not start",
-        "serve.already_running": (
-            "sunReeview is already running (pid {pid}) at {url}. Use that window. Exiting."
-        ),
+        "serve.already_running": "sunReeview is already running. Reopened the open app window.",
         "serve.already_starting": "sunReeview is already running (it is still starting). Exiting.",
         "shell.demo_fallback": (
             "The study collection is not available in this build yet. "
@@ -106,9 +104,7 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "serve.port_range": "오류: --port는 0부터 65535 사이여야 합니다 (받은 값: {port})",
         "serve.cannot_listen": "오류: {host}:{port}에서 기다릴 수 없습니다: {reason}",
         "serve.not_started": "오류: 서버가 시작되지 않았습니다",
-        "serve.already_running": (
-            "sunReeview가 이미 실행 중입니다 (pid {pid}, {url}). 그 창을 쓰십시오. 종료합니다."
-        ),
+        "serve.already_running": "이미 실행 중입니다. 열려 있는 앱 창을 다시 열었습니다.",
         "serve.already_starting": (
             "sunReeview가 이미 실행 중입니다 (아직 시작하는 중입니다). 종료합니다."
         ),

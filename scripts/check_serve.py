@@ -415,8 +415,8 @@ def run_checks(work: Path, report: Report) -> None:
             stop(second)
         text = (work / "err2.txt").read_text(encoding="utf-8", errors="replace")
         report.check(
-            "second run points to the first instance and exits",
-            code is not None and code != 0 and f"127.0.0.1:{port}" in text,
+            "second run asks the first instance to reopen and exits with 0",
+            code == 0 and "already running" in text and f"127.0.0.1:{port}" not in text,
             f"exit {code}, {text.strip()!r}, {time.monotonic() - began:.1f} s",
         )
         report.check(
@@ -441,6 +441,7 @@ def run_checks(work: Path, report: Report) -> None:
     report.check("log grep: no 'launch=' in logs", "launch=" not in logs)
     report.check("launch file is removed on exit", not launch_file.exists())
     report.check("instance info is removed on exit", not (data_dir / "instance.json").exists())
+    report.check("open request is removed on exit", not (data_dir / "open-request").exists())
 
 
 def check_study_actions(port: int, report: Report, jar: dict[str, str], post: dict[str, str]):

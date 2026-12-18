@@ -2,8 +2,12 @@
 
 The lock is an OS file lock on ``<app data>/sunreeview/instance.lock``. The OS drops it when
 the process dies, so a crashed run never leaves a stale lock. The running instance also writes
-``instance.json`` (pid and port, never a token) so a second run can point to it. This lock is
-not the writer lock of the event log.
+``instance.json`` (pid and port, never a token) so a second run can ask it to reopen its window.
+This lock is not the writer lock of the event log.
+
+The ask is the ``open-request`` marker file: empty, no secret. The running app deletes it and
+issues a fresh launch value itself. Any process of the same account can create the marker; the
+only effect is that the app reopens its window (and a pending launch link is replaced).
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import IO, Any
 
-from sunreeview.store.fsutil import replace_file
+from sunreeview.store.fsutil import O_BINARY, replace_file
 
 if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
     import msvcrt
@@ -26,7 +30,7 @@ else:
 DATA_DIR_ENV = "SUNREEVIEW_DATA_DIR"
 LOCK_NAME = "instance.lock"
 INFO_NAME = "instance.json"
-FOCUS_NAME = "focus.request"
+OPEN_REQUEST_NAME = "open-request"
 
 
 def app_data_dir(env: Mapping[str, str] | None = None, platform: str | None = None) -> Path:
@@ -51,29 +55,6 @@ def app_data_dir(env: Mapping[str, str] | None = None, platform: str | None = No
     return (Path(xdg) if xdg else home / ".local" / "share") / "sunreeview"
 
 
-def request_focus(data_dir: Path) -> bool:
-    """Ask the running instance to bring its window forward. True when the request was written.
-
-    A second start has no launch value (it is one-time and belongs to the first run), so it
-    cannot open the running server. It leaves a marker file in the owner-only data folder
-    instead; the running window reads it with ``take_focus_request``.
-    """
-    try:
-        (data_dir / FOCUS_NAME).write_text("1\n", encoding="utf-8", newline="\n")
-    except OSError:
-        return False
-    return True
-
-
-def take_focus_request(data_dir: Path) -> bool:
-    """True once for each ``request_focus`` call; the marker is removed."""
-    try:
-        (data_dir / FOCUS_NAME).unlink()
-    except OSError:
-        return False
-    return True
-
-
 class InstanceLock:
     """Non-blocking whole-app lock. Use ``acquire()`` then ``release()``."""
 
@@ -89,6 +70,10 @@ class InstanceLock:
     def info_path(self) -> Path:
         return self.data_dir / INFO_NAME
 
+    @property
+    def open_request_path(self) -> Path:
+        return self.data_dir / OPEN_REQUEST_NAME
+
     def acquire(self) -> bool:
         """Take the lock. Returns False when another process holds it."""
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -103,6 +88,7 @@ class InstanceLock:
             handle.close()
             return False
         self._handle = handle
+        self.clear_open_request()  # a marker left by a run that died is stale
         return True
 
     def release(self) -> None:
@@ -110,6 +96,7 @@ class InstanceLock:
             return
         with contextlib.suppress(OSError):
             self.info_path.unlink()
+        self.clear_open_request()
         try:
             if sys.platform == "win32":  # pragma: no cover
                 self._handle.seek(0)
@@ -138,3 +125,25 @@ class InstanceLock:
         if isinstance(data, dict) and isinstance(data.get("port"), int):
             return data
         return None
+
+    def request_open(self) -> None:
+        """Ask the running instance to reopen its window (an empty marker, no secret)."""
+        try:
+            fd = os.open(
+                self.open_request_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_BINARY, 0o600
+            )
+        except FileExistsError:
+            return  # already asked; one reopen is enough
+        os.close(fd)
+
+    def take_open_request(self) -> bool:
+        """Delete the marker. True if there was one (only the one caller that deleted it wins)."""
+        try:
+            self.open_request_path.unlink()
+        except OSError:  # none there, or (Windows) still held by its creator: look again next poll
+            return False
+        return True
+
+    def clear_open_request(self) -> None:
+        with contextlib.suppress(OSError):
+            self.open_request_path.unlink()
