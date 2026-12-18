@@ -1,0 +1,17 @@
+#!/bin/sh
+# Short start of sunReeview from the source folder: ./sr [options]. Works from any directory.
+# The same as "uv run sunreeview"; see docs/user/install.md for the installed "sr" command.
+if ! command -v uv >/dev/null 2>&1; then
+    echo "uv is not installed. Install it first: https://docs.astral.sh/uv/getting-started/installation/" >&2
+    exit 127
+fi
+self=$0
+while [ -L "$self" ]; do
+    link=$(readlink "$self")
+    case $link in
+        /*) self=$link ;;
+        *) self=$(dirname "$self")/$link ;;
+    esac
+done
+root=$(cd "$(dirname "$self")" && pwd -P) || exit 1
+exec uv run --quiet --project "$root" sunreeview "$@"

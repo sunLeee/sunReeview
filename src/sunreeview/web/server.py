@@ -57,7 +57,11 @@ def no_window_requested() -> bool:
 
 
 def add_serve_arguments(parser: argparse.ArgumentParser) -> None:
-    """Options of ``serve``. There is no host option: the bind address is fixed."""
+    """Options of ``serve``. There is no host option: the bind address is fixed.
+
+    The everyday options come first. The ones for development and scripts sit in the
+    "advanced" group of ``--help``; names and behavior are the same either way.
+    """
     parser.add_argument(
         "--port",
         type=int,
@@ -65,26 +69,10 @@ def add_serve_arguments(parser: argparse.ArgumentParser) -> None:
         help="port on 127.0.0.1; 0 lets the OS choose a free one (default: 0)",
     )
     parser.add_argument(
-        "--print-port",
-        action="store_true",
-        help="print PORT=<number> as the first output line (always done without a window)",
-    )
-    parser.add_argument(
         "--data-dir",
         type=Path,
         default=None,
         help="app data folder (default: the OS app data folder or $SUNREEVIEW_DATA_DIR)",
-    )
-    parser.add_argument(
-        "--media-dir",
-        type=Path,
-        default=None,
-        help="folder served under /media/ (every path goes through ensure_safe_path)",
-    )
-    parser.add_argument(
-        "--demo",
-        action="store_true",
-        help="study two sample decks held in memory (nothing is read or written on disk)",
     )
     parser.add_argument(
         "--ops",
@@ -110,16 +98,33 @@ def add_serve_arguments(parser: argparse.ArgumentParser) -> None:
         default=30,
         help="with --repo: minutes between fetches (default: 30)",
     )
-    parser.add_argument(
+    advanced = parser.add_argument_group("advanced options (development and scripts)")
+    advanced.add_argument(
+        "--demo",
+        action="store_true",
+        help="study two sample decks held in memory (nothing is read or written on disk)",
+    )
+    advanced.add_argument(
         "--demo-ops",
         action="store_true",
         help="operator dashboard on a synthetic records folder made in a temporary folder",
     )
-    parser.add_argument(
+    advanced.add_argument(
+        "--media-dir",
+        type=Path,
+        default=None,
+        help="folder served under /media/ (every path goes through ensure_safe_path)",
+    )
+    advanced.add_argument(
         "--launch-file",
         type=Path,
         default=None,
         help="write the one-time launch value to this new file (mode 0600) instead of a window",
+    )
+    advanced.add_argument(
+        "--print-port",
+        action="store_true",
+        help="print PORT=<number> as the first output line (always done without a window)",
     )
 
 
