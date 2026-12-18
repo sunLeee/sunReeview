@@ -4,21 +4,26 @@ Pure functions (``engine_order``, ``candidate_paths``, ``find_browser``, ``build
 decide what to run. ``start_app_window`` and ``run_app_window`` run it. Nothing here imports
 pywebview: ``shell.run_window`` owns that engine.
 
-The browser is started on the launch URL itself, so that URL is in the process arguments for
-a few seconds (never in a log). See ``start_app_window`` for why no redirect page is used.
+The browser is started on a ``file://`` redirect page, not on the launch URL: the launch value
+(one-time, short-lived) must not be readable in the process arguments, and is never logged.
+The page lives in a private folder of the app data folder and is deleted as soon as the
+launch value is spent (the window has loaded it), when the window closes, or at the next start.
 """
 
 from __future__ import annotations
 
+import html
 import logging
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from sunreeview.web.security import SecurityPolicy
 
@@ -41,6 +46,9 @@ AUTO_ORDER: dict[str, tuple[str, ...]] = {
 DEFAULT_ORDER = (CHROME, WEBVIEW, BROWSER)
 
 PROFILE_DIR_NAME = "browser-profile"
+# Folder (mode 0700) of the redirect pages that carry the launch value to the window.
+LAUNCH_PAGE_DIR_NAME = "launch-pages"
+LAUNCH_PAGE_DIR_MODE = 0o700
 WINDOW_SIZE = "--window-size=1100,780"
 # Seconds a browser process may be gone before its launch value is used. A start that hands
 # the window to an already running browser exits at once but the page still loads.
@@ -165,31 +173,96 @@ def build_app_args(exe: Path, target: str, data_dir: Path) -> list[str]:
     ]
 
 
+class StartedWindow(NamedTuple):
+    """A started browser process and the redirect page it was pointed at."""
+
+    process: subprocess.Popen[bytes]
+    page: Path
+
+
+def launch_page_dir(data_dir: Path) -> Path:
+    """The private folder for redirect pages, created with mode 0700 when missing."""
+    folder = data_dir / LAUNCH_PAGE_DIR_NAME
+    folder.mkdir(parents=True, exist_ok=True, mode=LAUNCH_PAGE_DIR_MODE)
+    folder.chmod(LAUNCH_PAGE_DIR_MODE)  # an older folder may have been made with another mode
+    return folder
+
+
+def write_launch_page(data_dir: Path, url: str) -> Path:
+    """Write the redirect page for ``url`` and return its path.
+
+    ``tempfile.mkstemp`` makes the file with mode 0600 and a random name inside the 0700 folder.
+    The page moves on by itself (meta refresh) and also holds a plain link, for a browser that
+    does not follow the refresh. It has no script. (``server.write_redirect_page`` is the same
+    idea for the system browser, without the link.)
+    """
+    target = html.escape(url, quote=True)
+    page = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<meta http-equiv="refresh" content="0;url={target}">'
+        f'<title>sunReeview</title></head><body><a href="{target}">sunReeview</a></body></html>\n'
+    )
+    fd, name = tempfile.mkstemp(prefix="launch-", suffix=".html", dir=launch_page_dir(data_dir))
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(page)
+    return Path(name)
+
+
+def remove_stale_launch_pages(data_dir: Path) -> None:
+    """Delete redirect pages that an earlier run left behind (it was killed before cleaning).
+
+    Only called with the instance lock held, so no other run owns a page in the folder.
+    """
+    for page in (data_dir / LAUNCH_PAGE_DIR_NAME).glob("*.html"):
+        page.unlink(missing_ok=True)
+
+
 def start_app_window(
     exe: Path,
     policy: SecurityPolicy,
     data_dir: Path,
     *,
     popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
-) -> subprocess.Popen[bytes]:
-    """Start the browser on a new launch URL and return the process.
+) -> StartedWindow:
+    """Start the browser on a private redirect page for a new launch value.
 
-    The launch URL is in the process arguments (it is not logged). It is one-time and
-    short-lived, and only processes of the same account can read it. A private ``file://``
-    redirect page (as the system-browser path uses) does not work here: the session cookie is
-    ``SameSite=Strict``, and Chrome does not send it on the redirect that follows a
-    navigation started from a ``file://`` page, so the window would end on "launch needed".
+    The command line holds only the ``file://`` URL of the page (a random name, no secret).
+    The page (mode 0600, in a 0700 folder) redirects to the launch URL; the server's exchange
+    then sets the session cookie and moves on by itself (``security._exchange_response``), which
+    also works when the navigation started on a ``file://`` page. The caller deletes the page
+    with ``drop_page_when_spent`` or ``remove_page``.
 
     Raises:
-        OSError: the executable cannot start.
+        OSError: the page cannot be written or the executable cannot start.
         RuntimeError: the launch value is already spent or expired.
     """
-    return popen(
-        build_app_args(exe, policy.launch_url(), data_dir),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    page = write_launch_page(data_dir, policy.launch_url())
+    try:
+        process = popen(
+            build_app_args(exe, page.as_uri(), data_dir),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except BaseException:
+        page.unlink(missing_ok=True)
+        raise
+    return StartedWindow(process, page)
+
+
+def drop_page_when_spent(page: Path, policy: SecurityPolicy) -> None:
+    """Delete ``page`` once the launch value is spent or expired (the window has loaded it)."""
+    if policy.tokens.launch_value is None:
+        page.unlink(missing_ok=True)
+
+
+def _remove_page_when_spent_later(page: Path, policy: SecurityPolicy) -> None:
+    """Thread body: wait until the value of ``page`` is spent or expired, then delete it."""
+    try:
+        while page.exists() and policy.tokens.launch_value is not None:
+            time.sleep(POLL_SECONDS)
+    finally:
+        page.unlink(missing_ok=True)
 
 
 def open_extra_window(exe: Path, policy: SecurityPolicy, data_dir: Path) -> None:
@@ -198,12 +271,18 @@ def open_extra_window(exe: Path, policy: SecurityPolicy, data_dir: Path) -> None
     Chrome and Edge pass the arguments to the instance that owns the same profile and exit.
     """
     try:
-        process = start_app_window(exe, policy, data_dir)
+        process, page = start_app_window(exe, policy, data_dir)
     except (OSError, RuntimeError):
         logger.exception("could not open another app window")
         return
     # The hand-off process ends at once; wait for it in a thread so it is not left defunct.
     threading.Thread(target=process.wait, name="sunreeview-app-reap", daemon=True).start()
+    threading.Thread(
+        target=_remove_page_when_spent_later,
+        args=(page, policy),
+        name="sunreeview-app-page",
+        daemon=True,
+    ).start()
 
 
 def count_app_windows(pid: int) -> int | None:  # pragma: no cover - macOS only
@@ -246,11 +325,12 @@ def run_app_window(
     Where the process outlives its windows (macOS) ``window_counter`` tells when the last
     window is gone. A stop signal or a dead server terminates the process. False means no
     window appeared (the process could not start, or ended before the page used its launch
-    value).
+    value). The redirect page is deleted when its value is spent and at the latest on return.
     """
     now = time.monotonic if clock is None else clock
+    remove_stale_launch_pages(data_dir)
     try:
-        process = start_app_window(exe, policy, data_dir, popen=popen)
+        process, page = start_app_window(exe, policy, data_dir, popen=popen)
     except (OSError, RuntimeError):
         logger.exception("the %s app window could not start", exe.name)
         return False
@@ -260,6 +340,7 @@ def run_app_window(
     empty_since: float | None = None
     try:
         while not stop.is_set() and thread.is_alive():
+            drop_page_when_spent(page, policy)  # the window loaded it: the value is spent
             if process.poll() is not None:
                 ended_at = now() if ended_at is None else ended_at
                 if policy.tokens.launch_value is None:
@@ -279,6 +360,7 @@ def run_app_window(
             stop.wait(POLL_SECONDS)
         return True  # stopped from outside: the caller must not open another window
     finally:
+        page.unlink(missing_ok=True)
         _end_process(process)
 
 
