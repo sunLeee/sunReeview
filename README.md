@@ -105,4 +105,4 @@ oracle 시험은 `anki==26.11` wheel을 설치해 실제 Anki와 결과를 비�
 
 ## 라이선스
 
-AGPL-3.0-or-later입니다. 자세한 내용은 [LICENSE](LICENSE)에 있습니다. Anki 소스를 참고해 포팅하므로 같은 라이선스를 씁니다.
+AGPL-3.0-or-later입니다. 자세한 내용은 [LICENSE](LICENSE)에 있습니다. Anki 소스를 참고해 포팅하므로 같은 라이선스를 씁니다. 일부 동작(가져오기, 단축키, 검색 문법, 기본 노트 유형)은 Anki를 따라 구현했습니다. 소스를 옮긴 파일은 `third_party/ported.toml`과 생성되는 NOTICE에 적혀 있습니다.
