@@ -1,7 +1,7 @@
 # Files ported from Anki, for the generated NOTICE (plan v2 section 6.4, input 3).
 #
-# Phase 1 has ported nothing yet (LC-01 starts in Phase 2). Add one [[ported]] table per
-# sunReeview module, listing the Anki source files it was translated from:
+# One [[ported]] table per sunReeview module whose header says "Ported from Anki", listing
+# the Anki source files it was translated from. ported_on is the date the module was added.
 #
 #   [[ported]]
 #   module = "sunreeview/scheduler/fsrs.py"
@@ -11,4 +11,106 @@
 # The upstream commit is recorded once, below.
 
 anki_commit = "d0d3522"
-ported = []
+
+[[ported]]
+module = "sunreeview/ioport/apkg/_collection.py"
+anki_files = [
+    "rslib/src/storage/upgrades/schema15_upgrade.sql",
+    "proto/anki/notetypes.proto",
+    "proto/anki/decks.proto",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/ioport/apkg/reader.py"
+anki_files = [
+    "rslib/src/import_export/package/meta.rs",
+    "rslib/src/import_export/package/media.rs",
+    "rslib/io/src/lib.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/ioport/tabular/csv_text.py"
+anki_files = [
+    "rslib/src/import_export/text/csv/metadata.rs",
+    "rslib/src/import_export/text/csv/import.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/render/cloze.py"
+anki_files = [
+    "rslib/src/cloze.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/render/engine.py"
+anki_files = [
+    "rslib/src/notetype/render.rs",
+    "rslib/src/template.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/render/filters.py"
+anki_files = [
+    "rslib/src/template_filters.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/render/template.py"
+anki_files = [
+    "rslib/src/template.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/render/textutil.py"
+anki_files = [
+    "rslib/src/text.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/sched/labels.py"
+anki_files = [
+    "rslib/src/scheduler/timespan.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/sched/queue.py"
+anki_files = [
+    "rslib/src/scheduler/queue/mod.rs",
+    "rslib/src/scheduler/queue/learning.rs",
+    "rslib/src/scheduler/queue/main.rs",
+    "rslib/src/scheduler/queue/builder/mod.rs",
+    "rslib/src/scheduler/queue/builder/gathering.rs",
+    "rslib/src/scheduler/queue/builder/burying.rs",
+    "rslib/src/scheduler/queue/builder/intersperser.rs",
+    "rslib/src/decks/limits.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/sched/sm2.py"
+anki_files = [
+    "rslib/src/scheduler/states/learning.rs",
+    "rslib/src/scheduler/states/relearning.rs",
+    "rslib/src/scheduler/states/review.rs",
+    "rslib/src/scheduler/states/steps.rs",
+    "rslib/src/scheduler/states/fuzz.rs",
+    "rslib/src/scheduler/states/normal.rs",
+    "rslib/src/scheduler/states/mod.rs",
+    "rslib/src/scheduler/answering/mod.rs",
+    "rslib/src/scheduler/answering/learning.rs",
+    "rslib/src/scheduler/answering/relearning.rs",
+    "rslib/src/scheduler/answering/review.rs",
+    "rslib/src/scheduler/answering/revlog.rs",
+    "rslib/src/scheduler/answering/current.rs",
+    "rslib/src/scheduler/timing.rs",
+]
+ported_on = "2026-12-17"
