@@ -38,6 +38,66 @@
 태그 없이 `workflow_dispatch`로 돌리면 번들과 체크섬을 Actions의 산출물로만 올립니다.
 이 경우에는 릴리스를 만들지 않습니다. 첫 점검에 쓰면 됩니다.
 
+## GitHub Actions 없이 릴리스하기
+
+GitHub Actions는 결제 문제로 쓰지 못합니다. 위의 "릴리스 순서" 3~7번(워크플로가 초록인지 보기, 태그로 `release` 워크플로 돌리기, 초안 확인)은 그대로는 할 수 없습니다.
+태그를 올려도 `release` 워크플로가 돌지 않으므로 초안 릴리스와 `SHA256SUMS`는 자동으로 생기지 않습니다.
+그래서 병합과 릴리스 전에 이 Mac에서 `scripts/verify_local.sh`를 돌려 CI를 대신합니다.
+
+```bash
+scripts/verify_local.sh --quick    # ruff, ruff format, pytest만
+scripts/verify_local.sh            # --quick + check_serve, check_licenses, gen_notice, check_dist
+scripts/verify_local.sh --bundle   # 위 전부 + .app 빌드, smoke_bundle, dmg 만들기와 점검
+```
+
+각 단계는 PASS, FAIL, SKIP 한 줄로 나오고 마지막에 요약이 나옵니다. FAIL이 하나라도 있으면 종료 코드가 1입니다.
+실패한 단계는 로그의 끝 40줄을 함께 보여 줍니다. 스크립트는 푸시하지 않고 `.github/`를 건드리지 않습니다.
+네트워크는 `uv`가 의존성을 받을 때만 씁니다.
+
+### 로컬 게이트가 확인하는 것
+
+- 기본(`--quick` 포함): `ruff check`와 `ruff format --check`(`ci.yml`과 같은 대상 `src tests scripts packaging`), `uv run pytest -q`(oracle 시험은 제외).
+  `packaging.yml`의 portability, 쓰기 잠금, CRLF 시험은 이 pytest에 이미 들어 있습니다.
+- 기본(`--quick` 제외): `scripts/check_serve.py`, `scripts/check_licenses.py`, `scripts/gen_notice.py`, `scripts/check_dist.py`.
+  `check_serve.py`는 워크플로에는 없고 위 "릴리스 순서" 2번에 있던 점검입니다. `check_dist.py`는 워크플로에서는 Linux에서만 돌았습니다.
+- `--bundle`: `packaging/build.py --app --probe`(tzdata, zstandard 확인 포함)로 `sunReeview.app` 빌드와 헤드리스 시작 확인,
+  `scripts/smoke_bundle.py`(첫 실행, 가져오기, 학습, 재시작), `packaging/make_dmg.py`(dmg를 만들고 열어서 점검).
+  빌드는 PyInstaller를 새 venv에 설치하므로 오래 걸리고 `uv`가 받을 수 있어야 합니다.
+
+### 로컬 게이트가 확인하지 못하는 것
+
+- Windows 설치 파일(Inno Setup 빌드, 조용한 설치, 실행, 제거)과 Windows 번들.
+- Windows 시험(`ci.yml`의 `windows-latest`와 `packaging.yml`의 Windows 단계).
+- Intel Mac 빌드(`macos-15-intel`). 이 Mac은 Apple Silicon이라 arm64 번들과 dmg만 만들 수 있습니다.
+- Linux 시험과 번들. Docker도 이 Mac에는 없습니다.
+- oracle 시험(실제 Anki 휠과 비교, `oracle.yml`). 로컬 게이트는 oracle 시험을 제외합니다.
+- `screens.yml`의 화면 캡처(수동 워크플로).
+
+이 항목들은 게이트가 초록이어도 확인된 것이 아닙니다. 릴리스 노트나 점검표에 "확인하지 못함"으로 적습니다.
+
+### macOS 릴리스 파일을 로컬에서 만들기
+
+태그 기반 워크플로는 돌 수 없으므로 macOS 릴리스 파일은 선생님(소유자)이 이 Mac에서 직접 만들어 올립니다.
+
+1. `pyproject.toml`의 버전을 올리고 `scripts/verify_local.sh --bundle`이 PASS인지 확인합니다.
+2. 번들과 앱을 만듭니다. `release.yml`과 같은 옵션입니다(`--probe` 없음).
+
+   ```bash
+   uv sync --frozen --group build --extra desktop
+   uv run --no-sync python packaging/build.py --app --keep --install tzdata --out-dir build-output
+   ```
+
+   `build-output/dist/`에 `sunReeview.app`과 `sunReeview-<버전>-macos-<arch>.zip`이 생깁니다.
+3. dmg를 만듭니다. 이름 규칙은 아래 "설치 파일" 표와 같습니다.
+
+   ```bash
+   uv run --no-sync python packaging/make_dmg.py build-output/dist/sunReeview.app sunReeview-<버전>-mac-arm64.dmg
+   ```
+
+4. 체크섬 파일을 만듭니다. 올릴 파일이 있는 폴더에서 `shasum -a 256 -- * > SHA256SUMS`를 실행합니다.
+5. GitHub의 Releases 화면에서 새 릴리스를 만들어 dmg, zip, `SHA256SUMS`를 올립니다(서명하지 않았다는 문구는 `release-notes-template.md`에서 가져옵니다).
+   Windows와 Intel Mac 파일은 만들 수 없으므로 릴리스 본문에 빠졌다고 적습니다.
+
 ## 설치 파일
 
 학습자에게는 설치 파일을 줍니다. 압축 파일은 CI와 직접 풀어 쓰는 사람을 위한 것입니다.
