@@ -44,6 +44,10 @@ EXIT_ERROR = 1
 OPEN_POLL_SECONDS = 0.3
 STARTUP_TIMEOUT = 10.0
 SHUTDOWN_TIMEOUT = 5.0
+GRACEFUL_SHUTDOWN_S = 2
+"""How long uvicorn lets a request in flight (a pending login poll) finish before it cancels."""
+SERVER_JOIN_S = GRACEFUL_SHUTDOWN_S + 1.0
+"""Wait for the server thread: the graceful period plus a little. It is a daemon thread."""
 
 
 WindowRunner = Callable[[SecurityPolicy, Path, threading.Event, threading.Thread], None]
@@ -348,6 +352,7 @@ def _serve(
     thread: threading.Thread | None = None
     watcher: threading.Thread | None = None
     stop = threading.Event()
+    signals_received: list[int] = []
     launch_written = False
     try:
         try:
@@ -387,7 +392,7 @@ def _serve(
             access_log=False,  # access lines would carry the launch value in the query
             server_header=False,
             date_header=False,
-            timeout_graceful_shutdown=2,
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
         )
         server = uvicorn.Server(config)
         thread = threading.Thread(
@@ -401,7 +406,8 @@ def _serve(
             print(catalog.get("serve.not_started"), file=sys.stderr)
             return EXIT_ERROR
 
-        _install_signal_handlers(stop)  # before PORT is printed: a caller may signal at once
+        # before PORT is printed: a caller may signal at once
+        signals_received = _install_signal_handlers(stop)
         lock.write_info(real_port)
         if print_port or no_window:
             print(f"PORT={real_port}", flush=True)
@@ -423,18 +429,23 @@ def _serve(
         return EXIT_OK
     finally:
         stop.set()
+        for signum in signals_received[:1]:  # logged here: a signal handler must not log
+            logger.info("stop requested by signal %s", signal.Signals(signum).name)
+        if server is not None:
+            # Start the server's graceful period first. A request in flight (for example a
+            # login poll waiting on GitHub) is cancelled after it, in step with the final sync
+            # below instead of after it.
+            server.should_exit = True
         if watcher is not None:
             watcher.join(SHUTDOWN_TIMEOUT)
         if on_stop is not None:  # the final sync (time limited); a failure never blocks the exit
             with contextlib.suppress(Exception):
                 on_stop()
-        if server is not None:
-            server.should_exit = True
         if thread is not None:
-            thread.join(SHUTDOWN_TIMEOUT)
+            thread.join(SERVER_JOIN_S)
             if thread.is_alive() and server is not None:
                 server.force_exit = True
-                thread.join(SHUTDOWN_TIMEOUT)
+                thread.join(1.0)
         if sock is not None:
             sock.close()
         if launch_written and launch_file is not None:
@@ -497,8 +508,12 @@ def _open_in_browser(policy: SecurityPolicy, data_dir: Path) -> Path:
     return page
 
 
-def _install_signal_handlers(stop: threading.Event) -> None:
+def _install_signal_handlers(stop: threading.Event) -> list[int]:
+    """Make SIGINT and SIGTERM set ``stop``. Returns the list that collects the signal numbers."""
+    received: list[int] = []
+
     def handler(signum: int, frame: FrameType | None) -> None:
+        received.append(signum)  # no logging here; the main thread logs once the stop is seen
         stop.set()
 
     # SIGBREAK exists on Windows only. A parent cannot send SIGTERM there (it is a hard kill),
@@ -507,6 +522,7 @@ def _install_signal_handlers(stop: threading.Event) -> None:
         sig = getattr(signal, name, None)
         if sig is not None:
             signal.signal(sig, handler)
+    return received
 
 
 def _wait_until_stopped(stop: threading.Event, thread: threading.Thread) -> None:
