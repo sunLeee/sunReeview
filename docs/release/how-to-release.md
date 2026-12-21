@@ -94,9 +94,24 @@ scripts/verify_local.sh --bundle   # 위 전부 + .app 빌드, smoke_bundle, dmg
    uv run --no-sync python packaging/make_dmg.py build-output/dist/sunReeview.app sunReeview-<버전>-mac-arm64.dmg
    ```
 
-4. 체크섬 파일을 만듭니다. 올릴 파일이 있는 폴더에서 `shasum -a 256 -- * > SHA256SUMS`를 실행합니다.
+4. 올릴 파일을 한 폴더에 모으고 체크섬 파일을 만듭니다. 폴더에는 파일만 둡니다(하위 폴더가 있으면 `shasum`이 실패합니다).
+
+   ```bash
+   mkdir release-files
+   cp build-output/dist/sunReeview-*-macos-*.zip sunReeview-<버전>-mac-arm64.dmg release-files/
+   (cd release-files && shasum -a 256 -- * > SHA256SUMS)
+   ```
+
+   배포용 빌드는 `--probe` 없이 만들기 때문에 게이트(`--bundle`)가 검사한 빌드와 같지 않습니다. 만든 `.app`에서 `Contents/MacOS/sunreeview-cli --version`을 한 번 실행해 버전을 확인합니다.
 5. GitHub의 Releases 화면에서 새 릴리스를 만들어 dmg, zip, `SHA256SUMS`를 올립니다(서명하지 않았다는 문구는 `release-notes-template.md`에서 가져옵니다).
-   Windows와 Intel Mac 파일은 만들 수 없으므로 릴리스 본문에 빠졌다고 적습니다.
+   Windows 파일은 만들 수 없으므로 릴리스 본문에 빠졌다고 적습니다.
+
+Intel Mac용 앱은 Apple Silicon Mac에서 Rosetta로 만들 수 있습니다(2026-12-21에 앱 빌드와 `scripts/smoke_bundle.py`까지 통과). 진짜 Intel 기기에서는 실행해 보지 못했습니다.
+
+1. Rosetta가 있는지 `arch -x86_64 /usr/bin/true`로 확인합니다. 실패하면 설치에 관리자 권한이 필요하므로 여기서 멈춥니다.
+2. 설치된 `uv`는 arm64용이라 다른 구조의 Python을 설치하지 못합니다. 같은 버전의 x86_64 `uv`를 `astral-sh/uv` 릴리스에서 받아 임시 폴더에 풉니다. 체크섬을 릴리스 페이지의 값과 비교합니다.
+3. `UV_PYTHON_INSTALL_DIR`를 임시 폴더로 정하고 `UV_NATIVE_TLS=1`을 설정한 뒤 `arch -x86_64 <x86_64 uv> python install 3.11`을 실행합니다. 인증서 검사가 `UnknownIssuer`로 실패하면 `UV_NATIVE_TLS=1`이 해결합니다.
+4. `arch -x86_64 <그 Python> packaging/build.py --app --keep --install tzdata --out-dir <폴더>`로 빌드하고, `file`이 x86_64로 나오는지와 `scripts/smoke_bundle.py` 통과를 확인합니다.
 
 ## 설치 파일
 

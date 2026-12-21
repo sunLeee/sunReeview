@@ -17,22 +17,23 @@
 set -eu
 
 mode=full
-case "${1:-}" in
-    "") ;;
-    --quick) mode=quick ;;
-    --bundle) mode=bundle ;;
-    -h | --help)
-        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
-        exit 0
-        ;;
-    *)
-        echo "usage: $0 [--quick | --bundle]" >&2
-        exit 2
-        ;;
-esac
 if [ "$#" -gt 1 ]; then
     echo "usage: $0 [--quick | --bundle]" >&2
     exit 2
+fi
+if [ "$#" -eq 1 ]; then
+    case "$1" in
+        --quick) mode=quick ;;
+        --bundle) mode=bundle ;;
+        -h | --help)
+            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "usage: $0 [--quick | --bundle]" >&2
+            exit 2
+            ;;
+    esac
 fi
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,7 +49,8 @@ UV_PYTHON=${UV_PYTHON:-3.11}
 export UV_PYTHON
 
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/sunreeview-verify.XXXXXX")
-trap 'rm -rf "$work_dir"' EXIT INT TERM
+trap 'rm -rf "$work_dir"' EXIT
+trap 'exit 130' INT TERM
 
 passed=0
 failed=0
