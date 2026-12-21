@@ -25,3 +25,5 @@ htmlcov/
 
 # Local copy of the built app for the owner (see docs/release)
 dist-local/
+# Third-party skill pack without a license record: keep local, never publish.
+.claude/skills/replica-*/
