@@ -813,7 +813,7 @@
     var row = h("div", { class: "joincode-row" }, btn);
     var note = null;
     if (joincode.phase === "shown") {
-      var field = h("input", { type: "text", readonly: true, class: "joincode-field", id: "joincode-value",
+      var field = h("input", { type: "text", readonly: true, class: "input joincode-field", id: "joincode-value",
         "aria-label": t("joincode.label"), autocomplete: "off", spellcheck: "false" });
       field.value = joincode.value;
       var copy = h("button", { type: "button", class: "btn", id: "joincode-copy" }, t("joincode.copy"));
