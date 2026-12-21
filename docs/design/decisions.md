@@ -383,3 +383,11 @@ macOS pywebview 창의 SIGINT, SIGTERM은 Cocoa 실행 루프가 파이썬 핸�
 - 실제 Chrome(macOS, 전용 프로필)에서 확인했습니다. `--app=file://...`은 주소 표시줄 없는 앱 창으로 열리고, 리다이렉트와 교환 뒤 덱 화면이 뜨며, 그때 `ps`의 Chrome 인자에 `launch=`가 없었습니다. 마지막 창을 닫으면 앱이 끝났습니다. Windows와 Edge는 실행해 보지 못했습니다.
 - 남는 것: 값은 브라우저 기록에 남을 수 있지만 이미 쓰였거나 만료된 값입니다. 파일이 지워지기 전(보통 몇 초)에는 같은 계정의 프로세스가 파일을 읽을 수 있습니다. 이는 이미 시스템 브라우저 경로가 가진 한계와 같고, 이전의 `ps`보다 읽을 수 있는 시간이 짧습니다.
 - 이전에 `file://` 방식을 쓰지 않은 이유(쿠키가 리다이렉트에서 빠짐)는 교환 응답이 meta refresh 페이지가 되면서 해소됐습니다. 이 기능을 되돌리면 그 이유가 다시 적용됩니다.
+
+## Windows 앱 데이터 폴더는 `%LOCALAPPDATA%\sunreeview`입니다 (확정, 2026-12-21)
+
+- 결정: Windows에서 앱 데이터 폴더(이벤트 로그, SQLite 캐시, Chrome·Edge 앱 창의 `browser-profile`, `launch-pages/`, `logs/`)는 `%LOCALAPPDATA%\sunreeview` 아래에 둡니다. `%APPDATA%`(Roaming)는 쓰지 않습니다. `LOCALAPPDATA`가 없으면 `~/AppData/Local`로 대신합니다. macOS와 Linux 위치는 그대로입니다.
+- 이유: SQLite 캐시와 Chromium 프로필은 크고 잠금 파일을 가지므로 PC 사이를 따라다니면 안 됩니다. 기록은 GitHub로 동기화되므로 Roaming이 필요한 것이 없습니다.
+- 이전 데이터: Windows 판을 배포한 적이 없어서 옮길 데이터가 없습니다. 이전 위치를 읽는 코드는 넣지 않았습니다.
+- 설치 파일: 제거해도 데이터 폴더는 지우지 않는 기존 동작은 그대로입니다. 안내 문서만 새 위치로 바꿨습니다.
+- 검증하지 못한 것: 환경 변수를 흉내 낸 테스트만 있습니다. 실제 Windows에서 폴더가 만들어지는지는 확인하지 못했습니다. 브라우저 실행 파일을 찾는 `LOCALAPPDATA` 조회(`appwindow.py`)는 바꾸지 않았습니다.

@@ -25,7 +25,10 @@ def test_app_data_dir_per_platform(tmp_path: Path) -> None:
     )
     assert app_data_dir({"HOME": home}, "linux") == tmp_path / ".local" / "share" / "sunreeview"
     assert app_data_dir({"HOME": home, "XDG_DATA_HOME": "/x"}, "linux") == Path("/x/sunreeview")
-    assert app_data_dir({"HOME": home, "APPDATA": "/a"}, "win32") == Path("/a/sunreeview")
-    assert app_data_dir({"HOME": home}, "win32") == (
-        tmp_path / "AppData" / "Roaming" / "sunreeview"
+    # Windows keeps data under Local, never Roaming, even when APPDATA is set.
+    assert app_data_dir({"HOME": home, "LOCALAPPDATA": "/l", "APPDATA": "/r"}, "win32") == Path(
+        "/l/sunreeview"
+    )
+    assert app_data_dir({"HOME": home, "APPDATA": "/r"}, "win32") == (
+        tmp_path / "AppData" / "Local" / "sunreeview"
     )

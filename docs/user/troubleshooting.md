@@ -6,7 +6,7 @@
 "열려 있는 앱 창을 다시 열었습니다"가 나오면 정상입니다.
 창이 열리지 않으면 앱을 완전히 종료한 뒤 다시 시작합니다.
 
-Windows에서는 앱에 콘솔이 없어서 이 안내가 화면에 나오지 않고 `%APPDATA%\sunreeview\logs\app.log`에만 남습니다.
+Windows에서는 앱에 콘솔이 없어서 이 안내가 화면에 나오지 않고 `%LOCALAPPDATA%\sunreeview\logs\app.log`에만 남습니다.
 더블클릭해도 아무 일이 없으면 그 파일을 봅니다.
 완전히 종료하려면 작업 관리자에서 `sunReeview.exe`를 끝내고, 남은 Chrome이나 Edge 앱 창도 닫습니다.
 

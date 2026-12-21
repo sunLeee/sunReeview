@@ -70,7 +70,7 @@
 ### 로그 파일 위치
 
 - Mac: `~/Library/Application Support/sunReeview/logs/app.log`
-- Windows: `%APPDATA%\sunreeview\logs\app.log`
+- Windows: `%LOCALAPPDATA%\sunreeview\logs\app.log`
 
 ### 선생님께 알릴 것
 

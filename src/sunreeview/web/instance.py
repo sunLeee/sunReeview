@@ -49,8 +49,10 @@ def app_data_dir(env: Mapping[str, str] | None = None, platform: str | None = No
         # older "sunreeview" folder is the same folder.
         return home / "Library" / "Application Support" / "sunReeview"
     if platform == "win32":
-        base = env.get("APPDATA")
-        return (Path(base) if base else home / "AppData" / "Roaming") / "sunreeview"
+        # Local, not Roaming: the SQLite cache and the browser profile are large, lock files
+        # and must not roam. Records sync through GitHub, so nothing needs Roaming.
+        base = env.get("LOCALAPPDATA")
+        return (Path(base) if base else home / "AppData" / "Local") / "sunreeview"
     xdg = env.get("XDG_DATA_HOME")
     return (Path(xdg) if xdg else home / ".local" / "share") / "sunreeview"
 
