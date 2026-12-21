@@ -20,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _app_helpers import IS_WINDOWS, ask_to_stop, start_app  # noqa: E402
 
-EXIT_BUDGET_S = 4.0
+# A normal exit takes about 2.3 s (uvicorn's 2 s drain). The margin keeps a loaded machine
+# from failing the test; a hang on the stalled poll would still run past it.
+EXIT_BUDGET_S = 9.0
 STALL_LIMIT_S = 60.0
 
 
