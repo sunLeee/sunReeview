@@ -35,6 +35,11 @@ env:
 jobs:
   packaging:
     name: packaging (${{ matrix.os }})
+    # Fork PRs must not start this 4-OS job. push and workflow_dispatch have no
+    # pull_request payload; the first operand is then false and they always run.
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45  # the Windows leg builds, installs and uninstalls; no timing data yet
     # Only macos-15-intel is best effort (delegated decision 6). Windows is NOT exempt for the
@@ -57,9 +62,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
 
       - name: Install project, dev tools, build group and the desktop extra
         run: uv sync --frozen --group build --extra desktop

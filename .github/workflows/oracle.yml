@@ -22,6 +22,11 @@ env:
 jobs:
   oracle:
     name: oracle (${{ matrix.os }})
+    # Fork PRs must not start this long, 3-OS job. push and workflow_dispatch have no
+    # pull_request payload; the first operand is then false and they always run.
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     timeout-minutes: 150  # the wait-window step can sleep up to 2 h
@@ -34,7 +39,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           python-version: "3.11"
           enable-cache: true
