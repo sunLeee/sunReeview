@@ -281,12 +281,17 @@ def make_proxy(app_port: int, cookie: str) -> http.server.ThreadingHTTPServer:
     return http.server.ThreadingHTTPServer((LOOPBACK, 0), Handler)
 
 
-def shoot(browser: Browser, url: str, dest: Path, *, size: tuple[int, int], theme: str) -> None:
-    """One headless browser run. A fresh profile folder each time keeps the runs independent."""
+def shoot(browser: Browser, url: str, dest: Path, *, size: tuple[int, int], theme: str) -> str:
+    """One headless browser run. A fresh profile folder each time keeps the runs independent.
+
+    Returns a short note (exit code and the end of stderr) for the caller to print when the
+    screenshot did not come out. The note holds no launch value: the page URL is never in it.
+    """
+    note = ""
     profile = Path(tempfile.mkdtemp(prefix="sr-shot-profile-"))
     dest.unlink(missing_ok=True)
     try:
-        subprocess.run(
+        done = subprocess.run(
             [
                 str(browser.path),
                 "--headless=new",
@@ -304,15 +309,18 @@ def shoot(browser: Browser, url: str, dest: Path, *, size: tuple[int, int], them
             ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             timeout=SHOT_TIMEOUT,
             check=False,
         )
+        tail = done.stderr.decode("utf-8", "replace").strip().replace(url, "<url>")[-300:]
+        note = f"exit {done.returncode}: {tail}"
     except subprocess.TimeoutExpired:
-        pass  # the missing or stale file is reported by the caller
+        note = f"timed out after {SHOT_TIMEOUT} s"  # the missing file is reported by the caller
     finally:
         # On Windows a browser child can still hold the folder for a moment.
         shutil.rmtree(profile, ignore_errors=True)
+    return note
 
 
 def take_all(browser: Browser, base_url: str, out_dir: Path) -> list[str]:
@@ -327,10 +335,11 @@ def take_all(browser: Browser, base_url: str, out_dir: Path) -> list[str]:
                     window = (MIN_WINDOW_WIDTH, size[1])
                 else:
                     url, window = f"{base_url}{path}", size
-                shoot(browser, url, dest, size=window, theme=theme)
+                note = shoot(browser, url, dest, size=window, theme=theme)
                 ok = dest.is_file() and dest.stat().st_size > 0
                 print(f"{'ok  ' if ok else 'FAIL'} {dest.name}", flush=True)
                 if not ok:
+                    print(f"     {note}", flush=True)
                     failed.append(dest.name)
     return failed
 
