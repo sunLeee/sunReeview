@@ -6,6 +6,7 @@ dependency, so the test skips when it is missing (run with ``uv run --with pyyam
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -60,6 +61,21 @@ def test_release_workflow_builds_four_targets_and_drafts_only_on_a_tag() -> None
 
     # No repository secrets: the draft uses the job token only.
     assert "secrets." not in raw
-    # Every action is pinned to a version tag.
+    # GitHub-owned actions are pinned to a major tag, third-party ones to a full commit SHA.
     uses = [s["uses"] for j in jobs.values() for s in j["steps"] if "uses" in s]
-    assert uses and all("@v" in item for item in uses)
+    assert uses
+    for item in uses:
+        _, _, ref = item.partition("@")
+        if item.startswith("actions/"):
+            assert ref.startswith("v"), item
+        else:
+            assert re.fullmatch(r"[0-9a-f]{40}", ref), item
+
+
+def test_expensive_workflows_skip_pull_requests_from_forks() -> None:
+    """Oracle and packaging are costly; only same-repo PRs, pushes and manual runs start them."""
+    for name, job in (("oracle", "oracle"), ("packaging", "packaging")):
+        workflow = _load(REPO_ROOT / ".github" / "workflows" / f"{name}.yml")
+        condition = workflow["jobs"][job]["if"]
+        assert "github.event_name != 'pull_request'" in condition, name
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
