@@ -2,7 +2,7 @@
 #
 # DRAFT: written without being able to run GitHub Actions. Only its YAML syntax was checked
 # locally. The action versions below are the ones the author knew, not verified against the
-# current marketplace. oracle.yml belongs to Lane C and is not touched here; ci.yml only got
+# current marketplace (setup-uv is pinned by commit SHA). oracle.yml belongs to Lane C and is not touched here; ci.yml only got
 # packaging/ added to its ruff targets.
 #
 # What it does per OS:

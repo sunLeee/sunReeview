@@ -1,7 +1,7 @@
 # Files ported from Anki, for the generated NOTICE (plan v2 section 6.4, input 3).
 #
-# One [[ported]] table per sunReeview module whose header says "Ported from Anki", listing
-# the Anki source files it was translated from. ported_on is the date the module was added.
+# One [[ported]] table per sunReeview module whose header says "Ported from Anki" or names an
+# Anki source file it follows, listing those Anki files. ported_on is the date the module was added.
 #
 #   [[ported]]
 #   module = "sunreeview/scheduler/fsrs.py"
@@ -113,4 +113,17 @@ anki_files = [
     "rslib/src/scheduler/answering/current.rs",
     "rslib/src/scheduler/timing.rs",
 ]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/sched/fsrs6.py"
+anki_files = [
+    "rslib/src/scheduler/states/*.rs",
+    "rslib/src/scheduler/answering/mod.rs",
+]
+ported_on = "2026-12-17"
+
+[[ported]]
+module = "sunreeview/render/latex.py"
+anki_files = ["rslib/src/latex.rs"]
 ported_on = "2026-12-17"
