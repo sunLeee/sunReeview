@@ -246,7 +246,7 @@ new_text입니다.
 - 시험 예시를 고칩니다. `tests/spec/test_events.py:34,35,40,41`, `tests/spec/test_fold.py:57,58,63,64`, 계약 `:740-747`의 fsrs6 줄입니다. `after.fac`를 2500이나 2300으로, `left` 1001을 1로 바꿉니다.
 - `tests/fixtures/records/events/*/*.jsonl`과 `tests/golden/smoke/s4-result.json`이 연결되는지 먼저 확인합니다. golden 재생성이 필요한지는 확인하지 못했습니다.
 - 새 oracle 시험을 권합니다. `tests/oracle/test_card_after.py`에서 FSRS 켬/끔과 네 상태의 `after.fac`, `left`를 단언합니다. `ANKI_TEST_MODE=1`과 `-m oracle` 규칙을 따릅니다.
-- `docs/design/anki-port-plan-v2.md:3063`, `:3075`에 같은 구 문구가 있습니다. 같이 고치거나 폐기 대상인지 확인합니다.
+- 계획 v2(비공개)에 같은 구 문구가 있습니다. 같이 고치거나 폐기 대상인지 확인합니다.
 - 13절 O03 행은 "확인(2026-12-17, anki 26.11, macOS arm64, Python 3.11 venv)"으로 고칩니다. O10(after 필드 전체 목록)은 열어 둡니다. `pos`는 미검증입니다.
 
 ### 4.9 신뢰도와 한계
@@ -281,7 +281,7 @@ G01의 열 건은 모두 적대적 검증을 받았습니다. CI-01과 CI-13은 
 
 > 장치 `d-k3q7x2m6a4tb`의 `learners/1234567/events/d-k3q7x2m6a4tb/2026-12.jsonl` 예시입니다.
 
-- 코드 영향: 신규 선택 시험 `tests/spec/test_contract_examples.py`가 계약 코드 블록의 id를 `ids.py` 정규식으로 검사합니다. `docs/design/anki-port-plan-v2.md` 3148-3160, 4047-4065줄도 같은 값을 바꿉니다.
+- 코드 영향: 신규 선택 시험 `tests/spec/test_contract_examples.py`가 계약 코드 블록의 id를 `ids.py` 정규식으로 검사합니다. 계획 v2(비공개) 3148-3160, 4047-4065줄도 같은 값을 바꿉니다.
 - 신뢰도: high
 
 #### CI-12 파생 id의 입력과 이름공간
@@ -1826,9 +1826,9 @@ CI-47과 CI-48은 서로 가리킵니다. CI-46, CI-47, CI-48을 같은 변경�
 
 #### CI-54 모듈 위치 (계약 수정 없음)
 
-- 문제: 구현자는 course.json(5.1), roster.yml(5.2), V01과 V03의 경로와 모드 검사를 `src/sunreeview/store/contentrepo.py`에 두었습니다. 계약은 모듈 위치를 어디에도 정하지 않습니다(grep 0건). 위치를 적은 곳은 `docs/design/anki-port-plan.md:79`이고 거기서 contentrepo는 "교사 트리 읽기/쓰기"로 설명됩니다. 충돌은 계약과 코드 사이가 아니라 계획 문서의 모듈 설명뿐입니다.
+- 문제: 구현자는 course.json(5.1), roster.yml(5.2), V01과 V03의 경로와 모드 검사를 `src/sunreeview/store/contentrepo.py`에 두었습니다. 계약은 모듈 위치를 어디에도 정하지 않습니다(grep 0건). 위치를 적은 곳은 계획 v1(비공개)이고 거기서 contentrepo는 "교사 트리 읽기/쓰기"로 설명됩니다. 충돌은 계약과 코드 사이가 아니라 계획 문서의 모듈 설명뿐입니다.
 - 판정: revised(근거 보강). already_consistent. 동결 차단 아님. `data-contract.md`는 고치지 않습니다.
-- 검증 수정: 후속 권고에 `docs/design/anki-port-plan-v2.md:233`도 넣습니다(이 파일은 작업 트리에서 수정 중입니다). 두 곳의 contentrepo 설명에 "기록 저장소 파일(course.json, roster.yml)과 V01, V03 검사 포함"을 더합니다. 요약 문서 `anki-port-plan-v2-summary.md:55`의 줄 수 1,418은 현재 1,447과 다르므로 고칩니다. 추측입니다: 검증기와 릴레이 코드를 쓸 때 `store/recordsrepo.py`로 나누는 편이 낫습니다. 지금 나누지 않아도 됩니다.
+- 검증 수정: 후속 권고에 계획 v2(비공개)도 넣습니다(이 파일은 작업 트리에서 수정 중입니다). 두 곳의 contentrepo 설명에 "기록 저장소 파일(course.json, roster.yml)과 V01, V03 검사 포함"을 더합니다. 계획 v2 요약(비공개)의 줄 수 1,418은 현재 1,447과 다르므로 고칩니다. 추측입니다: 검증기와 릴레이 코드를 쓸 때 `store/recordsrepo.py`로 나누는 편이 낫습니다. 지금 나누지 않아도 됩니다.
 - old_text: 없음.
 - new_text: 없음.
 - 코드 영향: 없음.
@@ -1963,7 +1963,7 @@ CI-47과 CI-48은 서로 가리킵니다. CI-46, CI-47, CI-48을 같은 변경�
 18. CI-59의 L2 "오늘"(UTC 날짜)은 7.5절 rollover 기준 "오늘"과 다를 수 있습니다. 7.5 묶음이 정의하면 `verify.py`의 `_compare_cache`를 맞춥니다.
 19. CI-56은 8.3 규칙 8의 캐시 표 목록에 `evgroup`, `cancel`, `files`, `issues`가 빠졌음을 드러냈습니다. `card-db-schema.md`를 다시 쓰는 묶음이 반영합니다.
 20. CI-55는 B12 전체 재구축 경로가 digest 불일치뿐 아니라 prefix 불일치와 파일 소실에서도 들어간다고 밝힙니다. 8.2 다이어그램 간선 수정이 필요하면 8.2 묶음과 조율합니다.
-21. CI-01과 CI-27의 일괄 치환은 2.3절 표(124줄), 11.4절(1648, 1660, 1666줄), `anki-port-plan-v2.md` 3148-3160, 4047-4065줄에도 적용합니다.
+21. CI-01과 CI-27의 일괄 치환은 2.3절 표(124줄), 11.4절(1648, 1660, 1666줄), 계획 v2(비공개) 3148-3160, 4047-4065줄에도 적용합니다.
 22. CI-13 선택지 A를 고르면 계획 v2(1534, 2251, 2560줄), 18.1절 열린 항목, 13.3절 oracle 항목 O12가 일치합니다. B를 고르면 계획 쪽 문구를 고칩니다.
 23. CI-49와 CI-52는 소문자화 방식이 다릅니다. `plan_media_names`는 `str.lower()`를, `find_case_collisions`는 casefold를 씁니다. `ß.png`와 `ss.png`는 접미사 없이 남지만 `check_tree`가 충돌로 거부할 수 있습니다. CI-49 묶음이 코드나 문구로 닫습니다.
 

@@ -1,7 +1,7 @@
 # 위임 결정 5~12 제안 (계획 v2 입력)
 
 작성일: 2026-12-17.
-대상: `docs/design/anki-port-plan.md` 4부의 결정 5~12.
+대상: 계획 v1(비공개) 4부의 결정 5~12.
 상태: 결정 5~10, 12는 위임 제안입니다. 결정 11은 열린 항목입니다.
 위임 결정은 사용자가 언제든 바꿀 수 있습니다.
 이 문서는 법률 자문이 아닙니다.
@@ -12,15 +12,15 @@
 
 | 표기 | 가리키는 곳 |
 |---|---|
-| `V1:<행>` | `docs/design/anki-port-plan.md`의 행 번호 |
+| `V1:<행>` | 계획 v1(비공개)의 행 번호 |
 | `DEC` | `docs/design/decisions.md` |
-| `TR:<ID>` | `docs/research/plan/v2-triage.json`의 항목 ID |
-| `OW` | `docs/research/field-research/oracle-wheel.json` |
+| `TR:<ID>` | 조사 원본 JSON(비공개)의 항목 ID |
+| `OW` | 조사 원본 JSON(비공개) |
 | `PK`, `PKV` | `r2-research-packaging.json`, `r2-verify-packaging.json` |
 | `AU`, `AUV` | `research-auth.json`, `verify-auth.json` |
 | `GA` | `r2-research-git-automation.json` |
 | `PRF-AP`, `PRF-AM`, `PRF-VA` | `private-repo-flow.json`의 `access-paths`, `auto-merge`, `validator` (claim ID는 c번호 또는 C번호) |
-| `AM07` | `docs/research/anki-maps/07-import-export.json` |
+| `AM07` | 조사 원본 JSON(비공개) |
 
 근거가 없는 문장은 "추측입니다:"로 시작합니다.
 확인하지 못한 항목은 "미검증"으로 적습니다.

@@ -30,8 +30,8 @@
 |---|---|
 | 결정 N | `docs/design/decisions.md`의 결정 N |
 | 위임 N | `delegated-decisions.md`의 결정 N |
-| V1:행 | `docs/design/anki-port-plan.md`의 행 번호 |
-| H, C, F, M, X, U, R 번호 | `docs/research/plan/v2-triage.json`의 항목 ID |
+| V1:행 | 계획 v1(비공개)의 행 번호 |
+| H, C, F, M, X, U, R 번호 | 조사 원본 JSON(비공개)의 항목 ID |
 | R-fork-N, R-git-N, R-prior-N | 같은 triage 파일의 조사 항목 ID |
 | AP-cN, AP-mN | `private-repo-flow.json`의 `access-paths` 주장 N, `verify.missed` N번째(1부터) |
 | AP-pN | 같은 조사의 `access-paths` pitfalls N번째(1부터) |

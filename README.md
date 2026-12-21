@@ -19,7 +19,7 @@ Anki 방식의 간격 반복(spaced repetition) 암기 카드 앱을 순수 Pyth
 | 미검증 | pywebview 창, Windows 실기, 실제 GitHub 장기 관찰입니다. |
 | 공개 안내 | 동기화를 켜면 학습 기록이 인터넷에 공개되고 이력에서 지울 수 없습니다. |
 
-공수 추정과 일정은 측정값이 아닙니다. 근거는 [계획 v2](docs/design/anki-port-plan-v2.md)에 있습니다.
+공수 추정과 일정은 측정값이 아닙니다. 근거 계획은 비공개 저장소에 있습니다.
 
 ## 가장 빠른 시작
 
@@ -97,14 +97,11 @@ oracle 시험은 `anki==26.11` wheel을 설치해 실제 Anki와 결과를 비�
 
 | 문서 | 내용 |
 |---|---|
-| [결정 시트](docs/design/decision-sheet.md) | 지금 답해야 하는 결정 한 장 |
-| [계획 v2 요약](docs/design/anki-port-plan-v2-summary.md) | 계획 요약본 |
 | [결정 기록](docs/design/decisions.md) | 확정 결정, 위임 결정, 용어 |
 | [데이터 계약](docs/design/data-contract.md) | 폴더, id, 이벤트 형식, 상태 모델. 코드의 명세입니다. |
 | [프로필 P 요약](docs/spec/profile-p.md) | 전송 방식 한 장 요약, 역할별 절차, 공개 기록 안내 |
 | [0.1 점검표](docs/release/0.1-checklist.md) | 릴리스 후보 점검과 남은 일 |
 | [사용자 안내서](docs/user/README.md) | 설치, 가져오기, 단축키, 동기화 |
-| [조사 원본](docs/research/README.md) | 계획의 근거가 된 조사 JSON |
 
 ## 라이선스
 

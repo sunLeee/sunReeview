@@ -1,6 +1,6 @@
 # 재측정 기록: 줄 수 재현과 usn, sync 폐기 확인 (Lane F)
 
-확인일: 2026-12-17. 담당: Lane F. 근거 계획: `docs/design/anki-port-plan-v2.md` 2.5절, 7.6절 [Lane F] 항목 6, U10, U14.
+확인일: 2026-12-17. 담당: Lane F. 근거 계획: 계획 v2(비공개) 2.5절, 7.6절 [Lane F] 항목 6, U10, U14.
 
 이 문서는 측정 결과와 판정만 적습니다. 계획 본문과 계약은 이 Lane이 고치지 않습니다. 고쳐야 할 곳은 4절에 모았습니다.
 
@@ -45,7 +45,7 @@ rslib, pylib, qt의 세 명령은 계획에 적혀 있지 않습니다. 위 형�
 
 ## 3. U14: usn 폐기와 sync 제거로 format을 동결해도 되는가
 
-읽은 것: `docs/research/anki-maps/08-storage.json`, `docs/research/anki-maps/12-media-sync-backend.json` 전체. 인용 줄은 JSON 파일의 줄 번호입니다. map이 말한 것을 Anki 소스로 다시 확인했습니다 (아래 "소스 확인").
+읽은 것: 조사 원본 JSON(비공개) 전체. 인용 줄은 JSON 파일의 줄 번호입니다. map이 말한 것을 Anki 소스로 다시 확인했습니다 (아래 "소스 확인").
 
 ### 3.1 판정
 
@@ -113,7 +113,7 @@ map의 주장이 "usn은 쓰기 전용 장부다"라는 형태이므로, 비-syn
 
 | 문서 | 위치 | 고칠 내용 |
 |---|---|---|
-| `docs/design/anki-port-plan-v2.md` | 2.5절 재현 명령(약 1459행) | `bridgeCommand` 전체 명령이 65를 냅니다. 56은 `ts/routes ts/lib ts/reviewer`의 합입니다. 명령을 `grep -rn 'bridgeCommand' ts/routes ts/lib ts/reviewer \| wc -l`로 바꾸거나 기대값을 65로 바꿉니다. `ts/tests` 9건은 시험 코드입니다. |
+| 계획 v2(비공개) | 2.5절 재현 명령(약 1459행) | `bridgeCommand` 전체 명령이 65를 냅니다. 56은 `ts/routes ts/lib ts/reviewer`의 합입니다. 명령을 `grep -rn 'bridgeCommand' ts/routes ts/lib ts/reviewer \| wc -l`로 바꾸거나 기대값을 65로 바꿉니다. `ts/tests` 9건은 시험 코드입니다. |
 | 같은 문서 | 2.5절 표 | rslib, pylib, qt 줄 수의 재현 명령을 더합니다 (이 문서 2절). mediasrv passthrough는 55로 정정합니다. |
 | 같은 문서 | 1431, 1510, 1714, 2248행 | U14 "미검증" 표시를 이 문서 3절의 판정으로 갱신합니다. |
 | 같은 문서 | 2627, 2724행. `docs/design/data-contract.md` 376행 | "`mod`... 다시 계산" 표현을 3.4절 (1)대로 고칩니다. |

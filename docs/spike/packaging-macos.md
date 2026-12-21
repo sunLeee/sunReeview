@@ -1,7 +1,7 @@
 # 패키징 spike: macOS arm64, Python 3.11 (Phase 1 Lane D)
 
 상태: 2026-12-17에 이 머신에서 한 번 실행한 결과입니다. 다른 OS는 실행하지 않았습니다.
-관련 계획: `docs/design/anki-port-plan-v2.md` 1.14절, 7.6절(Lane D, exit check 11과 12), 6절.
+관련 계획: 계획 v2(비공개) 1.14절, 7.6절(Lane D, exit check 11과 12), 6절.
 
 ## 결론
 
