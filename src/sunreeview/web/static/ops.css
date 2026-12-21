@@ -124,6 +124,11 @@ svg.chart .grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3;
 .ops-dispatch .dispatch-status { color: var(--text); }
 .ops-dispatch .dispatch-status.warn { color: var(--warn-fg); }
 .ops-dispatch .dispatch-note { color: var(--muted); margin-top: 4px; }
+.ops-joincode { max-width: 1120px; margin: 0 auto 8px; padding: 0 var(--s-20, 20px); font-size: var(--fs-sm); }
+.ops-joincode .joincode-row { display: flex; flex-wrap: wrap; gap: var(--s-12, 12px); align-items: center; }
+.ops-joincode .joincode-field { min-width: 16em; max-width: 100%; font-family: var(--mono); font-size: var(--fs-sm); }
+.ops-joincode .joincode-note { color: var(--muted); margin-top: 4px; }
+.ops-joincode .joincode-note.warn { color: var(--warn-fg); }
 
 /* Narrow windows: the logo and the learner, cohort and metric links share the first line, the
    shared links of the bar take the next one. The nav box drops out so all of them wrap together. */

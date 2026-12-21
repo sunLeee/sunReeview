@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import html
 import logging
 import os
@@ -29,6 +30,7 @@ import uvicorn
 from starlette.routing import Route
 
 from sunreeview import catalog
+from sunreeview.app.join_code_store import read_join_code
 from sunreeview.stats.teacher import OpsReader
 from sunreeview.store.contentrepo import RepoFormatError, RepoPathError
 from sunreeview.store.fsutil import O_BINARY, replace_file
@@ -376,6 +378,7 @@ def _serve(
             ops=ops,
             ops_mirror=ops_mirror,
             ops_dispatch=ops_dispatch,
+            ops_join_code=functools.partial(read_join_code, data_dir),
             sync_backend=sync_backend,
         )
         policy = app.state.policy

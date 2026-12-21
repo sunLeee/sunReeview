@@ -71,6 +71,23 @@ def _warn_if_short(code: str) -> None:
         )
 
 
+def _keep_code_copy(code: str) -> None:
+    """Save the plain code on this computer so the teacher screen can show it again.
+
+    The key was published already, so a failure here is a warning, and it never names the code.
+    """
+    from sunreeview.app.join_code_store import save_join_code
+    from sunreeview.app.paths import resolve_data_dir
+
+    try:
+        save_join_code(resolve_data_dir(), code)
+    except OSError as exc:
+        print(
+            "warning: the join code was not saved on this computer "
+            f"({exc.strerror or type(exc).__name__}); the teacher screen cannot show it."
+        )
+
+
 def _run_init(args: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -90,6 +107,7 @@ def _run_init(args: argparse.Namespace) -> int:
         return 1
     if code:
         _warn_if_short(code)
+        _keep_code_copy(code)
     for rel in written:
         print(rel)
     return 0
@@ -110,6 +128,7 @@ def _run_set_join_code(args: argparse.Namespace) -> int:
         print(f"error: {exc}")
         return 1
     _warn_if_short(code)
+    _keep_code_copy(code)
     for rel in written:
         print(rel)
     print("commit and push these files yourself; nothing was sent.")

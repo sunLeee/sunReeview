@@ -101,7 +101,11 @@
       "dispatch.ops_dispatch_not_found": "기록 저장소나 검증 워크플로를 찾지 못했습니다.",
       "dispatch.ops_dispatch_rate_limited": "GitHub 요청 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요.",
       "dispatch.ops_dispatch_network": "GitHub에 연결하지 못했습니다.",
-      "dispatch.failed": "검증 실행을 요청하지 못했습니다."
+      "dispatch.failed": "검증 실행을 요청하지 못했습니다.",
+      "joincode.show": "가입 코드 보기", "joincode.copy": "복사", "joincode.copied": "복사했습니다.",
+      "joincode.label": "가입 코드", "joincode.note": "30초 뒤에 다시 숨깁니다.",
+      "joincode.none": "이 컴퓨터에 저장된 가입 코드가 없습니다. 터미널에서 uv run sunreeview ops set-join-code 기록폴더를 다시 실행하면 저장됩니다.",
+      "joincode.failed": "가입 코드를 불러오지 못했습니다."
     },
     en: {
       skip: "Skip to content", tag: "Operator",
@@ -193,7 +197,11 @@
       "dispatch.ops_dispatch_not_found": "The records repository or the validation workflow was not found.",
       "dispatch.ops_dispatch_rate_limited": "GitHub rate limit reached. Try again later.",
       "dispatch.ops_dispatch_network": "Could not reach GitHub.",
-      "dispatch.failed": "Could not request a validation run."
+      "dispatch.failed": "Could not request a validation run.",
+      "joincode.show": "Show join code", "joincode.copy": "Copy", "joincode.copied": "Copied.",
+      "joincode.label": "Join code", "joincode.note": "It hides again after 30 seconds.",
+      "joincode.none": "No join code is stored on this computer. Run uv run sunreeview ops set-join-code <records folder> in a terminal again to store it.",
+      "joincode.failed": "Could not load the join code."
     }
   };
 
@@ -784,6 +792,62 @@
     });
   }
 
+  /* ---------- show the stored join code ---------- */
+
+  /* The code is fetched only when the button is pressed. It lives in this variable and in the
+   * read-only field for JOINCODE_SHOW_MS, never in storage, the URL or the title. */
+  var JOINCODE_SHOW_MS = 30000;
+  var joincode = { phase: "idle", value: null, copied: false, timer: null };
+
+  function hideJoinCode() {
+    if (joincode.timer) { clearTimeout(joincode.timer); joincode.timer = null; }
+    joincode.phase = "idle"; joincode.value = null; joincode.copied = false;
+    renderJoinCode();
+  }
+
+  function renderJoinCode() {
+    var box = document.getElementById("joincode");
+    var btn = h("button", { type: "button", class: "btn", id: "joincode-show" }, t("joincode.show"));
+    btn.disabled = joincode.phase === "loading";
+    btn.addEventListener("click", showJoinCode);
+    var row = h("div", { class: "joincode-row" }, btn);
+    var note = null;
+    if (joincode.phase === "shown") {
+      var field = h("input", { type: "text", readonly: true, class: "joincode-field", id: "joincode-value",
+        "aria-label": t("joincode.label"), autocomplete: "off", spellcheck: "false" });
+      field.value = joincode.value;
+      var copy = h("button", { type: "button", class: "btn", id: "joincode-copy" }, t("joincode.copy"));
+      copy.addEventListener("click", function () { copyJoinCode(field); });
+      row.append(field, copy);
+      note = h("div", { class: "joincode-note", role: "status" }, joincode.copied ? t("joincode.copied") : t("joincode.note"));
+    } else if (joincode.phase === "none" || joincode.phase === "error") {
+      note = h("div", { class: "joincode-note warn", id: "joincode-status", role: "status" },
+        t(joincode.phase === "none" ? "joincode.none" : "joincode.failed"));
+    }
+    box.replaceChildren(row, note);
+  }
+
+  function copyJoinCode(field) {
+    field.select();
+    var done = function () { joincode.copied = true; renderJoinCode(); };
+    // Without clipboard access the code stays selected, so the teacher can copy it by hand.
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(joincode.value).then(done, function () {});
+    }
+  }
+
+  function showJoinCode() {
+    hideJoinCode();
+    joincode.phase = "loading";
+    renderJoinCode();
+    get("/api/ops/join-code").then(function (body) {
+      if (typeof body.join_code !== "string" || !body.join_code) { joincode.phase = "none"; renderJoinCode(); return; }
+      joincode.phase = "shown"; joincode.value = body.join_code;
+      joincode.timer = setTimeout(hideJoinCode, JOINCODE_SHOW_MS);
+      renderJoinCode();
+    }).catch(function () { joincode.phase = "error"; renderJoinCode(); });
+  }
+
   /* ---------- router and settings ---------- */
 
   function route() {
@@ -817,11 +881,13 @@
     applyTheme();
     applyStaticText();
     renderDispatch();
+    renderJoinCode();
     route();
   });
   window.addEventListener("hashchange", route);
   applyTheme();
   applyStaticText();
   loadDispatch();
+  renderJoinCode();
   route();
 })();

@@ -9,7 +9,7 @@ JSON API of ``docs/spec/impl-interfaces.md`` section 5) is mounted from ``web.st
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -73,6 +73,7 @@ def create_app(
     ops: OpsReader | None = None,
     ops_mirror: MirrorLike | None = None,
     ops_dispatch: DispatchLike | None = None,
+    ops_join_code: Callable[[], str | None] | None = None,
     sync_backend: SyncBackend | None = None,
 ) -> Starlette:
     """Build the app for a server that listens on ``127.0.0.1:<port>``.
@@ -86,6 +87,8 @@ def create_app(
     serves ``media_dir``. ``max_upload_bytes`` is the cap of the import upload route only; every
     other body stays under ``max_body_bytes``. ``ops`` mounts the read-only operator dashboard
     (``web.ops_api``); it also answers ``/`` when there is no study backend.
+    ``ops_join_code`` reads the teacher's stored join code for the operator screen; the logger
+    scrubs that value like a token.
     ``sync_backend`` serves the sync and consent screen; without one the ``/api/sync/*`` routes
     answer 501.
     """
@@ -100,7 +103,7 @@ def create_app(
         upload_limits={UPLOAD_PATH: max_upload_bytes, MEDIA_UPLOAD_PATH: MAX_MEDIA_BYTES},
     )
     study = StudyApi(backend, logger=policy.logger, max_upload_bytes=max_upload_bytes)
-    _install_log_redaction(policy.logger, token_store)
+    _install_log_redaction(policy.logger, token_store, ops_join_code)
 
     media_root = media_dir
 
@@ -143,6 +146,7 @@ def create_app(
                 root_page=backend is None,
                 mirror=ops_mirror,
                 dispatcher=ops_dispatch,
+                join_code=ops_join_code,
             ).routes()
             if ops
             else []
@@ -169,6 +173,13 @@ def create_app(
     return app
 
 
-def _install_log_redaction(logger: logging.Logger, tokens: TokenStore) -> None:
-    """Scrub every token from records of the server logger (requirement 10)."""
-    logger.addFilter(RedactingFilter(tokens.secret_values))
+def _install_log_redaction(
+    logger: logging.Logger, tokens: TokenStore, join_code: Callable[[], str | None] | None
+) -> None:
+    """Scrub every token and the stored join code from records of the server logger (req. 10)."""
+
+    def known_secrets() -> list[str]:
+        code = join_code() if join_code is not None else None
+        return [*tokens.secret_values(), *([code] if code else [])]
+
+    logger.addFilter(RedactingFilter(known_secrets))

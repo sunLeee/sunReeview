@@ -8,6 +8,9 @@ carry its status (``records``), and ``POST /api/ops/records/refresh`` fetches no
 needed; 429 with the seconds left inside 60 seconds of the last call). ``GET /api/ops/dispatch``
 says whether it can run and ``GET /api/ops/dispatch/run`` shows the newest run.
 
+``GET /api/ops/join-code`` returns the teacher's private copy of the join code (``null`` on a
+machine that has none), with ``Cache-Control: no-store``. No other answer carries it.
+
 A read runs in a worker thread, one at a time. An unexpected error becomes a fixed sentence
 (the text and the traceback only go to the log).
 """
@@ -61,8 +64,10 @@ class OpsApi:
         root_page: bool,
         mirror: MirrorLike | None = None,
         dispatcher: DispatchLike | None = None,
+        join_code: Callable[[], str | None] | None = None,
     ) -> None:
         self.reader = reader
+        self._join_code = join_code
         self._mirror = mirror
         self._dispatcher = dispatcher
         self._logger = logger
@@ -76,6 +81,7 @@ class OpsApi:
             Route("/api/ops/learners/{gid}", self._guard(self._learner), methods=["GET"]),
             Route("/api/ops/cohort", self._guard(self._cohort), methods=["GET"]),
             Route("/api/ops/metrics", self._guard(self._metrics), methods=["GET"]),
+            Route("/api/ops/join-code", self._guard(self._join_code_copy), methods=["GET"]),
         ]
         if self._mirror is not None:
             routes += [
@@ -176,3 +182,10 @@ class OpsApi:
 
     async def _metrics(self, request: Request) -> Response:
         return JSONResponse({"metrics": list(CATALOG)})
+
+    async def _join_code_copy(self, request: Request) -> Response:
+        """The stored join code or ``null``. Answers like the other routes when the mode is off."""
+        if not getattr(self.reader, "enabled", True):  # ``LiveOps`` says whether the mode is on
+            raise OpsNotEnabled
+        code = await run_in_threadpool(self._join_code) if self._join_code is not None else None
+        return JSONResponse({"join_code": code}, headers={"Cache-Control": "no-store"})
