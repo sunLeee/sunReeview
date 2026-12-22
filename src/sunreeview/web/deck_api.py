@@ -26,14 +26,13 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from sunreeview.web._guard import guarded, json_error
 from sunreeview.web.backend import BackendError, BadRequestError
-from sunreeview.web.security import BodyTooLargeError
 from sunreeview.web.study_api import (
-    INTERNAL_ERROR_TEXT,
+    _backend_error,
     _is_json_type,
     _read_json_object,
     _reject_query,
-    json_error,
 )
 
 DECK_ID_RE = re.compile(r"[a-z2-7]{12}")
@@ -149,20 +148,16 @@ class DeckApi:
                 return json_error(
                     "backend_unavailable", "No collection is open in this app yet.", 503
                 )
-            try:
-                if not isinstance(self.backend, DeckManagementBackend):
+            backend = self.backend
+
+            async def run() -> Response:
+                if not isinstance(backend, DeckManagementBackend):
                     raise DeckManagementUnavailableError("This collection cannot manage decks yet.")
-                return await handler(request, self.backend)
-            except BackendError as exc:
-                return JSONResponse(
-                    {"error": exc.code, "message": exc.message, "detail": exc.detail},
-                    status_code=exc.status,
-                )
-            except BodyTooLargeError:
-                raise
-            except Exception:
-                self._logger.exception("deck route failed: %s", request.url.path)
-                return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)
+                return await handler(request, backend)
+
+            return await guarded(
+                run, logger=self._logger, route="deck", path=request.url.path, known=_backend_error
+            )
 
         return wrapped
 

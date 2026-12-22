@@ -48,10 +48,9 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from sunreeview.web.security import BodyTooLargeError
+from sunreeview.web._guard import INTERNAL_ERROR_TEXT, guarded
 
 STATIC_DIR = Path(__file__).parent / "static"
-INTERNAL_ERROR_TEXT = "Something went wrong. Please try again."
 UNAVAILABLE_TEXT = "Sync is not available in this app yet."
 ITEM_NAME_MAX = 32
 ITEMS_MAX = 9
@@ -123,6 +122,16 @@ def sync_error_response(
     return JSONResponse(body, status_code=status)
 
 
+def _known_error(exc: Exception) -> Response | None:
+    if isinstance(exc, _BadRequest):
+        return sync_error_response("bad_request", str(exc), 400)
+    structured = _structured(exc)
+    if structured is None:
+        return None
+    code, message, status, detail = structured
+    return sync_error_response(code, message, status, detail)
+
+
 def _structured(exc: BaseException) -> tuple[str, str, int, dict[str, Any] | None] | None:
     """(code, message, status, detail) of an exception that carries a code and a message."""
     code = getattr(exc, "code", None)
@@ -172,22 +181,14 @@ class SyncApi:
             backend = self.backend
             if backend is None:
                 return sync_error_response("sync_unavailable", UNAVAILABLE_TEXT, 501)
-            try:
-                return await handler(request, backend)
-            except BodyTooLargeError:
-                raise  # the security middleware turns this into the 413 answer
-            except _BadRequest as exc:
-                return sync_error_response("bad_request", str(exc), 400)
-            except Exception as exc:
-                structured = _structured(exc)
-                if structured is not None:
-                    code, message, status, detail = structured
-                    return sync_error_response(code, message, status, detail)
-                # Never the exception text: it may hold a path of this machine.
-                self._logger.error(
-                    "sync route failed: %s (%s)", request.url.path, type(exc).__name__
-                )
-                return sync_error_response("internal_error", INTERNAL_ERROR_TEXT, 500)
+            return await guarded(
+                lambda: handler(request, backend),
+                logger=self._logger,
+                route="sync",
+                path=request.url.path,
+                known=_known_error,
+                internal=lambda: sync_error_response("internal_error", INTERNAL_ERROR_TEXT, 500),
+            )
 
         return wrapped
 

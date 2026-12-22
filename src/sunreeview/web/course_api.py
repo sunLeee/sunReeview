@@ -23,8 +23,8 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from sunreeview.app.course_config import CourseConfigError
-from sunreeview.web.security import BodyTooLargeError
-from sunreeview.web.study_api import INTERNAL_ERROR_TEXT, json_error
+from sunreeview.web._guard import guarded as guard_route
+from sunreeview.web._guard import json_error
 from sunreeview.web.sync_api import _BadRequest, _read_body
 
 __all__ = ["course_routes"]
@@ -43,6 +43,14 @@ class CourseControl(Protocol):
     def disable_ops(self) -> None: ...
 
 
+def _known_error(exc: Exception) -> Response | None:
+    if isinstance(exc, _BadRequest):
+        return json_error("bad_request", str(exc), 400)
+    if isinstance(exc, CourseConfigError):
+        return json_error(exc.code, exc.message, 409 if exc.code in CONFLICT_CODES else 400)
+    return None
+
+
 def course_routes(control: CourseControl, *, logger: Any) -> list[Route]:
     """The four routes for one ``CourseRuntime`` (or any object with the same methods)."""
 
@@ -50,19 +58,13 @@ def course_routes(control: CourseControl, *, logger: Any) -> list[Route]:
         handler: Callable[[Request], Awaitable[Response]],
     ) -> Callable[[Request], Awaitable[Response]]:
         async def wrapped(request: Request) -> Response:
-            try:
-                return await handler(request)
-            except BodyTooLargeError:
-                raise  # the security middleware turns this into the 413 answer
-            except _BadRequest as exc:
-                return json_error("bad_request", str(exc), 400)
-            except CourseConfigError as exc:
-                status = 409 if exc.code in CONFLICT_CODES else 400
-                return json_error(exc.code, exc.message, status)
-            except Exception as exc:
-                # Never the exception text: it may hold a path of this machine or a secret.
-                logger.error("course route failed: %s (%s)", request.url.path, type(exc).__name__)
-                return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)
+            return await guard_route(
+                lambda: handler(request),
+                logger=logger,
+                route="course",
+                path=request.url.path,
+                known=_known_error,
+            )
 
         return wrapped
 
