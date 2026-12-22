@@ -52,6 +52,7 @@ dev = [
     "hypothesis>=6.177.0",
     "httpx",
     "pytest>=9.2.0",
+    "pyright>=1.1.414",
     "pyyaml",
     "ruff>=0.17.7",
 ]
@@ -111,3 +112,10 @@ select = ["E", "F", "I", "UP", "B", "TID251"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["TID251"]
+
+# Report-only type check (CI and scripts/verify_local.sh never fail on it). Basic mode, not
+# strict: a baseline of existing errors is known and is not fixed here.
+[tool.pyright]
+include = ["src"]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"

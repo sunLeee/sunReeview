@@ -106,6 +106,9 @@ run_step "uv sync --locked" uv sync --locked $sync_flags || true
 run_step "ruff check" uv run --no-sync ruff check $lint_paths || true
 # shellcheck disable=SC2086
 run_step "ruff format --check" uv run --no-sync ruff format --check $lint_paths || true
+# Report only, never counted as a failure: the baseline still has errors (ci.yml does the same
+# with continue-on-error).
+echo "INFO  pyright (report only): $(uv run --no-sync pyright 2>&1 | tail -n 1)"
 # pytest also covers tests/portability, tests/packaging, test_writer_lock and test_crlf, which
 # packaging.yml runs again as separate steps. Oracle tests are deselected by pyproject.toml.
 run_step "pytest -q (oracle tests deselected)" uv run --no-sync pytest -q || true

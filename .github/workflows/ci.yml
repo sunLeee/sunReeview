@@ -58,6 +58,12 @@ jobs:
       - name: Format check (ruff format --check)
         run: uv run ruff format --check src tests scripts packaging
 
+      # Report only: the baseline has known errors (docs/release/how-to-release.md). Do not make
+      # this required until the count is zero.
+      - name: Type check (pyright, warning only)
+        continue-on-error: true
+        run: uv run pyright
+
       - name: Tests (oracle tests are deselected)
         run: uv run pytest -q
 
