@@ -1025,7 +1025,7 @@ class SyncManager:
                 # when nothing moved. Opening again also catches the cache up.
                 moved_to = resolution.new_device_id if resolution is not None else None
                 binder.attach(layout, moved_to or device)
-        if not resolution.forked or resolution.new_device_id is None:
+        if resolution is None or not resolution.forked or resolution.new_device_id is None:
             raise _Abort(_err("E_FORK", "no fork found although the files differ"))
         info.device_id = resolution.new_device_id
         info.pending_fork_id = None

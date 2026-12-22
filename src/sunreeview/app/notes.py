@@ -54,7 +54,7 @@ from sunreeview.render.types import CardTemplate, Field, Notetype, RenderError
 from sunreeview.render.types import Note as RenderNote
 from sunreeview.sched import daycount
 from sunreeview.sched.queue import QueueCard
-from sunreeview.sched.types import CardState
+from sunreeview.sched.types import CardState, SchedConfig
 from sunreeview.store import contentrepo as cr
 from sunreeview.store.fsutil import replace_file
 from sunreeview.web.backend import BackendError, NotFoundError
@@ -440,7 +440,16 @@ class NotesMixin:
         _conn: sqlite3.Connection
         _cards: dict[str, CardInfo]
         _now: Callable[[], float]
+        _broken: set[str]
 
+        def _cfg_values(self) -> dict[tuple[str, str], Any]: ...
+        def _sched_cfg(
+            self,
+            values: dict[tuple[str, str], Any],
+            offset: int,
+            deck_id: str | None,
+            extend: tuple[int, int] = (0, 0),
+        ) -> SchedConfig: ...
         def _offset_minutes(self, now_epoch: int) -> int: ...
         def _override(self, op: str, tgt: str, val: Any, **extra: Any) -> int: ...
         def _snapshot(self) -> _Snapshot: ...

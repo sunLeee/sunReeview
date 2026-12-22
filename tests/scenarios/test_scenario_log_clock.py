@@ -42,7 +42,7 @@ def test_lines_written_with_a_clock_in_the_future_are_moved_back_before_the_sync
 
         # Step 3: order, seq and content are kept and later answers continue after them.
         assert [e.seq for e in after.events] == [1, 2, 3]
-        assert [e.card for e in after.events] == [e.card for e in before.events]  # type: ignore[union-attr]
+        assert [e.card for e in after.events] == [e.card for e in before.events]  # type: ignore[union-attr]  # only some Event variants have .card
         assert after.events[-1].ts <= T_DEC
         appended = log.append_new(lambda seq, ts: review(seq, ts))
         assert appended.ts == after.events[-1].ts + 1

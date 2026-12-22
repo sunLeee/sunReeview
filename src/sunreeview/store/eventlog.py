@@ -672,7 +672,7 @@ class EventLogWriter:
                 event = parse_line(raw, device_id=self._device_id, strict=True, limits=self._limits)
                 out.append(
                     serialize_line(
-                        dataclasses.replace(event, ts=new_ts),  # type: ignore[type-var]
+                        dataclasses.replace(event, ts=new_ts),  # type: ignore[type-var]  # replace() on the Event union is not typed per variant
                         device_id=self._device_id,
                         limits=self._limits,
                     )
