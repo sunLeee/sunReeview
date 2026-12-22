@@ -8,7 +8,7 @@
 기록 저장소는 공개 저장소입니다. 학습자의 기록이 여기에 모입니다.
 
 ```bash
-uv run sunreeview ops init-records-repo 새폴더 --records-repo OWNER/NAME --title "과정 이름"
+uv run sunreeview ops init-records-repo 새폴더 --records-repo 내계정/records --title "과정 이름"
 ```
 
 - 폴더는 비어 있거나 없어야 합니다.
@@ -107,7 +107,7 @@ GitHub 저장소 시크릿이나 변수는 필요 없습니다. 인원 상한도
 
 ```bash
 # 새 저장소: 코드를 프롬프트로 두 번 입력합니다.
-uv run sunreeview ops init-records-repo 새폴더 --records-repo OWNER/NAME --enroll open
+uv run sunreeview ops init-records-repo 새폴더 --records-repo 내계정/records --enroll open
 
 # 이미 만든 저장소: 같은 프롬프트로 코드를 정합니다.
 uv run sunreeview ops set-join-code 기록폴더

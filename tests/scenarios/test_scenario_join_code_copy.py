@@ -51,7 +51,20 @@ def test_j1_the_cli_keeps_a_private_copy_and_only_a_session_can_read_it(
     data_dir = tmp_path / "teacher-data"
     monkeypatch.setenv("SUNREEVIEW_DATA_DIR", str(data_dir))
     records = tmp_path / "records"
-    assert cli_main(["ops", "init-records-repo", str(records), "--enroll", "closed"]) == 0
+    assert (
+        cli_main(
+            [
+                "ops",
+                "init-records-repo",
+                str(records),
+                "--records-repo",
+                "teacher/records",
+                "--enroll",
+                "closed",
+            ]
+        )
+        == 0
+    )
     assert not (data_dir / JOIN_CODE_FILE).exists()
     first = "j1-" + secrets.token_urlsafe(18)
     assert set_code(monkeypatch, records, first) == 0
@@ -111,7 +124,20 @@ def test_j2_a_failed_save_still_publishes_the_key_and_never_prints_the_code(
     blocker.write_text("x", encoding="utf-8")
     monkeypatch.setenv("SUNREEVIEW_DATA_DIR", str(blocker))  # the data folder cannot be made
     records = tmp_path / "records"
-    assert cli_main(["ops", "init-records-repo", str(records), "--enroll", "closed"]) == 0
+    assert (
+        cli_main(
+            [
+                "ops",
+                "init-records-repo",
+                str(records),
+                "--records-repo",
+                "teacher/records",
+                "--enroll",
+                "closed",
+            ]
+        )
+        == 0
+    )
     code = "j2-" + secrets.token_urlsafe(18)
     assert set_code(monkeypatch, records, code) == 0
     out = capsys.readouterr()
