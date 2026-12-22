@@ -36,7 +36,6 @@ Only the standard library is used.
 from __future__ import annotations
 
 import hashlib
-import os
 import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -55,8 +54,8 @@ from sunreeview.ids import ANY_DEVICE_ID_RE, DEVICE_ID_RE, Aliases
 from sunreeview.store import cache as ca
 from sunreeview.store import fold as fo
 from sunreeview.store import incremental as inc
-from sunreeview.store.eventlog import ForkStatus, compare_with_server_digest, full_fsync
-from sunreeview.store.fsutil import O_BINARY, replace_file
+from sunreeview.store.eventlog import ForkStatus, compare_with_server_digest
+from sunreeview.store.fsutil import atomic_write
 from sunreeview.store.lines import parse_stored_line
 
 __all__ = [
@@ -532,16 +531,7 @@ def receive_remote_file(
     if old == keep:
         return "unchanged"
     folder.mkdir(parents=True, exist_ok=True)
-    tmp = folder / f".{name}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, 0o644)
-    try:
-        view = memoryview(keep)
-        while view:
-            view = view[os.write(fd, view) :]
-        full_fsync(fd)
-    finally:
-        os.close(fd)
-    replace_file(tmp, path)
+    atomic_write(path, keep)
     if old is None:
         return "created"
     return "extended" if keep.startswith(old) else "replaced"

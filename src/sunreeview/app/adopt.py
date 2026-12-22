@@ -19,9 +19,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sunreeview.app.syncstate import atomic_write
 from sunreeview.store.eventlog import LocalLayout
-from sunreeview.store.fsutil import replace_file
+from sunreeview.store.fsutil import atomic_write, replace_file
 
 __all__ = ["LOCAL_LEARNER_ID", "active_github_id", "adopt_local", "learner_layout"]
 

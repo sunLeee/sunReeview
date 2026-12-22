@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from sunreeview.app.records_sync import REPO_SPEC_RE
-from sunreeview.app.syncstate import atomic_write
+from sunreeview.store.fsutil import atomic_write
 
 __all__ = [
     "CLIENT_ID_ENV",

@@ -38,8 +38,7 @@ from typing import Any
 
 from sunreeview import ids
 from sunreeview.app.deckstore import DECK_SEP, DeckInfo, DeckStore, deck_path_of
-from sunreeview.store import fsutil
-from sunreeview.store.fsutil import replace_file
+from sunreeview.store.fsutil import atomic_write, fsync_dir
 
 MANIFEST = "trash.json"
 TRASH_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}-[0-9]{8}T[0-9]{6}Z(?:-[0-9]{1,3})?")
@@ -136,30 +135,7 @@ def _copy_tree(src: Path, dst: Path) -> int:
 
 def _write_json(path: Path, value: Any) -> None:
     data = (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
-    tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
-    try:
-        with open(tmp, "xb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        replace_file(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
-def _fsync_dir(path: Path) -> None:
-    if fsutil.IS_WINDOWS:  # a directory cannot be opened for a flush there
-        return
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
+    atomic_write(path, data)
 
 
 def _check_trash_root(trash_root: Path) -> None:
@@ -309,12 +285,12 @@ def move_to_trash(
             "decks": [{"deck_id": d.deck_id, "slug": d.slug, "path": list(d.path)} for d in decks],
         }
         _write_json(staging / MANIFEST, manifest)
-        _fsync_dir(staging)
+        fsync_dir(staging)
         os.rename(staging, trash_root / trash_id)  # the commit point
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
-    _fsync_dir(trash_root)
+    fsync_dir(trash_root)
     _take_out(trash_root, decks_root, decks, trash_id)
     return TrashEntry(
         trash_id,
@@ -466,7 +442,7 @@ def restore(store: DeckStore, trash_root: Path, trash_id: str) -> RestoreResult:
             raise
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    _fsync_dir(decks_root)
+    fsync_dir(decks_root)
     purge(trash_root, trash_id)
     return RestoreResult(
         DECK_SEP.join((*parent_path, name)), renamed, len(trashed), restored, skipped

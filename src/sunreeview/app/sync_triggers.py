@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
-from sunreeview.app.syncstate import atomic_write
+from sunreeview.store.fsutil import atomic_write
 
 __all__ = ["MIN_MINUTES", "Schedule", "SyncTriggers"]
 

@@ -31,7 +31,7 @@ from sunreeview.render.engine import question_is_empty
 from sunreeview.render.types import CardTemplate, Field, Notetype, RenderError
 from sunreeview.render.types import Note as RenderNote
 from sunreeview.store import contentrepo as cr
-from sunreeview.store.fsutil import replace_file
+from sunreeview.store.fsutil import atomic_write
 
 DEFAULT_DECK = "Default"
 DECK_SEP = "::"
@@ -265,13 +265,8 @@ class DeckStore:
         """Write a note file atomically. ``rel`` was built by ``contentrepo.note_relpath``."""
         cr.check_relpath(rel)
         path = self.repo.root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
-        try:
-            tmp.write_bytes(data)
-            replace_file(tmp, path)
-        finally:
-            tmp.unlink(missing_ok=True)
+        # Not durable on purpose: the note files are rebuildable from the records repository.
+        atomic_write(path, data, 0o666, durable=False)  # 0o666: the mode ``open`` gives
 
     # ----- cards ----------------------------------------------------------------------
 

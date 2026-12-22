@@ -27,7 +27,7 @@ from typing import Any
 from sunreeview.ids import DEVICE_ID_RE
 from sunreeview.store.fsutil import atomic_write
 
-__all__ = ["DeviceInfo", "FileOffset", "SyncState", "atomic_write"]
+__all__ = ["DeviceInfo", "FileOffset", "SyncState", "atomic_write"]  # sync.py imports it here
 
 SYNC_STATE_VERSION = 1
 
