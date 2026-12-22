@@ -276,6 +276,62 @@
     return t(fallbackKey || "err.generic");
   }
 
+  // Strings of the study-screen additions (live region, extend, edit, copy, delete). They are
+  // kept here, not in i18n.js, so this file stands alone; tl() falls back to t() for any
+  // other key.
+  var LOCAL_TEXT = {
+    en: {
+      "live.answer": "Answer shown",
+      "live.card": "Card {n}",
+      "done.extendNew": "Study {n} more new cards",
+      "done.extendReview": "Study {n} more reviews",
+      "toast.extended": "More cards were added for today.",
+      "err.extendMissing": "This version cannot add more cards for today yet.",
+      "edit.title": "Edit note",
+      "edit.save": "Save",
+      "edit.saved": "The note was saved.",
+      "edit.noEditor": "The note editor could not be loaded.",
+      "copy.done": "A copy of the note was added.",
+      "delete.title": "Delete this note?",
+      "delete.body": "The note and all its cards are removed from your decks.",
+      "delete.ok": "Delete",
+      "delete.done": "The note was deleted."
+    },
+    ko: {
+      "live.answer": "정답이 표시되었습니다",
+      "live.card": "카드 {n}",
+      "done.extendNew": "새 카드 {n}장 더 공부하기",
+      "done.extendReview": "복습 {n}장 더 하기",
+      "toast.extended": "오늘 공부할 카드를 늘렸습니다.",
+      "err.extendMissing": "이 버전은 아직 오늘 공부할 카드를 늘릴 수 없습니다.",
+      "edit.title": "노트 편집",
+      "edit.save": "저장",
+      "edit.saved": "노트를 저장했습니다.",
+      "edit.noEditor": "노트 편집기를 불러오지 못했습니다.",
+      "copy.done": "노트 복사본을 추가했습니다.",
+      "delete.title": "이 노트를 삭제할까요?",
+      "delete.body": "노트와 그 카드가 모두 덱에서 사라집니다.",
+      "delete.ok": "삭제",
+      "delete.done": "노트를 삭제했습니다."
+    }
+  };
+
+  function tl(key, vars) {
+    var table = LOCAL_TEXT[window.srI18n.language()] || LOCAL_TEXT.en;
+    var text = table[key] !== undefined ? table[key] : LOCAL_TEXT.en[key];
+    if (text === undefined) { return t(key, vars); }
+    return text.replace(/\{(\w+)\}/g, function (whole, name) {
+      return vars && vars[name] !== undefined ? String(vars[name]) : whole;
+    });
+  }
+
+  // One polite live region for the study card: a new node each time, so the same text
+  // (the answer of the next card) is announced again.
+  function announce(text) {
+    var live = $("study-live");
+    if (live) { live.replaceChildren(h("span", null, text)); }
+  }
+
   /* ---------- theme and settings ---------- */
 
   var settings = {
@@ -836,8 +892,16 @@
       s.actions,
       keyHint());
     s.shownAt = performance.now();
+    s.frameTyping = false;
     renderActions(s);
     refreshInfo(s);
+    // The old card's buttons are gone, so a keyboard user would restart at the page top. A
+    // later card takes the focus on its Show answer button. The first card leaves it alone.
+    var active = document.activeElement;
+    var lost = !active || active === document.body;
+    var show = s.actions.querySelector(".show-row .btn");
+    if (lost && s.shown > 1 && show) { show.focus({ preventScroll: true }); }
+    announce(tl("live.card", { n: s.answered + 1 }));
   }
 
   function renderActions(s) {
@@ -896,7 +960,12 @@
     s.frameReady = false;
     s.frame.style.minHeight = s.frame.offsetHeight + "px";
     s.frame.src = frameUrl(s.card.answer_url);
+    s.frameTyping = false;
     renderActions(s);
+    // The Show answer button is gone: the rating buttons take the focus, on Good as in Anki.
+    var good = s.actions.querySelector('.rate-btn[data-rating="3"]');
+    if (good) { good.focus({ preventScroll: true }); }
+    announce(tl("live.answer"));
   }
 
   function rate(rating) {
@@ -962,6 +1031,12 @@
       type: "button", class: "btn ghost",
       onclick: function () { showStudy(s.deckId); }
     }, t("done.again"));
+    var more = ["new", "review"].map(function (kind) {
+      return h("button", {
+        type: "button", class: "btn ghost", "data-extend": kind,
+        onclick: function () { extendToday(s, kind); }
+      }, tl(kind === "new" ? "done.extendNew" : "done.extendReview", { n: EXTEND_STEP }));
+    });
     main.replaceChildren(
       h("div", { class: "study-head simple" }, backButton(),
         h("h1", { class: "study-title", title: name }, name)),
@@ -970,8 +1045,32 @@
         h("h2", null, t("done.title")),
         lines,
         sessionStats(s),
-        h("div", { class: "row" }, toDecks, again)));
+        h("div", { class: "row" }, toDecks, again),
+        h("div", { class: "row extend-row" }, more)));
     toDecks.focus();
+  }
+
+  // Raises today's limit of the deck by EXTEND_STEP cards, then asks for the next card. The
+  // route may be missing on an older backend: the learner then gets a clear message.
+  var EXTEND_STEP = 10;
+
+  function extendToday(s, kind) {
+    if (s.acting) { return; }
+    s.acting = true;
+    var body = { new: kind === "new" ? EXTEND_STEP : 0, review: kind === "review" ? EXTEND_STEP : 0 };
+    if (s.deckId) { body.deck = s.deckId; }
+    request("POST", "/api/study/extend", { json: body }).then(function () {
+      s.acting = false;
+      if (study !== s) { return; }
+      toast(tl("toast.extended"));
+      loadNext(s);
+    }, function (error) {
+      s.acting = false;
+      if (study !== s) { return; }
+      var missing = error instanceof ApiError &&
+        (error.status === 404 || error.status === 405 || error.code === "not_implemented");
+      toast(missing ? tl("err.extendMissing") : errorText(error), true);
+    });
   }
 
   /* Height reports and theme sync with the card frame. Only the study frame is trusted
@@ -980,7 +1079,22 @@
     var frame = document.querySelector(".card-frame");
     if (!frame || event.source !== frame.contentWindow) { return; }
     var data = event.data;
-    if (!data || data.type !== "sunreeview-card-height") { return; }
+    if (!data) { return; }
+    // Enter in the type-in-the-answer box of the question side shows the answer.
+    if (data.type === "sunreeview-card-typed") {
+      if (study && study.card && !study.revealed) { reveal(); }
+      return;
+    }
+    // The learner is typing in the frame: the blur handler must not pull the focus back. The
+    // page may already have pulled it before this message came, so take it back.
+    if (data.type === "sunreeview-card-input") {
+      if (study) { study.frameTyping = data.active === true; }
+      if (data.active === true && document.activeElement !== frame && !document.querySelector("dialog[open]")) {
+        frame.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (data.type !== "sunreeview-card-height") { return; }
     if (typeof data.height !== "number" || !isFinite(data.height)) { return; }
     var height = Math.max(120, Math.min(3000, Math.ceil(data.height)));
     frame.style.height = height + "px";
@@ -994,6 +1108,11 @@
   var FLAG_COUNT = 7;
   var DUE_RE = /^\d{1,4}(-\d{1,4})?!?$/;
   var shortcuts = window.srShortcuts;
+  // These three rows are still marked planned in shortcuts.js, but the handlers below work.
+  ["edit", "create_copy", "delete_note"].forEach(function (id) {
+    var row = shortcuts.find(id);
+    if (row) { row.status = shortcuts.STATUS.SUPPORTED; }
+  });
 
   function flagName(n) { return t("flag." + n); }
 
@@ -1223,6 +1342,120 @@
   $("info-x").addEventListener("click", function () { infoDialog.close(); });
   closeOnBackdrop(infoDialog, function () { return false; });
 
+  /* Edit, copy and delete the note of the card under review. They use the routes of the notes
+     screen (/api/notes/{id}); the note id is the part of the card id before the first "-". */
+  var editDialog = $("edit-dialog");
+  var deleteDialog = $("delete-dialog");
+  var editSet = [];   // [{name, editor, original}] of the open edit dialog
+
+  function noteIdOf(card) { return card.card_id.split("-")[0]; }
+  function noteUrl(card) { return "/api/notes/" + encodeURIComponent(noteIdOf(card)); }
+
+  function uploadImage(file) {
+    return fetch("/api/media?name=" + encodeURIComponent(file.name || "pasted.png"), {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/octet-stream" }, body: file
+    }).then(function (response) {
+      if (!response.ok) { throw new Error("upload " + response.status); }
+      return response.json();
+    });
+  }
+
+  function closeEditDialog() {
+    editSet.forEach(function (entry) { entry.editor.destroy(); });
+    editSet = [];
+    $("edit-fields").replaceChildren();
+    if (editDialog.open) { editDialog.close(); }
+  }
+
+  function showEdit(note) {
+    $("edit-title").textContent = tl("edit.title");
+    var names = Object.keys(note.fields);
+    $("edit-fields").replaceChildren.apply($("edit-fields"), names.map(function (name, i) {
+      var host = h("div", { class: "edit-field-editor" });
+      var original = note.fields[name] || "";
+      var editor = window.SrEditor.create(host, {
+        html: original, kind: note.notetype_kind === "cloze" ? "cloze" : "standard",
+        label: name, placeholder: name, lang: window.srI18n.language(), onUploadImage: uploadImage
+      });
+      editSet.push({ name: name, editor: editor, original: original });
+      return h("div", { class: "field" },
+        h("div", { class: "edit-field-name", id: "edit-field-" + i }, name), host);
+    }));
+    $("edit-save").textContent = tl("edit.save");
+    openDialog(editDialog, "edit-title");
+  }
+
+  // An untouched field keeps its stored text exactly; an edited one is saved as getHTML().
+  function saveEdit(s, card) {
+    var fields = {};
+    editSet.forEach(function (entry) {
+      fields[entry.name] = entry.editor.isDirty() ? entry.editor.getHTML() : entry.original;
+    });
+    request("PUT", noteUrl(card), { json: { fields: fields } }).then(function () {
+      closeEditDialog();
+      toast(tl("edit.saved"));
+      if (study === s) { loadNext(s); }
+    }, function (error) { toast(errorText(error), true); });
+  }
+
+  function openEdit() {
+    var s = study;
+    if (!s || !s.card) { return false; }
+    if (!window.SrEditor) { toast(tl("edit.noEditor"), true); return undefined; }
+    var card = s.card;
+    request("GET", noteUrl(card)).then(function (note) {
+      if (study === s && s.card === card) { showEdit(note); }
+    }, function (error) { toast(errorText(error), true); });
+    return undefined;
+  }
+
+  $("edit-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (study && study.card) { saveEdit(study, study.card); }
+  });
+  $("edit-x").addEventListener("click", closeEditDialog);
+  $("edit-cancel").addEventListener("click", closeEditDialog);
+  editDialog.addEventListener("close", function () {
+    if (editSet.length > 0) { closeEditDialog(); }   // Esc closed it
+  });
+
+  function copyNote() {
+    var s = study;
+    if (!s || !s.card) { return false; }
+    var card = s.card;
+    request("GET", noteUrl(card)).then(function (note) {
+      return request("POST", "/api/notes", { json: {
+        deck_id: note.deck_id, notetype_id: note.notetype_id, fields: note.fields, tags: note.tags
+      } });
+    }).then(function () { toast(tl("copy.done")); },
+      function (error) { toast(errorText(error), true); });
+    return undefined;
+  }
+
+  function openDelete() {
+    var s = study;
+    if (!s || !s.card) { return false; }
+    $("delete-title").textContent = tl("delete.title");
+    $("delete-body").textContent = tl("delete.body");
+    $("delete-ok").textContent = tl("delete.ok");
+    openDialog(deleteDialog, "delete-title");
+    return undefined;
+  }
+
+  $("delete-x").addEventListener("click", function () { deleteDialog.close(); });
+  $("delete-cancel").addEventListener("click", function () { deleteDialog.close(); });
+  $("delete-ok").addEventListener("click", function () {
+    var s = study;
+    deleteDialog.close();
+    if (!s || !s.card) { return; }
+    request("DELETE", noteUrl(s.card)).then(function () {
+      toast(tl("delete.done"));
+      if (study === s) { loadNext(s); }
+    }, function (error) { toast(errorText(error), true); });
+  });
+  closeOnBackdrop(deleteDialog, function () { return false; });
+
   /* The more menu. It lists the same actions as the keys, with their first key. */
   // The groups are told apart by a separator row. The flag colours sit after "mark".
   var MENU_GROUPS = [
@@ -1231,10 +1464,10 @@
     ["bury_card", "bury_note", "suspend_card", "suspend_note"],
     ["forget", "set_due"],
     ["card_info", "prev_card_info"],
-    ["edit", "options", "help"]
+    ["edit", "create_copy", "delete_note", "options", "help"]
   ];
   // Items that destroy progress get the danger colour.
-  var DANGER_ITEMS = ["forget"];
+  var DANGER_ITEMS = ["forget", "delete_note"];
 
   function closeMenu(s, restoreFocus) {
     if (!s.menu) { return; }
@@ -1389,9 +1622,9 @@
     card_info: function () { return openInfo(false); },
     prev_card_info: function () { return openInfo(true); },
     options: withCard(function () { openSettingsDialog(); }),
-    edit: withCard(plannedToast),
-    create_copy: withCard(plannedToast),
-    delete_note: withCard(plannedToast),
+    edit: openEdit,
+    create_copy: copyNote,
+    delete_note: openDelete,
     replay_audio: withCard(plannedToast),
     audio_pause: withCard(plannedToast),
     audio_back: withCard(plannedToast),
@@ -1440,7 +1673,8 @@
   window.addEventListener("blur", function () {
     window.setTimeout(function () {
       var active = document.activeElement;
-      if (!tabbing && active && active.classList && active.classList.contains("card-frame")) {
+      var typing = !!study && study.frameTyping === true;
+      if (!tabbing && !typing && active && active.classList && active.classList.contains("card-frame")) {
         main.focus({ preventScroll: true });
       }
     }, 0);
