@@ -22,6 +22,8 @@ from sunreeview.validator.join import join_public_key
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 _B32 = "abcdefghijklmnopqrstuvwxyz234567"
+# The literal owner of the documented default and of the docs examples (OWNER/NAME).
+PLACEHOLDER_OWNER = "OWNER"
 
 
 class RepoInitError(ValueError):
@@ -44,7 +46,7 @@ def _write_new(path: Path, data: bytes) -> None:
 def init_records_repo(
     folder: Path,
     *,
-    records_repo: str = "OWNER/records",
+    records_repo: str,
     title: str = "sunReeview course",
     join_code: str | None = None,
     enrollment: str | None = None,
@@ -63,6 +65,12 @@ def init_records_repo(
         raise RepoInitError(f"{folder} exists and is not an empty folder")
     if cr.RECORDS_REPO_RE.fullmatch(records_repo) is None or ".." in records_repo:
         raise RepoInitError(f"records repo {records_repo!r} is not OWNER/NAME")
+    if records_repo.split("/", 1)[0] == PLACEHOLDER_OWNER:
+        # Learner clients would point at a repository that does not exist (404 much later).
+        raise RepoInitError(
+            "--records-repo needs the real GitHub repository (owner/name), "
+            f"not the placeholder {records_repo!r}"
+        )
     if not title.strip() or any(ord(c) < 32 for c in title):
         raise RepoInitError("title must be a non-empty single line")
     course_id = "".join(secrets.choice(_B32) for _ in range(12))

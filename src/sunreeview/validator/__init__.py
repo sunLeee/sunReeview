@@ -19,7 +19,7 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         "init-records-repo", help="create the skeleton of a public records repository"
     )
     init.add_argument("folder", help="new folder (must be empty or missing)")
-    init.add_argument("--records-repo", default="OWNER/records", help="owner/name on GitHub")
+    init.add_argument("--records-repo", required=True, help="owner/name of the GitHub repository")
     init.add_argument("--title", default="sunReeview course", help="course title")
     init.add_argument(
         "--enroll",
@@ -110,7 +110,27 @@ def _run_init(args: argparse.Namespace) -> int:
         _keep_code_copy(code)
     for rel in written:
         print(rel)
+    _print_next_steps(args.records_repo, args.enroll or ("open" if code else "pending"))
     return 0
+
+
+def _print_next_steps(records_repo: str, enrollment: str) -> None:
+    """What the teacher does after the folder exists (the README of the folder has more)."""
+    joining = {
+        "open": "학습자는 앱에서 가입 코드를 입력하면 자동으로 명단에 들어갑니다.",
+        "closed": "새 학습자는 받지 않습니다. 명단에 있는 학습자만 기록을 올립니다.",
+        "pending": "학습자는 roster.yml 에 숫자 id 로 직접 추가해야 합니다 "
+        "(https://api.github.com/users/<로그인> 에서 id 를 봅니다).",
+    }[enrollment]
+    print(
+        "\n다음 단계 (아무것도 보내지 않았습니다. 직접 합니다):\n"
+        f"1. 이 폴더를 GitHub 공개 저장소 {records_repo} 로 올립니다 (commit 후 push).\n"
+        "2. 그 저장소의 Settings, Actions, General 에서 Actions 를 켜고 "
+        'Workflow permissions 를 "Read and write" 로 둡니다.\n'
+        "3. main 의 force-push 와 삭제를 막는 ruleset 을 둡니다.\n"
+        f"4. {joining}\n"
+        f"5. 학습자에게 앱과 저장소 주소 {records_repo} 를 알려 줍니다."
+    )
 
 
 def _run_set_join_code(args: argparse.Namespace) -> int:
