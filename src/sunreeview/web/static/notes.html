@@ -183,7 +183,15 @@
       </div>
       <div class="field">
         <label for="add-deck" data-n="add.deck">덱</label>
-        <select id="add-deck" class="input"></select>
+        <div class="nb-newdeck-row">
+          <select id="add-deck" class="input"></select>
+          <button type="button" class="btn" id="newdeck-open" aria-expanded="false" aria-controls="newdeck-box" data-n="newdeck.open">새 덱</button>
+        </div>
+        <div id="newdeck-box" class="nb-newdeck-row" hidden>
+          <label for="newdeck-name" class="visually-hidden" data-n="newdeck.label">새 덱 이름</label>
+          <input id="newdeck-name" class="input" type="text" maxlength="500" autocomplete="off" data-n-ph="newdeck.ph" placeholder="예: 1단원 (하위 덱은 :: 로 구분)">
+          <button type="button" class="btn primary" id="newdeck-make" data-n="newdeck.make">만들기</button>
+        </div>
       </div>
       <div id="add-fields"></div>
       <div class="field">

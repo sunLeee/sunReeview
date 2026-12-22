@@ -12,6 +12,7 @@ Routes (bodies are JSON, ids are ``note_id`` strings)::
     PUT    /api/notes/{note_id}                      -> Note
     DELETE /api/notes/{note_id}                      -> 204
     POST   /api/notes/bulk                           -> {"changed": int}
+    POST   /api/notes/decks                          -> {"deck_id", "name", "created"} (201 or 200)
     GET    /api/notes/{note_id}/preview?card=<ord>   -> {"question_html", "answer_html", "css"}
     GET    /api/notetypes                            -> [{"id", "name", "kind", ...}]
 
@@ -156,6 +157,7 @@ class NotesApi:
             Route("/api/notes", self._guard(self._list), methods=["GET"]),
             Route("/api/notes", self._guard(self._create), methods=["POST"]),
             Route("/api/notes/bulk", self._guard(self._bulk), methods=["POST"]),
+            Route("/api/notes/decks", self._guard(self._create_deck), methods=["POST"]),
             Route("/api/notetypes", self._guard(self._notetypes), methods=["GET"]),
             Route("/api/notes/{note_id}/preview", self._guard(self._preview), methods=["GET"]),
             Route("/api/notes/{note_id}", self._guard(self._get), methods=["GET"]),
@@ -205,6 +207,17 @@ class NotesApi:
             backend.add_note, data["deck_id"], data["notetype_id"], data["fields"], data.get("tags")
         )
         return JSONResponse(note, status_code=201, headers=NO_STORE)
+
+    async def _create_deck(self, request: Request, backend: NotesBackend) -> Response:
+        # Optional part of the interface (like ``bulk`` before it): a backend without
+        # ``create_deck`` answers 501 here and the screen hides nothing else.
+        make = getattr(backend, "create_deck", None)
+        if make is None:
+            return notes_error(_Unavailable("This collection cannot make decks here."))
+        data = await _read_json_object(request)
+        _body_keys(data, {"name"}, set())
+        deck = await self._call(make, data["name"])
+        return JSONResponse(deck, status_code=201 if deck["created"] else 200, headers=NO_STORE)
 
     async def _get(self, request: Request, backend: NotesBackend) -> Response:
         _reject_query(request, set())

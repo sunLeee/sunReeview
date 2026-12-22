@@ -149,3 +149,10 @@
   .nb-editor { position: static; max-height: none; }
   .c-type, .c-deck { display: none; }
 }
+
+/* The deck select of the add dialog with its "new deck" button and name field. */
+.nb-newdeck-row { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s2); }
+.nb-newdeck-row:first-of-type { margin-top: 0; }
+.nb-newdeck-row .input { flex: 1; min-width: 0; }
+.nb-newdeck-row[hidden] { display: none; }
+#toasts .toast-x { font-size: 20px; line-height: 1; }

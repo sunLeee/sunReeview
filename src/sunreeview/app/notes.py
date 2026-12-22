@@ -37,12 +37,15 @@ from typing import Any
 from sunreeview import events as ev
 from sunreeview import ids
 from sunreeview.app.deckstore import (
+    DECK_SEP,
     CardInfo,
     DeckInfo,
     DeckStore,
+    DeckStoreError,
     NoteEntry,
     _clean_tags,
     _notetype_signature,
+    deck_path_of,
 )
 from sunreeview.ioport.model import ImportedNotetype
 from sunreeview.render.engine import render_card
@@ -66,6 +69,7 @@ LIST_LIMIT_MAX = 500
 SORTS = ("field", "created", "due", "ivl", "random")
 BULK_OPS = ("add_tag", "remove_tag", "move", "suspend", "unsuspend", "delete")
 DEFAULT_DECK_NAME = "Default"
+DECK_NAME_MAX_CHARS = 500
 _CARD_STATES = ("new", "learn", "review", "relearn")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -501,6 +505,28 @@ class NotesMixin:
         if deck_id == ids.derived_base32_id("deck", DEFAULT_DECK_NAME):
             return store.ensure_deck((DEFAULT_DECK_NAME,))
         raise NoteValidationError("E_UNKNOWN_DECK", "There is no such deck.")
+
+    def create_deck(self, name: Any) -> dict[str, Any]:
+        """Create an empty deck (``A::B`` also creates ``A``). An existing name is not an error.
+
+        The name is matched ignoring case, so ``a::b`` next to a deck ``A`` does not make a
+        second ``a``. Returns ``{"deck_id", "name", "created"}``.
+        """
+        if not isinstance(name, str) or len(name) > DECK_NAME_MAX_CHARS or _CTRL.search(name):
+            raise NoteValidationError("E_DECK_NAME", "The deck name is not valid.")
+        path = tuple(p.strip() for p in name.split(DECK_SEP))
+        if not all(path):
+            raise NoteValidationError("E_DECK_NAME", "The name must not have an empty part.")
+        store: DeckStore = self.store
+        path = store.match_case(deck_path_of(path))
+        existing = store.find_deck(path, fold=True)
+        try:
+            deck = existing or store.ensure_deck(path)
+        except DeckStoreError as exc:
+            raise NoteValidationError("E_DECK_NAME", f"The deck cannot be made: {exc}") from exc
+        if existing is None:
+            self._after_edit()
+        return {"deck_id": deck.deck_id, "name": deck.name, "created": existing is None}
 
     def _tag_register(self, nid: str | None = None) -> dict[str, dict[str, bool]]:
         sql = 'SELECT note, name, "on" FROM tags'

@@ -62,7 +62,10 @@
       "preview.card": "카드", "preview.side": "면", "preview.q": "앞면", "preview.a": "뒷면",
       "preview.frame": "카드 미리보기", "preview.err": "미리보기를 불러오지 못했습니다.",
       "add.open": "노트 추가", "add.title": "노트 추가", "add.type": "노트 유형", "add.deck": "덱",
-      "add.tagsPh": "공백으로 구분", "add.more": "추가 후 계속", "add.submit": "추가",
+      "add.tagsPh": "공백으로 구분", "newdeck.open": "새 덱", "newdeck.label": "새 덱 이름", "newdeck.make": "만들기",
+      "newdeck.ph": "예: 1단원 (하위 덱은 :: 로 구분)", "newdeck.done": "덱을 만들었습니다: {name}",
+      "newdeck.empty": "덱 이름을 입력하세요.",
+      "add.more": "추가 후 계속", "add.submit": "추가",
       "add.done": "노트를 추가했습니다.", "add.empty": "필드를 하나 이상 채우세요.",
       "add.cloze": "cloze 유형입니다. 글을 고르고 Ctrl+Shift+C 를 누르면 빈칸이 됩니다."
     },
@@ -117,7 +120,10 @@
       "preview.card": "Card", "preview.side": "Side", "preview.q": "Front", "preview.a": "Back",
       "preview.frame": "Card preview", "preview.err": "The preview could not be loaded.",
       "add.open": "Add note", "add.title": "Add note", "add.type": "Note type", "add.deck": "Deck",
-      "add.tagsPh": "separated by spaces", "add.more": "Add and keep open", "add.submit": "Add",
+      "add.tagsPh": "separated by spaces", "newdeck.open": "New deck", "newdeck.label": "New deck name", "newdeck.make": "Create",
+      "newdeck.ph": "e.g. Unit 1 (use :: for a sub deck)", "newdeck.done": "Deck created: {name}",
+      "newdeck.empty": "Type a deck name.",
+      "add.more": "Add and keep open", "add.submit": "Add",
       "add.done": "Note added.", "add.empty": "Fill in at least one field.",
       "add.cloze": "This is a cloze type. Select text and press Ctrl+Shift+C to make a blank."
     }
@@ -1071,6 +1077,7 @@
       renderAddFields();
       $("add-tags").value = "";
       $("add-error").hidden = true;
+      showNewDeck(false);
       dlg.showModal();
       focusFirstField($("add-fields"));
     }, function (error) { toast(errorText(error), true); });
@@ -1104,6 +1111,35 @@
     }, function (error) { err.hidden = false; err.textContent = errorText(error); });
   }
 
+  function showNewDeck(open) {
+    $("newdeck-box").hidden = !open;
+    $("newdeck-open").setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) { $("newdeck-name").focus(); }
+  }
+
+  function makeDeck() {
+    var name = $("newdeck-name").value.trim();
+    if (!name) { toast(t("newdeck.empty"), true); $("newdeck-name").focus(); return; }
+    request("POST", "/api/notes/decks", { name: name }).then(function (deck) {
+      return loadDecks().then(function () {
+        renderDeckSelects();
+        $("add-deck").value = deck.deck_id;
+        $("newdeck-name").value = "";
+        showNewDeck(false);
+        $("add-deck").focus();
+        toast(t("newdeck.done", { name: deck.name }));
+        announce(t("newdeck.done", { name: deck.name }));
+      });
+    }, function (error) { toast(errorText(error), true); $("newdeck-name").focus(); });
+  }
+
+  $("newdeck-open").addEventListener("click", function () {
+    showNewDeck($("newdeck-box").hidden);
+  });
+  $("newdeck-make").addEventListener("click", makeDeck);
+  $("newdeck-name").addEventListener("keydown", function (event) {
+    if (event.key === "Enter") { event.preventDefault(); makeDeck(); }
+  });
   $("add-btn").addEventListener("click", openAdd);
   $("add-type").addEventListener("change", renderAddFields);
   $("add-cancel").addEventListener("click", function () { $("add-dialog").close(); });
