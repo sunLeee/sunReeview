@@ -13,6 +13,7 @@
   var DICT = {
     ko: {
       skip: "본문으로 건너뛰기", tag: "운영자",
+      "region.dispatch": "검증 실행", "region.joincode": "가입 코드",
       "nav.learners": "학습자", "nav.cohort": "코호트", "nav.metrics": "지표 28개",
       banner: "읽기 전용 화면입니다. 모든 값은 학습자의 자기 보고 기록입니다. 기준일 {asof}, 오늘 {today}.",
       "banner.none": "읽기 전용 화면입니다. 모든 값은 학습자의 자기 보고 기록입니다. 오늘 {today}.",
@@ -77,6 +78,9 @@
             "weekday": "월,화,수,목,금,토,일",
       "rec.merge": "마지막 병합 {when}", "rec.nomerge": "병합 기록 없음", "rec.fetched": "마지막 가져오기 {when}",
       "rec.never": "아직 가져오지 못했습니다.", "rec.stale": "기록이 낡았습니다. 주기({n}분)보다 오래 가져오지 못했습니다.",
+      "rec.failed": "지금 가져오기를 요청하지 못했습니다. 다시 시도하세요.",
+      "table.show": "표로 보기", "table.item": "항목", "table.total": "합계", "table.answers": "답변 수",
+      "chart.summary": "합계 {total}, 가장 큰 값 {label} {max}", "chart.summaryNone": "값이 없습니다.",
       "rec.refresh": "지금 가져오기", "rec.busy": "가져오는 중...", "rec.changed": "바뀐 학습자 {n}명",
       "err.history_changed": "저장소 이력이 바뀌었습니다(강제 푸시). 가져오기를 멈추고 마지막 정상 기록을 보여 줍니다.",
       "err.git_failed": "git으로 가져오지 못했습니다.", "err.network": "GitHub에 연결하지 못했습니다.",
@@ -109,6 +113,7 @@
     },
     en: {
       skip: "Skip to content", tag: "Operator",
+      "region.dispatch": "Validation", "region.joincode": "Join code",
       "nav.learners": "Learners", "nav.cohort": "Cohort", "nav.metrics": "28 metrics",
       banner: "Read-only. Every value is self-reported by learners. As of {asof}, today {today}.",
       "banner.none": "Read-only. Every value is self-reported by learners. Today {today}.",
@@ -173,6 +178,9 @@
             "weekday": "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
       "rec.merge": "Last merge {when}", "rec.nomerge": "No merge on record", "rec.fetched": "Last fetch {when}",
       "rec.never": "Nothing fetched yet.", "rec.stale": "The records are stale: no fetch for longer than the period ({n} min).",
+      "rec.failed": "Could not start the fetch. Try again.",
+      "table.show": "Show as table", "table.item": "Item", "table.total": "Total", "table.answers": "Answers",
+      "chart.summary": "Total {total}, highest {label} {max}", "chart.summaryNone": "No values.",
       "rec.refresh": "Fetch now", "rec.busy": "Fetching...", "rec.changed": "{n} learners changed",
       "err.history_changed": "The repository history changed (force push). Fetching stopped; the last good records are shown.",
       "err.git_failed": "Fetching with git failed.", "err.network": "Could not reach GitHub.",
@@ -227,6 +235,8 @@
     return first.toLowerCase().indexOf("en") === 0 ? "en" : "ko";
   }
 
+  function hasKey(key) { return Boolean((DICT[lang] && DICT[lang][key]) || DICT.ko[key]); }
+
   function t(key, vars) {
     var text = (DICT[lang] && DICT[lang][key]) || DICT.ko[key] || key;
     if (vars) { Object.keys(vars).forEach(function (k) { text = text.split("{" + k + "}").join(String(vars[k])); }); }
@@ -256,6 +266,24 @@
     return el;
   }
   function svgTitle(text) { var el = document.createElementNS(NS, "title"); el.textContent = text; return el; }
+
+  /* Run a re-render and give focus back to the control that had it (by id). A control that is
+   * gone falls back to fallbackId, so a keyboard user never lands on <body>. */
+  function keepFocus(rebuild, fallbackId) {
+    var active = document.activeElement;
+    var id = active && active.id ? active.id : "";
+    var inside = id && document.getElementById(id) === active;
+    rebuild();
+    if (!inside) { return; }
+    var again = document.getElementById(id) || (fallbackId ? document.getElementById(fallbackId) : null);
+    if (again && again !== document.activeElement) { again.focus(); }
+  }
+
+  /* A busy button stays focusable: aria-disabled says "not now", disabled would drop focus. */
+  function setBusy(btn, busy) {
+    if (busy) { btn.setAttribute("aria-disabled", "true"); } else { btn.removeAttribute("aria-disabled"); }
+  }
+  function isBusy(btn) { return btn.getAttribute("aria-disabled") === "true"; }
 
   function pct(v) { return v === null || v === undefined ? "-" : (Math.round(v * 1000) / 10) + "%"; }
   function num(v) { return v === null || v === undefined ? "-" : String(v); }
@@ -305,6 +333,32 @@
 
   /* ---------- charts ---------- */
 
+  var chartNo = 0;
+
+  /* A chart is a picture, so it also gets a one-line summary (<desc>) and a table with the values.
+   * The scroll box is focusable, so a keyboard user can scroll a wide chart sideways. */
+  function describe(svg, text) {
+    var id = "chart-desc-" + (++chartNo);
+    var desc = document.createElementNS(NS, "desc");
+    desc.id = id;
+    desc.textContent = text;
+    svg.append(desc);
+    svg.setAttribute("aria-describedby", id);
+  }
+
+  function chartBlock(svg, label, headers, rows) {
+    var scroll = h("div", { class: "chart-scroll", role: "region", tabindex: "0", "aria-label": label }, svg);
+    if (!rows.length) { return scroll; }
+    var details = h("details", { class: "table-view" },
+      h("summary", {}, t("table.show")),
+      h("div", { class: "table-scroll" }, table(null, headers, rows.map(function (row) {
+        return h("tr", {}, row.map(function (cell, i) {
+          return i === 0 ? h("th", { scope: "row" }, cell) : h("td", { class: "n" }, cell);
+        }));
+      }), 1)));
+    return h("div", {}, scroll, details);
+  }
+
   function bars(values, opts) {
     var w = opts.w || 640, ht = opts.h || 140, pad = 20, n = values.length;
     var max = 1;
@@ -330,7 +384,18 @@
         var tx = s("text", { x: x, y: ht + 12 }); tx.textContent = v.tick; svg.append(tx);
       }
     });
-    return svg;
+    var best = null, total = 0, anyTop = false;
+    values.forEach(function (v) {
+      total += v.total;
+      if (v.top > 0) { anyTop = true; }
+      if (v.total > 0 && (!best || v.total > best.total)) { best = v; }
+    });
+    describe(svg, best ? t("chart.summary", { total: total, label: best.label, max: best.total }) : t("chart.summaryNone"));
+    var rows = values.filter(function (v) { return v.total > 0; }).map(function (v) {
+      return anyTop ? [v.label, String(v.total), String(v.top)] : [v.label, String(v.total)];
+    });
+    var heads = anyTop ? [t("table.item"), t("table.total"), t("legend.passed")] : [t("table.item"), t("table.total")];
+    return chartBlock(svg, opts.label, heads, rows);
   }
 
   function stacked(parts, label) {
@@ -338,6 +403,7 @@
     var w = 400;
     var svg = s("svg", { class: "chart stack", viewBox: "0 0 " + w + " 26", role: "img", "aria-label": label });
     svg.append(svgTitle(label));
+    describe(svg, total === 0 ? t("chart.summaryNone") : parts.map(function (p) { return p.label + " " + p.value; }).join(", "));
     if (total === 0) { svg.append(s("rect", { class: "f-empty", x: 0, y: 2, width: w, height: 20, rx: 4 })); return svg; }
     var x = 0;
     parts.forEach(function (p) {
@@ -373,6 +439,7 @@
     [0, 2, 4].forEach(function (r) {
       var tx = s("text", { x: 0, y: r * (cell + gap) + 10 }); tx.textContent = names[r]; svg.append(tx);
     });
+    var tableRows = [], totalAnswers = 0, bestKey = "";
     for (var i = 0; i < days; i++) {
       var d = new Date(start.getTime() + i * 86400000);
       var key = d.toISOString().slice(0, 10);
@@ -386,24 +453,59 @@
       });
       r.append(svgTitle(key + ": " + n));
       svg.append(r);
+      if (n > 0) { tableRows.push([key, String(n)]); totalAnswers += n; if (n === max && !bestKey) { bestKey = key; } }
     }
-    return svg;
+    describe(svg, tableRows.length ? t("chart.summary", { total: totalAnswers, label: bestKey, max: max }) : t("chart.summaryNone"));
+    return chartBlock(svg, t("s.calendar"), [t("table.item"), t("table.answers")], tableRows);
   }
 
   /* ---------- views ---------- */
 
   var lastRec = null;
   function setBanner(today, asof, rec) {
+    bannerInfo = { today: today, asof: asof };
+    paintBanner(rec);
+  }
+
+  function paintBanner(rec) {
     if (rec !== undefined) { lastRec = rec; }
-    rec = lastRec;
     var b = document.getElementById("banner");
-    var text = asof ? t("banner", { asof: asof, today: today }) : t("banner.none", { today: today });
-    b.replaceChildren(h("div", {}, text), recordsBlock(rec));
+    var text = bannerInfo.asof ? t("banner", { asof: bannerInfo.asof, today: bannerInfo.today }) : t("banner.none", { today: bannerInfo.today });
+    keepFocus(function () { b.replaceChildren(h("div", {}, text), recordsBlock(lastRec)); }, "main");
   }
 
   function when(ms) { return ms ? new Date(ms).toLocaleString(lang === "en" ? "en-US" : "ko-KR") : "-"; }
 
   var recTimer = null;
+  var bannerInfo = { today: "", asof: null };
+
+  /* The records block shows the status the server gave. While a fetch runs it asks /records again
+   * (no page reload, so scroll position, focus and the join code stay). When the fetch ends the
+   * current view is read again, because the learners may have changed. */
+  function pollRecords() {
+    recTimer = setTimeout(function () {
+      recTimer = null;
+      get("/api/ops/records").then(function (body) {
+        var wasRefreshing = fetchAsked || (lastRec && lastRec.refreshing);
+        fetchAsked = false;
+        paintBanner(body.records);
+        if (wasRefreshing && body.records && !body.records.refreshing) { route(); }
+      }).catch(function () {
+        recFailed("network");
+      });
+    }, 2000);
+  }
+
+  function recFailed(code) {
+    recError = code;
+    fetchAsked = false;
+    // Stop polling: the button is usable again so the teacher can retry.
+    paintBanner(lastRec ? Object.assign({}, lastRec, { refreshing: false }) : lastRec);
+  }
+
+  var recError = null;
+  var fetchAsked = false;   // the click was accepted; the server may not show "refreshing" yet
+
   function recordsBlock(rec) {
     if (recTimer) { clearTimeout(recTimer); recTimer = null; }
     if (!rec) { return h("span", {}); }
@@ -413,17 +515,25 @@
     if (rec.changed_learners && rec.changed_learners.length) { line.push(t("rec.changed", { n: rec.changed_learners.length })); }
     box.append(h("div", {}, line.join(" · ")));
     if (rec.error) { box.append(h("div", { class: "notice error", role: "alert" }, h("p", {}, t("err." + rec.error.code)))); }
+    if (recError) {
+      var key = "err." + recError;
+      box.append(h("div", { class: "notice error", role: "alert", id: "records-error" },
+        h("p", {}, hasKey(key) ? t(key) : t("rec.failed"))));
+    }
     if (rec.stale && rec.fetched_at) { box.append(h("div", { class: "notice warn", role: "status" }, h("p", {}, t("rec.stale", { n: rec.interval_minutes })))); }
     var btn = h("button", { type: "button", class: "btn ghost", id: "records-refresh" }, rec.refreshing ? t("rec.busy") : t("rec.refresh"));
-    btn.disabled = !!rec.refreshing;
+    setBusy(btn, !!rec.refreshing);
     btn.addEventListener("click", function () {
-      btn.disabled = true;
-      fetch("/api/ops/records/refresh", { method: "POST", credentials: "same-origin" }).then(function () {
-        recTimer = setTimeout(function () { location.reload(); }, 1500);
-      });
+      if (isBusy(btn)) { return; }
+      recError = null;
+      setBusy(btn, true);
+      fetch("/api/ops/records/refresh", { method: "POST", credentials: "same-origin" }).then(function (r) {
+        if (r.ok) { fetchAsked = true; pollRecords(); return null; }
+        return r.json().catch(function () { return {}; }).then(function (body) { recFailed((body && body.error) || "http"); });
+      }).catch(function () { recFailed("network"); });
     });
     box.append(btn);
-    if (rec.refreshing) { recTimer = setTimeout(function () { location.reload(); }, 2000); }
+    if (rec.refreshing) { pollRecords(); }
     return box;
   }
 
@@ -717,17 +827,30 @@
     return "";
   }
 
+  /* The status span is created once and only its text changes, so a screen reader announces
+   * each change (queued, in progress, success). The button is aria-disabled while busy: it keeps
+   * keyboard focus, and the click handler ignores it. */
   function renderDispatch() {
     var box = document.getElementById("dispatch");
     var d = dispatch;
     if (!d.info) { box.replaceChildren(); return; }
     var busy = d.phase === "starting" || d.phase === "polling";
-    var btn = h("button", { type: "button", class: "btn", id: "dispatch-run" }, busy ? t("dispatch.busy") : t("dispatch.button"));
-    btn.disabled = !d.info.available || busy || d.cooldown > 0;
-    btn.addEventListener("click", startDispatch);
+    var btn = document.getElementById("dispatch-run");
+    if (!btn) {
+      btn = h("button", { type: "button", class: "btn", id: "dispatch-run" });
+      btn.addEventListener("click", function () { if (!isBusy(btn)) { startDispatch(); } });
+      var status = h("span", { id: "dispatch-status", role: "status" });
+      box.replaceChildren(h("div", { class: "dispatch-row" }, btn, status), h("div", { class: "dispatch-note", id: "dispatch-note" }));
+    }
+    btn.textContent = busy ? t("dispatch.busy") : t("dispatch.button");
+    btn.disabled = !d.info.available;
+    setBusy(btn, d.info.available && (busy || d.cooldown > 0));
     var failed = d.phase === "error" || (d.phase === "done" && d.run.conclusion !== "success") || d.phase === "timeout";
-    var status = h("span", { class: "dispatch-status" + (failed || !d.info.available ? " warn" : ""), id: "dispatch-status", role: "status" }, dispatchText());
-    box.replaceChildren(h("div", { class: "dispatch-row" }, btn, status), h("div", { class: "dispatch-note" }, t("dispatch.note")));
+    var out = document.getElementById("dispatch-status");
+    out.className = "dispatch-status" + (failed || !d.info.available ? " warn" : "");
+    var text = dispatchText();
+    if (out.textContent !== text) { out.textContent = text; }
+    document.getElementById("dispatch-note").textContent = t("dispatch.note");
   }
 
   function stopTimers() {
@@ -807,24 +930,30 @@
 
   function renderJoinCode() {
     var box = document.getElementById("joincode");
-    var btn = h("button", { type: "button", class: "btn", id: "joincode-show" }, t("joincode.show"));
-    btn.disabled = joincode.phase === "loading";
-    btn.addEventListener("click", showJoinCode);
-    var row = h("div", { class: "joincode-row" }, btn);
-    var note = null;
-    if (joincode.phase === "shown") {
-      var field = h("input", { type: "text", readonly: true, class: "input joincode-field", id: "joincode-value",
-        "aria-label": t("joincode.label"), autocomplete: "off", spellcheck: "false" });
-      field.value = joincode.value;
-      var copy = h("button", { type: "button", class: "btn", id: "joincode-copy" }, t("joincode.copy"));
-      copy.addEventListener("click", function () { copyJoinCode(field); });
-      row.append(field, copy);
-      note = h("div", { class: "joincode-note", role: "status" }, joincode.copied ? t("joincode.copied") : t("joincode.note"));
-    } else if (joincode.phase === "none" || joincode.phase === "error") {
-      note = h("div", { class: "joincode-note warn", id: "joincode-status", role: "status" },
-        t(joincode.phase === "none" ? "joincode.none" : "joincode.failed"));
-    }
-    box.replaceChildren(row, note);
+    keepFocus(function () {
+      var btn = h("button", { type: "button", class: "btn", id: "joincode-show" }, t("joincode.show"));
+      setBusy(btn, joincode.phase === "loading");   // aria-disabled keeps the focus on the button
+      btn.addEventListener("click", function () { if (!isBusy(btn)) { showJoinCode(); } });
+      var row = h("div", { class: "joincode-row" }, btn);
+      // One status element that stays in the page, so each new message is announced.
+      var note = box.querySelector("#joincode-status") || h("div", { id: "joincode-status", role: "status" });
+      var text = "", warn = false;
+      if (joincode.phase === "shown") {
+        var field = h("input", { type: "text", readonly: true, class: "input joincode-field", id: "joincode-value",
+          "aria-label": t("joincode.label"), autocomplete: "off", spellcheck: "false" });
+        field.value = joincode.value;
+        var copy = h("button", { type: "button", class: "btn", id: "joincode-copy" }, t("joincode.copy"));
+        copy.addEventListener("click", function () { copyJoinCode(field); });
+        row.append(field, copy);
+        text = joincode.copied ? t("joincode.copied") : t("joincode.note");
+      } else if (joincode.phase === "none" || joincode.phase === "error") {
+        text = t(joincode.phase === "none" ? "joincode.none" : "joincode.failed");
+        warn = true;
+      }
+      note.className = "joincode-note" + (warn ? " warn" : "");
+      if (note.textContent !== text) { note.textContent = text; }
+      box.replaceChildren(row, note);
+    }, "joincode-show");
   }
 
   function copyJoinCode(field) {
@@ -862,6 +991,17 @@
     else if (parts[0] === "metrics") { current = "metrics"; viewMetrics(); }
     else { viewList(); }
     document.getElementById("nav-" + current).setAttribute("aria-current", "page");
+    document.title = t("nav." + current) + " - " + t("tag") + " - sunReeview";
+  }
+
+  // After the user opens another screen (not after a background refresh), move focus to the
+  // new content so the keyboard and the screen reader start there instead of on a removed link.
+  var lastHash = null;
+  function onHashChange() {
+    var changed = lastHash !== null && location.hash !== lastHash;
+    lastHash = location.hash;
+    route();
+    if (changed) { main.focus(); }
   }
 
   function applyTheme() {
@@ -873,6 +1013,9 @@
   function applyStaticText() {
     document.documentElement.lang = lang;
     document.querySelectorAll("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
+    document.querySelectorAll("[data-i18n-label]").forEach(function (el) {
+      el.setAttribute("aria-label", t(el.getAttribute("data-i18n-label")));
+    });
   }
 
   // Language and theme are chosen in the shared top bar (chrome.js), which fires this event.
@@ -884,10 +1027,11 @@
     renderJoinCode();
     route();
   });
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", onHashChange);
   applyTheme();
   applyStaticText();
   loadDispatch();
   renderJoinCode();
+  lastHash = location.hash;
   route();
 })();

@@ -67,6 +67,12 @@ a.rowlink:hover, a.rowlink:focus-visible { text-decoration: underline; }
 
 /* The panel scrolls sideways before the chart text gets unreadably small. */
 svg.chart { width: 100%; min-width: 560px; height: auto; display: block; }
+.chart-scroll { overflow-x: auto; }
+.chart-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Same look as the learner Stats page: a quiet disclosure with the values as a table. */
+details.table-view { margin-top: var(--s-12, 12px); }
+details.table-view summary { cursor: pointer; color: var(--muted); font-size: var(--fs-xs); }
+.table-scroll { max-height: 18rem; overflow: auto; }
 /* The calendar and the stacked bars carry no text, so they do not need the width. */
 svg.chart.cal, svg.chart.stack { min-width: 0; }
 svg.chart.cal { max-width: 460px; }
