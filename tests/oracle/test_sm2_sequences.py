@@ -119,7 +119,9 @@ def state_of(card) -> tuple[int, int, int, int, int]:
 def test_sequence_matches_anki(col: Collection, name: str) -> None:
     sc = SCENARIOS[name]
     local = dt.datetime.now().astimezone()
-    offset_min = int(local.utcoffset().total_seconds() // 60)  # type: ignore[union-attr]
+    utc_offset = local.utcoffset()
+    assert utc_offset is not None  # an aware datetime has an offset
+    offset_min = int(utc_offset.total_seconds() // 60)
     rollover = (local.hour + 12) % 24
     configure(col, sc, rollover)
 

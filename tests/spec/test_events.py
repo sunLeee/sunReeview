@@ -627,7 +627,7 @@ def _strings(value: Any) -> Any:
 
 def test_event_from_dict_rejects_bad_input_types() -> None:
     with pytest.raises(ev.EventError):
-        ev.event_from_dict([])  # type: ignore[arg-type]
+        ev.event_from_dict([])  # type: ignore[arg-type]  # deliberately wrong type to test validation
     with pytest.raises(ev.EventError) as info:
         ev.event_from_dict(obj(1), device_id="not-a-device")
     assert info.value.code == "E_PATH"

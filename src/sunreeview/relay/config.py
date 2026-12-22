@@ -90,9 +90,9 @@ def load_config(
     converted: dict[str, object] = {}
     for name, value in values.items():
         try:
-            converted[name] = _FIELDS[name](value)  # type: ignore[call-arg]
+            converted[name] = _FIELDS[name](value)
         except (TypeError, ValueError):
             raise ConfigError(f"setting {name!r} has a wrong type") from None
     if "repo_url" not in converted or "clone_dir" not in converted:
         raise ConfigError("repo_url and clone_dir are required")
-    return RelayConfig(**converted)  # type: ignore[arg-type]
+    return RelayConfig(**converted)  # type: ignore[arg-type]  # _FIELDS converted each value

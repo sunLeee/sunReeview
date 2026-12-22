@@ -111,7 +111,7 @@ def test_detection_and_arguments_never_expose_the_launch_value(
             mac_chrome,
             policy,
             data,
-            popen=fake_popen,  # type: ignore[arg-type]
+            popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         )
     argv = started[0].args
     assert process is started[0]
@@ -223,7 +223,7 @@ def test_run_window_tries_engines_in_order_and_moves_on_after_a_failure(
         tmp_path,
         threading.Event(),
         server_thread,
-        popen=fake_popen,  # type: ignore[arg-type]
+        popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         window_counter=lambda pid: None,
     )
     closer.join()
@@ -240,7 +240,7 @@ def test_run_window_tries_engines_in_order_and_moves_on_after_a_failure(
         tmp_path,
         threading.Event(),
         server_thread,
-        popen=fake_popen,  # type: ignore[arg-type]
+        popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         clock=lambda: float(next(ticks)),
         window_counter=lambda pid: next(counts),
     )
@@ -253,7 +253,7 @@ def test_run_window_tries_engines_in_order_and_moves_on_after_a_failure(
         tmp_path,
         threading.Event(),
         server_thread,
-        popen=dead_popen,  # type: ignore[arg-type]
+        popen=dead_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         clock=lambda: float(next(ticks)),
     )
 
@@ -265,7 +265,7 @@ def test_run_window_tries_engines_in_order_and_moves_on_after_a_failure(
         tmp_path,
         stop_now,
         server_thread,
-        popen=fake_popen,  # type: ignore[arg-type]
+        popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         window_counter=lambda pid: None,
     )
     assert started[-1].terminated

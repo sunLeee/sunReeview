@@ -311,7 +311,8 @@ def _records_repo_resolver(repo: str | None, ops: Any) -> Callable[[], str | Non
             if parse_repo_spec(repo) is not None:
                 return repo
         try:
-            return ops.repo.course().records_repo  # type: ignore[no-any-return]
+            records_repo: str | None = ops.repo.course().records_repo  # ops is Any
+            return records_repo
         except (RepoPathError, RepoFormatError, OSError):
             return None
 
@@ -560,7 +561,7 @@ def _run_window(
     Not exercised by the automated tests: they never open a window.
     """
     try:
-        import webview  # type: ignore[import-not-found]
+        import webview  # type: ignore[import-not-found]  # optional dependency
     except ImportError:
         _run_browser(policy, data_dir, stop, thread)
         return

@@ -20,7 +20,7 @@ import os
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sunreeview.app import course_config as cc
 from sunreeview.app import records_sync as rs
@@ -30,6 +30,9 @@ from sunreeview.app.sync_triggers import SyncTriggers
 from sunreeview.stats.teacher import OpsReader
 from sunreeview.web.ops_api import OpsNotEnabled
 from sunreeview.web.sync_api import UNAVAILABLE_TEXT, SyncError
+
+if TYPE_CHECKING:
+    from sunreeview.web.sync_screen import ManagerScreen
 
 __all__ = ["CourseRuntime", "LiveOps", "LiveSync", "MirrorBuilder"]
 
@@ -46,49 +49,49 @@ class LiveSync:
     """``SyncBackend`` that forwards to the current ``ManagerScreen`` (or says it is not set up)."""
 
     def __init__(self) -> None:
-        self._inner: Any = None
+        self._inner: ManagerScreen | None = None
 
-    def set(self, inner: Any) -> None:
+    def set(self, inner: ManagerScreen | None) -> None:
         self._inner = inner
 
-    def _need(self) -> Any:
+    def _need(self) -> ManagerScreen:
         inner = self._inner
         if inner is None:
             raise SyncError("sync_unavailable", UNAVAILABLE_TEXT, status=501)
         return inner
 
     def sync_status(self) -> dict[str, Any]:
-        return self._need().sync_status()  # type: ignore[no-any-return]
+        return self._need().sync_status()
 
     def login_start(self) -> dict[str, Any]:
-        return self._need().login_start()  # type: ignore[no-any-return]
+        return self._need().login_start()
 
     def login_poll(self) -> dict[str, Any]:
-        return self._need().login_poll()  # type: ignore[no-any-return]
+        return self._need().login_poll()
 
     def consent_text(self) -> dict[str, Any]:
-        return self._need().consent_text()  # type: ignore[no-any-return]
+        return self._need().consent_text()
 
     def grant_consent(self, items: list[str], history: str = "all") -> dict[str, Any]:
-        return self._need().grant_consent(items, history)  # type: ignore[no-any-return]
+        return self._need().grant_consent(items, history)
 
     def set_sync(self, enabled: bool) -> dict[str, Any]:
-        return self._need().set_sync(enabled)  # type: ignore[no-any-return]
+        return self._need().set_sync(enabled)
 
     def sync_now(self) -> dict[str, Any]:
-        return self._need().sync_now()  # type: ignore[no-any-return]
+        return self._need().sync_now()
 
     def request_erasure(self) -> dict[str, Any]:
-        return self._need().request_erasure()  # type: ignore[no-any-return]
+        return self._need().request_erasure()
 
     def logout(self) -> None:
         self._need().logout()
 
     def set_schedule(self, minutes: int | None) -> dict[str, Any]:
-        return self._need().set_schedule(minutes)  # type: ignore[no-any-return]
+        return self._need().set_schedule(minutes)
 
     def set_join_code(self, code: str) -> dict[str, Any]:
-        return self._need().set_join_code(code)  # type: ignore[no-any-return]
+        return self._need().set_join_code(code)
 
 
 class LiveOps:
@@ -134,7 +137,8 @@ class LiveOps:
 
     # mirror
     def status(self) -> dict[str, Any]:
-        return self._parts()[1].status()  # type: ignore[no-any-return]
+        status: dict[str, Any] = self._parts()[1].status()  # the loop is Any (a fake in tests)
+        return status
 
     def trigger(self) -> None:
         self._parts()[1].trigger()

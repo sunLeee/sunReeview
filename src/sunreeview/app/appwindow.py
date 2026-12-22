@@ -307,7 +307,7 @@ def count_app_windows(pid: int) -> int | None:  # pragma: no cover - macOS only
     if sys.platform != "darwin":
         return None
     try:
-        import Quartz  # type: ignore[import-not-found]
+        import Quartz  # type: ignore[import-not-found]  # PyObjC exists on macOS only
     except ImportError:
         return None
     rows = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionAll, Quartz.kCGNullWindowID)

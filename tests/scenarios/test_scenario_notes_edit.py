@@ -82,7 +82,7 @@ def test_n2_cloze_numbers_add_cards_and_orphan_the_removed_one(tmp_path: Path) -
     cards = {c["ord"]: c for c in edited["cards"]}
     assert sorted(cards) == [1, 2] and cards[1]["card_id"] == c2
     assert cards[2]["state"] == "new"
-    queue = {backend.next_card().card.card_id}  # type: ignore[union-attr]
+    queue = {backend.next_card().card.card_id}  # type: ignore[union-attr]  # a card is due in this test
     assert queue <= {c2, cards[2]["card_id"]}
     # c1 is an orphan: it is not a card of the deck, but its answer is still in the log.
     assert c1 not in {c["card_id"] for c in backend.get_note(note["note_id"])["cards"]}

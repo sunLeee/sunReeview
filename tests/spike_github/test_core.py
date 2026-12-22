@@ -843,7 +843,7 @@ def test_installation_token_failure_raises_with_status(server, rsa_key):
 
 def test_http_client_requires_a_timeout(server):
     with pytest.raises(TypeError):
-        core.HttpClient(server.url)  # type: ignore[call-arg]
+        core.HttpClient(server.url)  # type: ignore[call-arg]  # deliberately missing argument to test validation
     with pytest.raises(core.ConfigError):
         core.HttpClient(server.url, timeout=0)
 
@@ -1271,7 +1271,7 @@ def test_replace_keeps_the_config_frozen(layout):
     cfg = make_cfg(layout)
     assert replace(cfg, item="s2").item == "s2"
     with pytest.raises(AttributeError):
-        cfg.item = "s3"  # type: ignore[misc]
+        cfg.item = "s3"  # type: ignore[misc]  # deliberate write to a frozen dataclass
 
 
 # --------------------------------------------------------------------------------------------

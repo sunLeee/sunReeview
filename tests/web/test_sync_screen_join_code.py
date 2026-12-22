@@ -28,7 +28,7 @@ class _Manager:
 
 def _screen(manager: _Manager) -> ManagerScreen:
     schedule = SimpleNamespace(minutes=lambda: None)
-    return ManagerScreen(manager, schedule)  # type: ignore[arg-type]
+    return ManagerScreen(manager, schedule)  # type: ignore[arg-type]  # fake manager has only the used methods
 
 
 def test_join_code_reaches_manager_and_errors_reach_the_screen() -> None:

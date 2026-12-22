@@ -26,7 +26,7 @@ import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from sunreeview.ioport.apkg import _proto
 from sunreeview.ioport.apkg._collection import read_collection
@@ -208,8 +208,9 @@ def _package_version(archive: zipfile.ZipFile, members: dict[str, zipfile.ZipInf
 
 
 def _open_member(archive: zipfile.ZipFile, name: str, compressed: bool) -> BinaryIO:
-    raw = archive.open(name)
-    return open_zstd(raw) if compressed else raw  # type: ignore[return-value]
+    # ZipFile.open is typed IO[bytes]; the object is a binary stream
+    raw = cast(BinaryIO, archive.open(name))
+    return open_zstd(raw) if compressed else raw
 
 
 def _copy(

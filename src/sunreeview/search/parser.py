@@ -175,7 +175,8 @@ class _Parser:
         while self._is_kw(self.peek(), "or"):
             kw = self.toks[self.i]
             self.i += 1
-            if self.peek() is None or self.peek().kind == ")":  # type: ignore[union-attr]
+            after = self.peek()
+            if after is None or after.kind == ")":
                 raise SearchError("'or' needs a term after it", kw.pos)
             items.append(self.and_(depth))
         return items[0] if len(items) == 1 else a.Or(tuple(items))
@@ -207,7 +208,8 @@ class _Parser:
             if depth >= _MAX_DEPTH:
                 raise SearchError("parentheses are nested too deeply", tok.pos)
             self.i += 1
-            if self.peek() is not None and self.peek().kind == ")":  # type: ignore[union-attr]
+            inside = self.peek()
+            if inside is not None and inside.kind == ")":
                 raise SearchError("empty parentheses", tok.pos)
             inner = self.or_(depth + 1)
             close = self.peek()

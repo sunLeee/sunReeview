@@ -11,6 +11,7 @@ import html
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from typing import cast
 
 from sunreeview.render.textutil import strip_html
 
@@ -114,9 +115,9 @@ def _parse(text: str) -> list[str | _Cloze]:
     for kind, value in _tokenize(text):
         if kind == "open":
             if len(open_clozes) < MAX_OPEN_CLOZES:
-                open_clozes.append(_Cloze(ordinals=value))  # type: ignore[arg-type]
+                open_clozes.append(_Cloze(ordinals=cast(list[int], value)))
         elif kind == "text":
-            chunk: str = value  # type: ignore[assignment]
+            chunk = cast(str, value)
             if open_clozes:
                 cloze = open_clozes[-1]
                 if not chunk.startswith(_IMAGE_OCCLUSION):

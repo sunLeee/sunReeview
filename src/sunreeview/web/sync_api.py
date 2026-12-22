@@ -287,7 +287,7 @@ class SyncApi:
         scenario = data.get("scenario")
         if not isinstance(scenario, str) or not 0 < len(scenario) <= 40:
             raise _BadRequest("scenario must be a short string.")
-        return JSONResponse(await self._call(backend.simulate, scenario))  # type: ignore[attr-defined]
+        return JSONResponse(await self._call(backend.simulate, scenario))  # type: ignore[attr-defined]  # demo backend only
 
 
 class _BadRequest(Exception):

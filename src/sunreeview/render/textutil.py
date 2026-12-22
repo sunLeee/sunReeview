@@ -162,7 +162,7 @@ def replace_specials(
                 sound_from = at + 1
             else:
                 out.append(text[copied:at])
-                out.append(sound(text[start:end]))  # type: ignore[misc]
+                out.append(sound(text[start:end]))  # type: ignore[misc]  # sound_open implies sound is set
                 copied = sound_from = type_from = end + 1
         else:
             at = next_type
@@ -174,7 +174,7 @@ def replace_specials(
             end = text.find("]]", start + 1, limit)
             if end >= 0:
                 out.append(text[copied:at])
-                out.append(type_spec(text[start:end]))  # type: ignore[misc]
+                out.append(type_spec(text[start:end]))  # type: ignore[misc]  # type_open implies it is set
                 copied = sound_from = type_from = end + 2
             elif nl_open:
                 type_from = next_nl + 1  # every opener before the newline fails the same way
