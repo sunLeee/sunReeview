@@ -282,6 +282,8 @@
         min: round(lo), max: round(hi), step: c.step || "1"
       });
     }
+    // The message slot (err-<name>) always exists; aria-invalid says whether it applies.
+    input.setAttribute("aria-describedby", "err-" + name);
     input.addEventListener("input", function () { onEdit(name); });
     input.addEventListener("change", function () { onEdit(name); });
     return input;
@@ -324,7 +326,9 @@
     var readout = CONTROLS[name].type === "range" ? h("span", { class: "retention-readout", id: "readout" }) : null;
     var badge = h("span", { class: "badge", id: "badge-" + name });
     var reset = h("button", { type: "button", class: "btn ghost small", id: "reset-" + name, onclick: function () { onResetField(name); } }, t("resetField"));
-    var err = h("div", { class: "opt-error", id: "err-" + name, role: "alert" });
+    // Not a live region: it would re-announce on every keystroke. Submit moves focus to the
+    // first invalid field instead, and the field reads this text as its description.
+    var err = h("div", { class: "opt-error", id: "err-" + name });
     var row = h("div", { class: "opt-row", id: "row-" + name },
       h("label", { class: "opt-label", for: "f-" + name }, t(name), h("span", { class: "opt-help" }, t(name + "_h"))),
       h("div", { class: "opt-control" }, control, readout, err),
@@ -359,6 +363,7 @@
     var dirty = pending || (!parsed.error && !sameValue(parsed.value, view.values[name]));
     ctl.row.classList.toggle("invalid", !!parsed.error);
     ctl.row.classList.toggle("dirty", !!dirty);
+    ctl.input.setAttribute("aria-invalid", parsed.error ? "true" : "false");
     $("err-" + name).textContent = parsed.error || "";
     var source = view.sources[name];
     var badge = $("badge-" + name);
@@ -424,11 +429,16 @@
     return bad ? null : changes;
   }
 
+  function focusFirstInvalid() {
+    var first = $("options-form").querySelector('[aria-invalid="true"]');
+    if (first) { first.focus(); }
+  }
+
   function onSubmit(event) {
     event.preventDefault();
     if (state.busy) { return; }
     var changes = collectChanges();
-    if (changes === null) { showNotice(t("fixFirst")); return; }
+    if (changes === null) { showNotice(t("fixFirst")); focusFirstInvalid(); return; }
     if (Object.keys(changes).length === 0) { showNotice(""); toast(t("nothing")); return; }
     state.busy = true;
     $("save").disabled = true;
@@ -442,8 +452,13 @@
       if (fields) {
         Object.keys(fields).forEach(function (name) {
           var slot = $("err-" + name);
-          if (slot) { slot.textContent = String(fields[name]); state.controls[name].row.classList.add("invalid"); }
+          if (slot) {
+            slot.textContent = String(fields[name]);
+            state.controls[name].row.classList.add("invalid");
+            state.controls[name].input.setAttribute("aria-invalid", "true");
+          }
         });
+        focusFirstInvalid();
       }
       showNotice(errorText(error));
     }).then(function () {
