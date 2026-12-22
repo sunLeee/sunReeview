@@ -5,7 +5,7 @@ module is their only writer. It provides
 
 * ``LocalLayout``: the paths of the local layout (9.1),
 * ``WriterLock``: the writer lock behind a small abstraction (6.10 rule 1),
-* ``full_fsync`` and ``fsync_dir``: durable flushes, ``F_FULLFSYNC`` on macOS (6.10 rule 3),
+* ``full_fsync`` and ``fsync_dir``: durable flushes (6.10 rule 3), defined in ``fsutil``,
 * ``EventLogWriter``: appends canonical lines to the monthly ``YYYY-MM[.pN].jsonl`` files of
   this device, rolls over to the next part before a file reaches 512 KiB, cuts a truncated
   last line before appending, and recovers the last ``seq`` and ``ts`` from the files,
@@ -33,7 +33,6 @@ import contextlib
 import dataclasses
 import hashlib
 import os
-import sys
 import threading
 import time
 from bisect import bisect_left
@@ -76,8 +75,7 @@ from sunreeview.ids import (
     new_device_id,
     split_event_id,
 )
-from sunreeview.store import fsutil
-from sunreeview.store.fsutil import O_BINARY, replace_file
+from sunreeview.store.fsutil import O_BINARY, atomic_write, fsync_dir, full_fsync, write_all
 from sunreeview.store.lines import parse_stored_line
 
 # Both lock modules are typed ``Any`` because each exists on one platform family only, and
@@ -126,9 +124,6 @@ __all__ = [
 _FILE_MODE = 0o644
 _LOCK_BYTES = 1
 """Length of the byte region that ``msvcrt.locking`` locks at offset 0 of the lock file."""
-_F_FULLFSYNC = 51
-"""``F_FULLFSYNC`` on macOS (``fcntl`` exposes it, the number is the fallback)."""
-
 _TAIL_CHUNK = 4096
 
 
@@ -175,43 +170,6 @@ class LocalLayout:
         if ANY_DEVICE_ID_RE.fullmatch(device_id) is None:
             raise EventError("E_PATH", f"not a device id: {device_id!r}", field="device_id")
         return self.events_root / device_id
-
-
-# ---------------------------------------------------------------------------
-# Durable flush (6.10 rule 3)
-# ---------------------------------------------------------------------------
-
-
-def full_fsync(fd: int) -> None:
-    """Flush ``fd`` to stable storage. macOS needs ``F_FULLFSYNC``; ``fsync`` is not enough."""
-    if sys.platform == "darwin" and fcntl is not None:
-        code = getattr(fcntl, "F_FULLFSYNC", _F_FULLFSYNC)
-        try:
-            fcntl.fcntl(fd, code)
-            return
-        except OSError:
-            pass  # the file system does not support it; fall back to fsync
-    os.fsync(fd)
-
-
-def fsync_dir(path: Path) -> None:
-    """Flush a directory entry (a new file or folder) to stable storage.
-
-    Windows cannot open a directory with ``os.open`` and has no directory fsync: it is a no-op
-    there. NTFS journals the entry itself; the file data was flushed through its own handle.
-    """
-    if fsutil.IS_WINDOWS:
-        return
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        try:
-            full_fsync(fd)
-        except OSError:
-            # Some platforms refuse to flush a directory descriptor. The file data is
-            # already durable; the entry flush is best effort there.
-            pass
-    finally:
-        os.close(fd)
 
 
 # ---------------------------------------------------------------------------
@@ -669,7 +627,7 @@ class EventLogWriter:
         try:
             size = os.fstat(fd).st_size
             try:
-                _write_all(fd, line)
+                write_all(fd, line)
                 if self._durable:
                     full_fsync(fd)
             except BaseException as exc:
@@ -753,13 +711,6 @@ class EventLogWriter:
 
 def _wall_clock_ms() -> int:
     return time.time_ns() // 1_000_000
-
-
-def _write_all(fd: int, data: bytes) -> None:
-    view = memoryview(data)
-    while view:
-        written = os.write(fd, view)
-        view = view[written:]
 
 
 def _complete_size(fd: int, size: int) -> int:
@@ -967,24 +918,6 @@ def _hits(merged: list[tuple[int, int]], lo: int, hi: int) -> bool:
     return at >= 0 and merged[at][1] >= lo
 
 
-def _write_file_atomic(path: Path, data: bytes, *, durable: bool) -> None:
-    """Write ``data`` to ``path`` through a temporary file, flush it and rename it over."""
-    tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, _FILE_MODE)
-    try:
-        try:
-            _write_all(fd, data)
-            if durable:
-                full_fsync(fd)
-        finally:
-            os.close(fd)
-        replace_file(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
 def resolve_device_fork(
     layout: LocalLayout,
     old_device_id: str,
@@ -1138,7 +1071,7 @@ def resolve_device_fork(
                     path.unlink()
                     removed.append(name)
             elif local.get(name) != want:
-                _write_file_atomic(path, want, durable=durable)
+                atomic_write(path, want, _FILE_MODE, durable=durable)
                 restored.append(name)
         if durable:
             fsync_dir(old_dir)

@@ -51,7 +51,7 @@ def crt_text_mode(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
 
     def set_binary(on: bool) -> None:
         flag = FAKE_BINARY if on else 0
-        for module in (el, syncstate, queue, rb):
+        for module in (el, fsutil, queue, rb):
             monkeypatch.setattr(module, "O_BINARY", flag)
 
     monkeypatch.setattr(os, "open", fake_open)
