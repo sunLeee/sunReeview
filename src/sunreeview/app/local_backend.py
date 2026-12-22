@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import os
 import sqlite3
 import time
 from collections.abc import Callable
@@ -76,6 +77,7 @@ from sunreeview.sched.types import CardState, CardType, Queue, Rating, SchedConf
 from sunreeview.store import append, rebuild
 from sunreeview.store import cache as ca
 from sunreeview.store import contentrepo as cr
+from sunreeview.store import fold as fo
 from sunreeview.store.eventlog import EventLogWriter, LocalLayout, list_devices
 from sunreeview.web.backend import (
     MS_MAX,
@@ -98,6 +100,10 @@ LOCAL_LEARNER_ID = "1"
 FSRS6 = Fsrs6Scheduler()
 _DAY_SECS = 86_400
 _WARNING_LIMIT = 50
+EXTEND_MAX = 10_000
+"""The most cards one "Study more" press can add to a daily limit."""
+SAFE_TOTAL = 1_000_000
+"""Ceiling of the cumulative extension of one day, far below the interoperable int range."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,7 +149,7 @@ class LocalBackend(ActionsMixin, NotesMixin):
         self._study_root: str | None = None
         self._undo_groups: dict[int, list[int]] = {}
         self._refresh_universe()
-        self._sync_cache()
+        self._open_cache()
 
     # ----- lifecycle and cache --------------------------------------------------------
 
@@ -167,7 +173,7 @@ class LocalBackend(ActionsMixin, NotesMixin):
             self.layout, self.device_id, clock=lambda: int(self._now() * 1000)
         ).open()
         self._conn = _connect(self.layout.cache_path)
-        self._sync_cache()
+        self._open_cache()
 
     def __enter__(self) -> LocalBackend:
         return self
@@ -191,6 +197,25 @@ class LocalBackend(ActionsMixin, NotesMixin):
             deck_cards=self._cards,
             full=full,
         )
+
+    def _open_cache(self) -> None:
+        """First sync after the cache file is opened. A damaged file is set aside and rebuilt.
+
+        The cache is disposable (the event files are the truth), so a file that SQLite cannot
+        read must not stop the app from starting. A busy database is not damage: let it raise.
+        """
+        try:
+            self._sync_cache()
+        except sqlite3.DatabaseError as exc:
+            if "locked" in str(exc) or "busy" in str(exc):
+                raise
+            self._conn.close()
+            path = self.layout.cache_path
+            os.replace(path, path.with_name(path.name + ".corrupt"))  # keep it for a look
+            for suffix in ("-journal", "-wal", "-shm"):
+                path.with_name(path.name + suffix).unlink(missing_ok=True)
+            self._conn = _connect(path)
+            self._sync_cache(full=True)
 
     def rebuild_cache(self) -> None:
         """Throw the cache away and fold the event files again."""
@@ -507,6 +532,7 @@ class LocalBackend(ActionsMixin, NotesMixin):
         after = ev.After(**result.after)
         day, off = snap.today.isoformat(), cfg.utc_offset_min
         version = self._version
+        parent = self._last_sched_writer(card_id)
 
         def build(seq: int, ts: int) -> ev.Rev:
             return ev.Rev(
@@ -528,6 +554,7 @@ class LocalBackend(ActionsMixin, NotesMixin):
                 cv=version,
                 bs=tuple(k.split("-", 1)[1] for k in buried) or None,
                 lk=extra.get("lk"),
+                pe=parent,
                 after=after,
             )
 
@@ -539,6 +566,40 @@ class LocalBackend(ActionsMixin, NotesMixin):
             event_id=f"{self.device_id}:{seq}",
             next=self.next_card(self._root_for(info.deck_id)),
         )
+
+    def _last_sched_writer(self, card_key: str) -> str | None:
+        """Event id of the last effective schedule write of the card that this device knows.
+
+        This is the ``pe`` of the next schedule write (contract 6.3). The fold records a fork
+        when ``pe`` differs from its own last writer, so a missing ``pe`` would make every
+        second answer of a card count as a concurrent one (7.6).
+        """
+        aliases = self.store.repo.aliases()
+        cancelled: dict[str, list[tuple[int, int]]] = {}
+        for dev, lo, hi in self._conn.execute("SELECT device, lo, hi FROM cancel"):
+            cancelled.setdefault(dev, []).append((lo, hi))
+        best: tuple[int, bytes, int] | None = None
+        best_id: str | None = None
+        rows = self._conn.execute(
+            "SELECT e.device, e.seq, e.ts, e.body FROM evgroup g JOIN events e"
+            " ON e.file_id = g.file_id AND e.line_no = g.line_no"
+            " WHERE g.grp = ? AND e.k IN ('rev', 'ovr')",
+            (fo.GROUP_SEP.join(("c", card_key)),),
+        )
+        for dev, seq, ts, body in rows:
+            if any(lo <= seq <= hi for lo, hi in cancelled.get(dev, ())):
+                continue
+            line = json.loads(body)
+            if line.get("after") is None:
+                continue  # a rev without a schedule, or an override that is not a sched write
+            if line["k"] == "rev" and aliases.resolve_card(line["card"]) != card_key:
+                continue  # a sibling's answer that only buried this card
+            if line["k"] == "ovr" and line.get("op") != "sched":
+                continue
+            key = (ts, dev.encode("ascii"), seq)
+            if best is None or key > best:
+                best, best_id = key, f"{dev}:{seq}"
+        return best_id
 
     def _root_for(self, deck_id: str) -> str | None:
         """The deck the learner is studying, if it still holds this card's deck."""
@@ -656,8 +717,51 @@ class LocalBackend(ActionsMixin, NotesMixin):
     # ----- shared by the action methods (``app.local_actions``) and the note editor ----------
 
     def _override(self, op: str, tgt: str, val: Any, **extra: Any) -> int:
-        """Append one ``ovr`` line and return its seq."""
+        """Append one ``ovr`` line and return its seq.
+
+        A schedule write names the sched write it replaces in ``pe`` (7.6).
+        """
+        if op == "sched" and "pe" not in extra:
+            extra["pe"] = self._last_sched_writer(tgt)
         return self._write(lambda seq, ts: ev.Ovr(seq=seq, ts=ts, op=op, tgt=tgt, val=val, **extra))
+
+    def extend_limits(self, deck_id: str | None, *, new: int = 0, rev: int = 0) -> dict[str, Any]:
+        """Raise today's new and review limits of a deck and its sub decks ("Study more").
+
+        ``deck_id`` ``None`` means every deck. The extension is cumulative for the day, so
+        a second call adds to the first. One ``ovr extend`` line per deck (contract 6.5 and
+        7.5), written as one undo step: the study screen's undo takes all of them back.
+        """
+        for name, value in (("new", new), ("rev", rev)):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not 0 <= value <= EXTEND_MAX
+            ):
+                raise BadRequestError(f"{name} must be a whole number from 0 to {EXTEND_MAX}.")
+        if new == 0 and rev == 0:
+            raise BadRequestError("Choose how many cards to add.")
+        if deck_id is None:
+            deck_ids = sorted(self.store.decks)
+        else:
+            self._require_deck(deck_id)
+            deck_ids = [d.deck_id for d in self.store.subtree(deck_id)]
+        day, off = self._day_off()
+        have = {
+            deck: (n, r)
+            for deck, n, r in self._conn.execute(
+                "SELECT deck, new, rev FROM ext WHERE day = ?", (day,)
+            )
+        }
+        seqs = []
+        for deck in deck_ids:
+            old_new, old_rev = have.get(deck, (0, 0))
+            total = ev.ExtendVal(
+                new=min(old_new + new, SAFE_TOTAL), rev=min(old_rev + rev, SAFE_TOTAL)
+            )
+            seqs.append(self._override("extend", deck, total, day=day, off=off))
+        self._write_group(seqs)
+        return {"decks": len(deck_ids), "new": new, "rev": rev}
 
     def _day_off(self) -> tuple[str, int]:
         now_epoch = int(self._now())
@@ -769,16 +873,19 @@ class LocalBackend(ActionsMixin, NotesMixin):
             for card in sorted(todo, key=lambda c: c.card_key):
                 pos = self.store.notes[card.note_id].note.pos
                 after = ev.After(ty=0, qu=0, due=pos, ivl=0, fac=0, left=0, s=None, d=None, pos=pos)
+                parent = self._last_sched_writer(card.card_key)  # the cache is not updated yet
                 self._writer.append_new(
-                    partial(_forget_event, card.card_key, val, after), max_cached_ts=max_ts
+                    partial(_forget_event, card.card_key, val, after, parent), max_cached_ts=max_ts
                 )
         finally:
             self._sync_cache()
         return {"cards_reset": len(todo)}
 
 
-def _forget_event(card_key: str, val: ev.SchedVal, after: ev.After, seq: int, ts: int) -> ev.Ovr:
-    return ev.Ovr(seq=seq, ts=ts, op="sched", tgt=card_key, val=val, after=after)
+def _forget_event(
+    card_key: str, val: ev.SchedVal, after: ev.After, parent: str | None, seq: int, ts: int
+) -> ev.Ovr:
+    return ev.Ovr(seq=seq, ts=ts, op="sched", tgt=card_key, val=val, pe=parent, after=after)
 
 
 def _connect(path: Path) -> sqlite3.Connection:
