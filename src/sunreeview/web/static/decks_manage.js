@@ -1,4 +1,4 @@
-/* sunReeview deck management: a "..." menu on each deck row (rename, reset progress, delete)
+/* sunReeview deck management: a "..." menu on each deck row (study options, rename, reset progress, delete)
  * and the trash dialog (restore, delete for good).
  *
  * It does not change app.js. It watches #main for a new deck list and adds its controls to
@@ -16,6 +16,7 @@
     ko: {
       menuLabel: "{name} 덱 관리 메뉴",
       menuTitle: "덱 관리",
+      options: "학습 설정",
       rename: "이름 바꾸기",
       reset: "학습 진도 초기화",
       del: "삭제",
@@ -67,6 +68,7 @@
     en: {
       menuLabel: "Manage deck {name}",
       menuTitle: "Manage deck",
+      options: "Study options",
       rename: "Rename",
       reset: "Reset study progress",
       del: "Delete",
@@ -382,12 +384,18 @@
     list[(index + list.length) % list.length].focus();
   }
 
+  // The options page is a separate screen; it picks the deck from the ?deck= query.
+  function openOptions(deck) {
+    window.location.href = "/static/options.html?deck=" + encodeURIComponent(deck.id);
+  }
+
   function showMenu(button, deck) {
     closeMenu(false);
     var returnFocus = function () {
       if (document.contains(button)) { button.focus(); } else { main.focus(); }
     };
     var entries = [
+      { label: tr("options"), run: function () { openOptions(deck); } },
       { label: tr("rename"), run: function () { doRename(deck, returnFocus); } },
       { label: tr("reset"), run: function () { doReset(deck, returnFocus); } },
       { label: tr("del"), run: function () { doDelete(deck, returnFocus); }, danger: true }
