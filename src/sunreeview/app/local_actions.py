@@ -36,25 +36,42 @@ from sunreeview.web.backend import (
 )
 
 if TYPE_CHECKING:
+    import sqlite3
+    from collections.abc import Callable
+
+    from sunreeview.app.deckstore import CardInfo as CardRef
+    from sunreeview.app.deckstore import DeckStore
+    from sunreeview.app.local_backend import _Snapshot
+    from sunreeview.sched.types import CardState
     from sunreeview.store.eventlog import LocalLayout
 
 _DAY_SECS = 86_400
 _DUE_RE = re.compile(r"(\d{1,4})(?:-(\d{1,4}))?(!)?")
 _UNDO_LIMIT = 200
 HISTORY_SHOWN = 10
-_SCHED_LABELS = {"forget": "forget", "setdue": "set_due"}
+# The lookup key can be ``None`` (an ``ovr`` line without a ``why``), which maps to no label.
+_SCHED_LABELS: dict[str | None, str] = {"forget": "forget", "setdue": "set_due"}
 
 
 class ActionsMixin:
     """``StudyActions`` on top of ``LocalBackend`` (uses its cache, clock and event writer)."""
 
-    # Provided by ``LocalBackend``.
-    device_id: str
-    layout: LocalLayout
-    _study_root: str | None
-    _conn: Any
-    _cards: dict[str, Any]
-    store: Any
+    # Provided by ``LocalBackend`` (the one definition). Seen by the type checker only, so
+    # nothing here exists at runtime and the real attributes and methods are not shadowed.
+    if TYPE_CHECKING:
+        device_id: str
+        layout: LocalLayout
+        _study_root: str | None
+        _conn: sqlite3.Connection
+        _cards: dict[str, CardRef]
+        store: DeckStore
+        _now: Callable[[], float]
+
+        def _write(self, build: Callable[[int, int], ev.Event]) -> int: ...
+        def _require_card(self, card_id: str) -> CardRef: ...
+        def _day_off(self) -> tuple[str, int]: ...
+        def _override(self, op: str, tgt: str, val: Any, **extra: Any) -> int: ...
+        def _state_of(self, card_id: str) -> tuple[_Snapshot, CardState]: ...
 
     # last seq of a note-wide action -> all seqs of the action
     _undo_groups: dict[int, list[int]]
