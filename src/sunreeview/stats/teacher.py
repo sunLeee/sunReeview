@@ -38,7 +38,7 @@ from sunreeview.store.contentrepo import (
     RosterEntry,
     learner_relpath,
 )
-from sunreeview.store.lines import parse_stored_line
+from sunreeview.store.incremental import NewLine
 from sunreeview.store.profile import ProfileError, consent_covers_all_items, consent_is_current
 
 DAY_MS = 86_400_000
@@ -433,16 +433,17 @@ class OpsReader:
     def _read_events_at(root: Path) -> tuple[_Events, str]:
         conn = ca.connect(":memory:")
         try:
-            report = rb.update_cache(conn, root)
+            lines: list[NewLine] = []
+            report = rb.update_cache(conn, root, parsed=lines)
             cancels: dict[str, list[tuple[int, int]]] = defaultdict(list)
             for dev, lo, hi in conn.execute("SELECT device, lo, hi FROM cancel"):
                 cancels[dev].append((lo, hi))
             effective: list[tuple[str, Event]] = []
             seen: set[tuple[str, int]] = set()
-            for dev, body in conn.execute(
-                "SELECT device, body FROM events ORDER BY ts, device, seq"
-            ):
-                e = parse_stored_line(body.encode("utf-8"), dev)
+            # The cache was empty, so ``lines`` is every stored line: no second parse.
+            # The sort is stable, so equal keys keep the file order of the table.
+            for nl in sorted(lines, key=lambda x: (x.event.ts, x.device, x.event.seq)):
+                dev, e = nl.device, nl.event
                 if isinstance(e, UnknownEvent | Cfg) or (dev, e.seq) in seen:
                     continue
                 seen.add((dev, e.seq))
