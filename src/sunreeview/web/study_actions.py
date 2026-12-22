@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
+from collections.abc import Set as AbstractSet
 from typing import Any
 
 from starlette.requests import Request
@@ -45,7 +46,9 @@ def _actions_of(backend: StudyBackend) -> StudyActions:
     return backend
 
 
-def _check_keys(data: dict[str, Any], required: set[str], optional: set[str] = frozenset()) -> None:
+def _check_keys(
+    data: dict[str, Any], required: set[str], optional: AbstractSet[str] = frozenset()
+) -> None:
     keys = set(data)
     if not required <= keys or not keys <= required | optional:
         wanted = ", ".join(sorted(required)) + (

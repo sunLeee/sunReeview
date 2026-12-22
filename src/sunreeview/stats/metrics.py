@@ -668,7 +668,7 @@ def card_states(cards: Iterable[Mapping[str, Any]], today: date) -> dict[str, An
     Only cards that have a folded state are here; cards the learner never saw are not known.
     """
     states = {"new": 0, "learning": 0, "young": 0, "mature": 0, "suspended": 0}
-    ivl = dict.fromkeys(IVL_BUCKETS, 0)
+    ivl: dict[str, int] = dict.fromkeys(IVL_BUCKETS, 0)
     due_in = [0] * 31  # index 0..29 days ahead, 30 = later
     overdue = leech = 0
     for c in cards:

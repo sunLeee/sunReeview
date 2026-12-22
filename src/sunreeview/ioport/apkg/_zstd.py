@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from sunreeview.ioport.model import MissingDependencyError
 
@@ -24,9 +24,9 @@ def open_zstd(raw: BinaryIO) -> BinaryIO:
     stopped by the caller.
     """
     try:
-        from compression import zstd  # Python 3.14+
+        from compression import zstd  # type: ignore[import-not-found]  # exists on Python 3.14+ only
 
-        return zstd.ZstdFile(raw)  # type: ignore[return-value]
+        return cast(BinaryIO, zstd.ZstdFile(raw))  # a BufferedIOBase that reads like BinaryIO
     except ImportError:
         pass
     try:
@@ -35,12 +35,13 @@ def open_zstd(raw: BinaryIO) -> BinaryIO:
         raise ZstdMissingError(
             "reading a V18 package needs zstd: use Python 3.14 or install 'zstandard'"
         ) from exc
-    return zstandard.ZstdDecompressor().stream_reader(raw, read_across_frames=True)  # type: ignore[return-value]
+    reader = zstandard.ZstdDecompressor().stream_reader(raw, read_across_frames=True)
+    return cast(BinaryIO, reader)  # the reader has the read methods of BinaryIO
 
 
 def zstd_available() -> bool:
     try:
-        import compression.zstd  # noqa: F401
+        import compression.zstd  # noqa: F401  # type: ignore[import-not-found]  # Python 3.14+ only
     except ImportError:
         pass
     else:

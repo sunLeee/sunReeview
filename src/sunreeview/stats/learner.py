@@ -316,7 +316,9 @@ def _retention(rows: list[tuple[str, int, str, int]]) -> dict[str, Any]:
 def _states(
     cards: list[tuple[dict[str, Any] | None, bool, str | None]], day0: date
 ) -> dict[str, int]:
-    out = dict.fromkeys(("new", "learning", "young", "mature", "suspended", "buried"), 0)
+    out: dict[str, int] = dict.fromkeys(
+        ("new", "learning", "young", "mature", "suspended", "buried"), 0
+    )
     today = day0.isoformat()
     for sched, susp, bury_day in cards:
         if susp:

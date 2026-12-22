@@ -118,9 +118,10 @@ class _Import:
             raise CorruptPackageError(
                 f"notetype {name!r} needs 1-{MAX_FIELDS} fields", source_ref=ref
             )
-        names = [f.get("name") if isinstance(f, dict) else f for f in raw_fields]
-        folded = [n.casefold() for n in names if isinstance(n, str) and n.strip()]
-        if len(folded) != len(names) or len(set(folded)) != len(folded):
+        raw_names = [f.get("name") if isinstance(f, dict) else f for f in raw_fields]
+        names = [n for n in raw_names if isinstance(n, str) and n.strip()]
+        folded = [n.casefold() for n in names]
+        if len(names) != len(raw_names) or len(set(folded)) != len(folded):
             raise CorruptPackageError(
                 f"notetype {name!r} has an empty or repeated field name", source_ref=ref
             )
@@ -441,7 +442,7 @@ def read_deck_repo(root: Path, collector: Collector, budget: Budget) -> None:
             front = _read_text(tdir / "front.html", budget, tref) if real else ""
             back = _read_text(tdir / "back.html", budget, tref) if real else ""
             templates.append(CardTemplate(label or f"Card {i}", front, back, str(tid)))
-        kind = meta.get("kind") if meta.get("kind") in ("standard", "cloze") else "standard"
+        kind = "cloze" if meta.get("kind") == "cloze" else "standard"
         sort_id = meta.get("sort_field_id")
         sort_field = ids.get(str(sort_id)) if sort_id else None
         if not fields or not templates:
@@ -501,13 +502,18 @@ def _add_repo_note(
     obj = load_json(budget.read(path, ref), collector.limits, ref)
     notetype_key = obj.get("notetype") if isinstance(obj, dict) else None
     names = field_names.get(notetype_key) if isinstance(notetype_key, str) else None
-    if names is None or not isinstance(obj.get("fields"), dict):
+    if (
+        not isinstance(notetype_key, str)
+        or names is None
+        or not isinstance(obj.get("fields"), dict)
+    ):
         collector.warn("W_NOTE_SKIPPED", "the note has an unknown notetype or no fields", ref)
         return
     notetype = collector.notetypes[notetype_key]
     by_name = {names.get(fid, fid): _text(v) for fid, v in obj["fields"].items()}
     values = [by_name.get(f.name) or "" for f in notetype.fields]
-    guid = obj.get("anki_guid") if isinstance(obj.get("anki_guid"), str) else ""
+    raw_guid = obj.get("anki_guid")
+    guid = raw_guid if isinstance(raw_guid, str) else ""
     guid = guid if valid_guid(guid) else str(obj.get("note_id") or "")
     fields = tuple(clip_field(v, collector.limits, collector, ref) for v in values)
     collector.add_note(
