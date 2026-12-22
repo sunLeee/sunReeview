@@ -9,6 +9,7 @@ like GitHub (tarball path). No call leaves the machine.
 * O2 a force push stops the fetch and the dashboard keeps the last good state.
 * O3 without git the tarball path gives the same dashboard.
 * O4 a hostile tarball (path escape, link, huge size, bomb) is refused and changes nothing.
+* O6 an unexpected failure is logged with its traceback and without the token.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from __future__ import annotations
 import http.server
 import io
 import json
+import logging
+import secrets
 import shutil
 import subprocess
 import tarfile
@@ -386,3 +389,22 @@ def test_o5_serve_repo_option_keeps_the_folder_under_the_data_folder(tmp_path: P
     assert loop._mirror.refresh().status == "updated"
     assert (loop.folder / "learners" / "101" / "profile.json").is_file()
     assert (data / "ops-records").is_dir() and loop.status()["interval_minutes"] == 5
+
+
+def test_o6_unexpected_failure_is_logged_without_the_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    token = "ghp_" + secrets.token_hex(16)
+    mirror = rs.RecordsMirror("https://example.invalid/o/r.git", tmp_path / "records", token=token)
+
+    def broken() -> rs.MirrorResult:
+        raise PermissionError(f"cannot write below the clone folder (auth {token})")
+
+    monkeypatch.setattr(mirror, "_refresh", broken)
+    with caplog.at_level(logging.ERROR, logger=rs.logger.name):
+        result = mirror.refresh()
+    assert result.status == "error" and result.error is not None
+    assert result.error.message == "Unexpected failure."  # the screen text is unchanged
+    assert "PermissionError" in caplog.text and "cannot write below" in caplog.text
+    assert token not in caplog.text and "***" in caplog.text
+    assert token not in json.dumps(mirror.status())

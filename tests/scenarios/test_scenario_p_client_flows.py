@@ -180,3 +180,44 @@ def test_p5_no_request_reaches_github_before_consent(world):
     assert list(state.requests) == seen and "ada/records" not in state.gh.repos
     me.consent()  # a consent alone sends nothing either
     assert list(state.requests) == seen and state.pulls(REPO) == []
+
+
+def test_p7_secondary_rate_limit_waits_and_retries_and_never_asks_for_a_new_login(world):
+    base, state, me, verifier = world
+    me.login()
+    me.study(1, 2)
+    me.consent()
+    state.fail_once["*"] = ["403rl", "403rl"]  # a whole class syncs at the same moment
+    slept = len(me.clock.sleeps)
+    done = me.mgr.sync_now()
+    assert done["ok"] and done["committed"] and not done["relogin_required"]
+    assert me.clock.sleeps[slept : slept + 2] == [float(state.retry_after_s)] * 2
+    assert me.remote_file("ada/records", BRANCH) == me.local()
+
+    # A limit that does not lift ends in E_BUSY (not E_AUTH): the lines stay local and are kept.
+    me.study(3)
+    state.fail["*"] = "403rl"
+    stuck = me.mgr.sync_now()
+    assert not stuck["ok"] and stuck["error"]["code"] == "E_BUSY" and not stuck["relogin_required"]
+    state.fail.pop("*")
+    assert me.mgr.sync_now()["ok"] and me.remote_file("ada/records", BRANCH) == me.local()
+
+
+def test_p8_a_repo_that_is_not_the_fork_and_a_fork_that_never_gets_ready_are_refused(world):
+    base, state, me, verifier = world
+    me.login()
+    me.study(1)
+    me.consent()
+    # The learner already owns a repo with the fork's name that is not a fork of the operator's.
+    state.create_repo(ADA, "records", {"README.md": "mine\n"})
+    clash = me.mgr.sync_now()
+    assert not clash["ok"] and clash["error"]["code"] == "E_FORK_CONFLICT"
+    assert state.pulls(REPO) == [] and me.offsets() == {}
+
+    # With the clash gone, a fork that stays "not found" is given up after a bounded wait.
+    del state.gh.repos["ada/records"]
+    state.fork_pending_polls = 10_000
+    slept = len(me.clock.sleeps)
+    late = me.mgr.sync_now()
+    assert not late["ok"] and late["error"]["code"] == "E_FORK_TIMEOUT"
+    assert len(me.clock.sleeps) - slept >= 2 and state.pulls(REPO) == []

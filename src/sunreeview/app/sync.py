@@ -42,6 +42,7 @@ from typing import Any, Protocol
 
 from sunreeview import events as ev
 from sunreeview.app import adopt
+from sunreeview.app.deckstore import DeckStore
 from sunreeview.app.devflow import (
     GITHUB_BASE,
     DeviceCode,
@@ -61,7 +62,7 @@ from sunreeview.app.gh_transport import (
     TransportAbort,
 )
 from sunreeview.app.syncstate import DeviceInfo, FileOffset, SyncState, atomic_write
-from sunreeview.ids import DEVICE_ID_RE, new_device_id
+from sunreeview.ids import DEVICE_ID_RE, Aliases, new_device_id
 from sunreeview.store import cache as ca
 from sunreeview.store import profile as pf
 from sunreeview.store import rebuild as rb
@@ -767,8 +768,7 @@ class SyncManager:
         directory = layout.events_dir(device)
         if directory.is_dir():
             for path in sorted(directory.glob("*.jsonl")):
-                data = ev.truncate_to_last_lf(path.read_bytes())
-                tail = data[sstate.confirmed(f"events/{device}/{path.name}") :]
+                tail = _unsent_tail(path, sstate.confirmed(f"events/{device}/{path.name}"))
                 size += len(tail)
                 lines += tail.count(b"\n")
         return lines, size
@@ -862,8 +862,8 @@ class SyncManager:
             directory = layout.events_dir(device)
             if directory.is_dir():
                 for path in directory.glob("*.jsonl"):
-                    data = ev.truncate_to_last_lf(path.read_bytes())
-                    total += data[sstate.confirmed(f"events/{device}/{path.name}") :].count(b"\n")
+                    offset = sstate.confirmed(f"events/{device}/{path.name}")
+                    total += _unsent_tail(path, offset).count(b"\n")
         return total
 
     def screen_status(self) -> dict[str, Any]:
@@ -1402,6 +1402,10 @@ class SyncManager:
         if info.pending_fork_id is None:
             info.pending_fork_id = new_device_id()
             info.save(self._device_path(layout))
+        resolution = None
+        binder = self.local_binder
+        if binder is not None:
+            binder.detach()  # the study backend holds the writer lock of this folder
         try:
             resolution = resolve_device_fork(
                 layout,
@@ -1412,6 +1416,12 @@ class SyncManager:
             )
         except WriterLockError:
             raise _Abort(_err("E_WRITER_BUSY", "the event writer is open; try again")) from None
+        finally:
+            if binder is not None:
+                # The old files now hold server bytes: write on the new id, or on the old one
+                # when nothing moved. Opening again also catches the cache up.
+                moved_to = resolution.new_device_id if resolution is not None else None
+                binder.attach(layout, moved_to or device)
         if not resolution.forked or resolution.new_device_id is None:
             raise _Abort(_err("E_FORK", "no fork found although the files differ"))
         info.device_id = resolution.new_device_id
@@ -1476,9 +1486,12 @@ class SyncManager:
             if self.on_remote_changed is not None:
                 self.on_remote_changed()
             else:
+                aliases, deck_cards = self._deck_inputs()
                 conn = ca.connect(layout.cache_path)
                 try:
-                    rb.update_cache(conn, layout.events_root)
+                    rb.update_cache(
+                        conn, layout.events_root, aliases=aliases, deck_cards=deck_cards
+                    )
                 finally:
                     conn.close()
             res["cache_updated"] = True
@@ -1486,6 +1499,31 @@ class SyncManager:
             res["cache_updated"] = False
             res["cache_error"] = type(exc).__name__
 
+    def _deck_inputs(self) -> tuple[Aliases, list[str]]:
+        """The aliases and card keys of the deck folder, as the study backend passes them.
+
+        The cache keeps a hash of both. Without them a sync would fold the lines with no aliases
+        and drop the deck-only card rows, and the study screen would be wrong until its next write.
+        """
+        deck_root = self._data_dir / "local" / "deck"
+        if not deck_root.is_dir():
+            return Aliases.empty(), []
+        store = DeckStore(deck_root, self._data_dir / "local" / "media")
+        return store.repo.aliases(), list(store.cards())
+
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _unsent_tail(path: Path, offset: int) -> bytes:
+    """The complete lines of ``path`` after ``offset``, reading only the bytes after it.
+
+    The status calls run at every open, close and tick: a file that is fully confirmed costs one
+    ``stat`` and a long log is not read again and again. A half written last line is cut off.
+    """
+    if path.stat().st_size <= offset:
+        return b""
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        return ev.truncate_to_last_lf(handle.read())
