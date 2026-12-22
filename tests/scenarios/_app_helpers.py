@@ -5,9 +5,11 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import queue
 import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,6 +82,31 @@ class RunningApp:
             raise
 
 
+def read_first_line(proc: subprocess.Popen[str], *, timeout: float) -> str:
+    """First non-empty stdout line of ``proc``, or "" if none arrives within ``timeout`` seconds.
+
+    ``readline()`` blocks, so it runs on a daemon thread and the wait has a deadline. A child
+    that hangs before it prints (a lock, an import stall) then fails with a message instead of
+    holding the test until the CI job times out. The thread ends when the child is killed.
+    """
+    assert proc.stdout is not None
+    found: queue.Queue[str] = queue.Queue(maxsize=1)
+
+    def read() -> None:
+        assert proc.stdout is not None
+        for raw in iter(proc.stdout.readline, ""):
+            if raw.strip():
+                found.put(raw.strip())
+                return
+        found.put("")  # end of output: the child exited without printing
+
+    threading.Thread(target=read, daemon=True).start()
+    try:
+        return found.get(timeout=timeout)
+    except queue.Empty:
+        return ""
+
+
 def start_app(data_dir: Path, args: list[str], cwd: Path) -> RunningApp:
     """Start ``python -m sunreeview <args>`` with no window and wait for ``PORT=<n>``."""
     env = dict(os.environ, NO_WINDOW="1", SUNREEVIEW_DATA_DIR=str(data_dir))
@@ -96,16 +123,10 @@ def start_app(data_dir: Path, args: list[str], cwd: Path) -> RunningApp:
         encoding="utf-8",
         **NEW_GROUP,
     )
-    assert proc.stdout is not None
-    deadline = time.monotonic() + 20
-    line = ""
-    while time.monotonic() < deadline:
-        line = proc.stdout.readline().strip()
-        if line or proc.poll() is not None:
-            break
+    line = read_first_line(proc, timeout=20)
     if not line.startswith("PORT="):
-        err = proc.stderr.read() if proc.stderr else ""
         proc.kill()
+        err = proc.stderr.read() if proc.stderr else ""
         raise AssertionError(f"no PORT line: {line!r} stderr={err!r}")
     if "--launch-file" in args:
         # The server prints PORT first and writes the launch file right after.
