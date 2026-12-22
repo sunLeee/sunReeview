@@ -37,7 +37,7 @@
       "time.ago.d": "{n}일 전",
       "login.title": "GitHub로 로그인",
       "login.course": "이 앱은 선생님 과정({repo})에 연결되어 있습니다.",
-      "login.intro": "GitHub 로그인은 누구인지 확인하는 데만 씁니다. 이 앱은 당신의 GitHub 저장소에 접근하지 않습니다.",
+      "login.intro": "GitHub 로그인은 누구인지 확인하고, 동기화를 켰을 때 내 fork에 기록을 올리는 데 씁니다. 필요한 권한은 로그인 뒤 다음 화면에서 자세히 알려 드립니다.",
       "login.expiredBanner": "로그인이 만료됐습니다. 기록은 이 컴퓨터에 그대로 있습니다.",
       "login.button": "GitHub로 로그인",
       "login.starting": "코드를 받는 중...",
@@ -265,7 +265,7 @@
       "time.ago.d": "{n} d ago",
       "login.title": "Log in with GitHub",
       "login.course": "This app is connected to your teacher's course ({repo}).",
-      "login.intro": "GitHub login only proves who you are. This app does not access your GitHub repositories.",
+      "login.intro": "GitHub login proves who you are and, once sync is on, lets this app push your records to your own fork. The permission it needs is explained in detail on the next screen after you log in.",
       "login.expiredBanner": "Your login has expired. Your records are still on this computer.",
       "login.button": "Log in with GitHub",
       "login.starting": "Getting a code...",
@@ -550,6 +550,7 @@
   var S = {
     status: null,        // last sync_status() answer
     key: null,           // view key, to move focus when it changes
+    refocus: "",         // id of a control to focus once it is enabled again
     login: null,         // {phase, uri, code, expiresAt, total, copied}
     pollTimer: null,
     tickTimer: null,
@@ -654,7 +655,38 @@
         h("code", {}, t("err.code", { code: error.code }))));
   }
 
+  // render() rebuilds the page, so remember which control had focus and give it back afterwards.
+  function focusedId() {
+    var active = document.activeElement;
+    var main = $("main");
+    return active && active.id && main.contains(active) ? active.id : "";
+  }
+
+  // The status card is rebuilt on every poll, so it is not a live region itself. This small
+  // hidden line is updated only when its text really changes, which keeps a screen reader quiet.
+  function announceStatus(text) {
+    var line = $("status-live");
+    if (line.textContent !== text) { line.textContent = text; }
+  }
+
   function render() {
+    var focusId = focusedId();
+    if (focusId && focusId !== S.refocus) { S.refocus = ""; }   // the user moved on: do not steal focus later
+    focusId = focusId || S.refocus;
+    renderPage();
+    var again = focusId ? document.getElementById(focusId) : null;
+    if (!again) { return; }
+    if (again.disabled) {   // wait for the button to be enabled again (sync running)
+      if (!S.syncing) { S.refocus = ""; }
+      return;
+    }
+    S.refocus = "";
+    var current = document.activeElement;
+    // Keep a focus that render already moved on purpose (the new step's heading).
+    if (!current || current === document.body || !$("main").contains(current)) { again.focus(); }
+  }
+
+  function renderPage() {
     var status = S.status;
     clear($("view"));
     clear($("status-card"));
@@ -676,6 +708,7 @@
     }
     var state = stateOf(status);
     renderStatusCard(status, state);
+    announceStatus(t("state." + state) + (status.syncing ? ". " + t("row.syncing") : ""));
     var shown = S.actionError || (status.error ? normalizeStatusError(status.error) : null);
     if (shown) { $("notice-area").append(noticeNode(shown)); }
     var key = state + (S.login ? ":login" : "") + (S.declined && state === "needs_consent" ? ":declined" : "");
@@ -1105,6 +1138,7 @@
   function doSyncNow() {
     S.actionError = null;
     S.syncing = true;
+    S.refocus = "sync-now";   // the button is disabled while syncing; focus returns when it is enabled
     render();
     request("POST", "/api/sync/now").then(function (data) {
       S.syncing = false;
