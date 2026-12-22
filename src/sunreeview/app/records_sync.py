@@ -23,6 +23,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -31,6 +32,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -40,6 +42,8 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from sunreeview.store.fsutil import CREATE_NO_WINDOW, replace_file
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_API_BASE = "https://api.github.com"
 DEFAULT_BRANCH = "main"
@@ -231,7 +235,9 @@ class RecordsMirror:
             tmp.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_text(json.dumps(self._state, sort_keys=True), encoding="utf-8", newline="\n")
             replace_file(tmp, self._state_path)
-        except OSError:
+        except OSError as exc:
+            # The mirror goes on in memory; after a restart it starts from the old position.
+            logger.warning("the mirror state could not be saved: %s", type(exc).__name__)
             with contextlib.suppress(OSError):
                 tmp.unlink()
 
@@ -267,7 +273,8 @@ class RecordsMirror:
                 result = self._refresh()
             except MirrorError as exc:
                 result = MirrorResult("error", error=exc)
-            except Exception:
+            except Exception as exc:  # the loop must live on; the cause goes to the log
+                logger.error("the records mirror failed unexpectedly:\n%s", self._scrubbed(exc))
                 result = MirrorResult("error", error=MirrorError(E_FOLDER, "Unexpected failure."))
             finally:
                 self._refreshing = False
@@ -285,6 +292,11 @@ class RecordsMirror:
         if result.status == "updated" and self.on_change is not None:
             self.on_change(result)
         return result
+
+    def _scrubbed(self, exc: BaseException) -> str:
+        """The traceback of ``exc`` as text, with the token (if any) replaced."""
+        text = "".join(traceback.format_exception(exc))
+        return text.replace(self._token, "***") if self._token else text
 
     def _git_path(self) -> str | None:
         return shutil.which(self._git) if self._git else None
