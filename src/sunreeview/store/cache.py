@@ -443,22 +443,45 @@ def write_state(
 # ---------------------------------------------------------------------------
 
 
+_CARD_LINES: dict[str, tuple[tuple[Any, ...], str]] = {}
+"""The digest line of each card with the row it was built from, kept from the last dump.
+
+A card line is a pure function of its row, so a line is reused only while the row is equal.
+That makes the memo safe for any connection, after a rollback or a rewrite, and it needs no
+invalidation. Card lines are by far the largest part of the dump and one answer changes a
+few of them, so the next dump rebuilds only those. Every dump replaces the memo, which keeps
+it as small as the last cache that was dumped.
+"""
+
+
+def _card_line(key: str, row: tuple[Any, ...]) -> str:
+    sched, susp, bury_day, bury_src, flag, reps, lapses = row
+    rec = {
+        "sched": None if sched is None else json.loads(sched),
+        "susp": None if susp is None else bool(susp),
+        "bury": None if bury_day is None else {"day": bury_day, "src": bury_src},
+        "flag": flag,
+        "reps": reps,
+        "lapses": lapses,
+    }
+    return _json(["card", key, rec])
+
+
 def digest_lines(conn: sqlite3.Connection) -> list[str]:
     """The canonical dump of 8.4 read from the tables. It equals ``fold.dump_lines``."""
     lines: list[str] = []
-    for key, sched, susp, bury_day, bury_src, flag, reps, lapses in conn.execute(
+    seen: dict[str, tuple[tuple[Any, ...], str]] = {}
+    for key, *values in conn.execute(
         "SELECT card_key, sched, susp, bury_day, bury_src, flag, reps, lapses FROM cards"
         " WHERE has_state = 1"
     ):
-        rec = {
-            "sched": None if sched is None else json.loads(sched),
-            "susp": None if susp is None else bool(susp),
-            "bury": None if bury_day is None else {"day": bury_day, "src": bury_src},
-            "flag": flag,
-            "reps": reps,
-            "lapses": lapses,
-        }
-        lines.append(_json(["card", key, rec]))
+        row = tuple(values)
+        known = _CARD_LINES.get(key)
+        line = known[1] if known is not None and known[0] == row else _card_line(key, row)
+        seen[key] = (row, line)
+        lines.append(line)
+    _CARD_LINES.clear()
+    _CARD_LINES.update(seen)
     for note, name, on in conn.execute('SELECT note, name, "on" FROM tags'):
         lines.append(_json(["tag", note, name, bool(on)]))
     for key, scope, val in conn.execute("SELECT key, scope, val FROM cfg"):

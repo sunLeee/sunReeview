@@ -184,6 +184,7 @@ def update_cache(
     full: bool = False,
     check: bool = False,
     limits: Limits = DEFAULT_LIMITS,
+    parsed: list[inc.NewLine] | None = None,
 ) -> RebuildReport:
     """Bring the cache up to date with the event files below ``events_root``.
 
@@ -200,16 +201,23 @@ def update_cache(
     ``check=True`` is B9 for the incremental path: the tables are compared with a fold of
     all stored lines, which costs as much as a full fold. A full rebuild always does it.
 
+    ``parsed``, when given, is filled with the lines this call parsed from the files, so a
+    caller that reads a fresh cache (every line is new) need not parse the stored bodies
+    again. It is cleared first and holds the lines of the call that finally ran.
+
     Raises ``AppUpdateNeeded`` for a line with a newer event ``v`` (8.3 rule 7).
     """
     alias_table = Aliases.empty() if aliases is None else aliases
     deck_list = sorted(set(deck_cards))
+    sink: list[inc.NewLine] = [] if parsed is None else parsed
+    sink.clear()
     if full:
-        return _update(conn, events_root, alias_table, deck_list, True, False, check, limits)
+        return _update(conn, events_root, alias_table, deck_list, True, False, check, limits, sink)
     try:
-        return _update(conn, events_root, alias_table, deck_list, False, False, check, limits)
+        return _update(conn, events_root, alias_table, deck_list, False, False, check, limits, sink)
     except _NeedFull:
-        return _update(conn, events_root, alias_table, deck_list, True, True, check, limits)
+        sink.clear()
+        return _update(conn, events_root, alias_table, deck_list, True, True, check, limits, sink)
 
 
 def _load_all(conn: sqlite3.Connection, limits: Limits) -> list[inc.NewLine]:
@@ -231,6 +239,7 @@ def _update(
     fallback: bool,
     check: bool,
     limits: Limits,
+    sink: list[inc.NewLine],
 ) -> RebuildReport:
     with ca.transact(conn):
         fresh = ca.init_schema(conn, reset=full)
@@ -314,6 +323,7 @@ def _update(
                 "UPDATE files SET size = ?, prefix_sha256 = ?, lines = ? WHERE file_id = ?",
                 (offset, _sha(memoryview(data)[:offset]), line_no, file_id),
             )
+        sink.extend(new_lines)
         new_events = len(new_lines)
 
         alias_sha = _aliases_sha(aliases)

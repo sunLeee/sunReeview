@@ -152,6 +152,7 @@ class LocalBackend(ActionsMixin, NotesMixin):
         retimed = self._retime_future_lines()
         self._conn = _connect(self.layout.cache_path)
         self._broken: set[str] = set()
+        self._card_memo: dict[str, tuple[tuple[Any, ...], QueueCard, int, str]] = {}
         self._study_root: str | None = None
         self._undo_groups: dict[int, list[int]] = {}
         self._refresh_universe()
@@ -361,21 +362,29 @@ class LocalBackend(ActionsMixin, NotesMixin):
         cards: dict[str, QueueCard] = {}
         flags: dict[str, int] = {}
         tokens: dict[str, str] = {}
+        memo: dict[str, tuple[tuple[Any, ...], QueueCard, int, str]] = {}
         for key, info in self._cards.items():
             if key in self._broken:
                 continue
             sched, susp, bury_day, flag, reps, lapses, _ = rows.get(
                 key, (None, None, None, None, 0, 0, 0)
             )
+            # Everything the card below is built from. While it is equal the card is too, so
+            # an answer rebuilds only the cards it changed, whatever wrote the cache.
+            pos = None if sched else self.store.notes[info.note_id].note.pos
+            sig = (info, pos, sched, susp, bury_day == day, flag, reps, lapses)
+            known = self._card_memo.get(key)
+            if known is not None and known[0] == sig:
+                memo[key] = known
+                cards[key], flags[key], tokens[key] = known[1:]
+                continue
             if sched:
                 state = CardState.from_after(json.loads(sched), reps=reps, lapses=lapses)
             else:
-                state = replace(
-                    CardState.new_card(self.store.notes[info.note_id].note.pos),
-                    reps=reps,
-                    lapses=lapses,
-                )
-            cards[key] = QueueCard(
+                state = CardState.new_card(pos)
+                if reps or lapses:  # a card forgotten back to new keeps its counters
+                    state = replace(state, reps=reps, lapses=lapses)
+            card = QueueCard(
                 card_key=key,
                 note_id=info.note_id,
                 deck_id=info.deck_id,
@@ -384,8 +393,10 @@ class LocalBackend(ActionsMixin, NotesMixin):
                 suspended=bool(susp),
                 buried=bury_day == day,
             )
-            flags[key] = flag or 0
-            tokens[key] = f"{reps}.{_short(sched or 'new')}"
+            token = f"{reps}.{_short(sched or 'new')}"
+            memo[key] = (sig, card, flag or 0, token)
+            cards[key], flags[key], tokens[key] = card, flag or 0, token
+        self._card_memo = memo
         return _Snapshot(now_epoch, today, values, decks, cards, flags, tokens)
 
     def _queue(self, snap: _Snapshot, root: str | None) -> QueueResult:
