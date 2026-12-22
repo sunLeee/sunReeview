@@ -87,15 +87,23 @@ _MATH_SCRIPT = (
     "<script>if (window.SrMath) { window.SrMath.render(document.getElementById('sr-card')); }"
     "</script>"
 )
-# Image files a card frame may fetch from the media folder (no SVG: it can carry script).
-_FRAME_IMAGE_TYPES = {
+# Files a card frame may fetch from the media folder. Images (no SVG: it can carry script) and
+# audio, both of which a browser only plays or draws and never runs.
+_FRAME_MEDIA_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".gif": "image/gif",
     ".webp": "image/webp",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+    ".flac": "audio/flac",
 }
-_FRAME_IMG_SRC = re.compile(r"""(<img\b[^>]*?\bsrc=["'])/media/""", re.IGNORECASE)
+_FRAME_MEDIA_SRC = re.compile(r"""(<(?:img|audio)\b[^>]*?\bsrc=["'])/media/""", re.IGNORECASE)
 _UNSAFE_NAME_CHARS = re.compile(r"[^\w.\- ]")
 
 # Base style of a card frame. The card CSS comes after it and wins. The page behind the frame
@@ -112,16 +120,103 @@ _FRAME_BASE_CSS = (
     "overflow-wrap:anywhere;word-break:keep-all;text-wrap:pretty}"
     "hr#answer{border:0;border-top:1px solid rgba(128,128,128,.4);margin:18px 0}"
     "img{max-width:100%;height:auto}"
+    # The typed-answer diff (the class names are Anki's). Dark text on a light mark in both themes.
+    ".typeGood,.typeBad,.typeMissed{color:#1f2937;white-space:pre-wrap}"
+    ".typeGood{background:#a7f3d0}.typeBad{background:#fecaca}.typeMissed{background:#d1d5db}"
+    "#typeans{font-family:inherit;font-size:inherit}"
     ".cloze{font-weight:bold;color:#2563eb}"
     ".nightMode .cloze{color:#60a5fa}"
 )
-# Reports the content height to the page and follows theme messages from the page. It checks
-# that a message comes from the parent window. No secret is in it.
+# Reports the content height to the page and follows messages from the page. It checks that a
+# message comes from the parent window. No secret is in it.
+#
+# Type-in-the-answer: the question side has ``input#typeans`` and ``code#typeans`` holds the
+# expected text on the answer side. The page loads the answer into the same iframe, and a frame
+# keeps its ``window.name`` across that, so the question side leaves the typed text there and the
+# answer side reads it and draws a character diff. The page needs no code for this. On Enter
+# (not during an IME composition) the question side posts {type: "sunreeview-card-typed"} to the
+# page, which may use it to show the answer. It also posts {type: "sunreeview-card-input",
+# active: bool} when the input gains or loses focus, so the page can leave the focus in the
+# frame. Typed text only ever enters the document with textContent, never as markup, and is
+# cut to MAX_TYPED.
 _FRAME_SCRIPT = """(function () {
   var box = document.getElementById("sr-card");
+  var MAX_TYPED = 1000;
+  var MAX_CELLS = 250000;
+  var TYPED_PREFIX = "sunreeview-typed:";
   function report() {
     var h = Math.ceil(box.getBoundingClientRect().height);
     parent.postMessage({type: "sunreeview-card-height", height: h}, "*");
+  }
+  function chars(text) { return Array.from(String(text).normalize("NFC")); }
+  // Longest common subsequence of two arrays of characters: which positions of each are kept.
+  function common(a, b) {
+    var n = a.length, m = b.length, w = m + 1, i, j;
+    var t = new Uint16Array((n + 1) * w);
+    for (i = n - 1; i >= 0; i--) {
+      for (j = m - 1; j >= 0; j--) {
+        t[i * w + j] = a[i] === b[j] ? t[(i + 1) * w + j + 1] + 1
+          : Math.max(t[(i + 1) * w + j], t[i * w + j + 1]);
+      }
+    }
+    var inA = new Array(n).fill(false), inB = new Array(m).fill(false);
+    i = 0; j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) { inA[i] = true; inB[j] = true; i++; j++; }
+      else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) { i++; }
+      else { j++; }
+    }
+    return [inA, inB];
+  }
+  function mark(row, list, kept, otherClass) {
+    list.forEach(function (c, k) {
+      var span = document.createElement("span");
+      span.className = kept && kept[k] ? "typeGood" : otherClass;
+      span.textContent = c;
+      row.appendChild(span);
+    });
+  }
+  function showDiff(target, typedText) {
+    var expected = chars(target.textContent), typed = chars(typedText.slice(0, MAX_TYPED));
+    target.textContent = "";
+    var first = document.createElement("div"), second = document.createElement("div");
+    if (typed.join("") === expected.join("") || typed.length === 0) {
+      var same = typed.length > 0;
+      mark(first, expected, expected.map(function () { return same; }), "typeMissed");
+      target.appendChild(first);
+      return;
+    }
+    var kept = expected.length * typed.length <= MAX_CELLS ? common(typed, expected) : null;
+    var arrow = document.createElement("div");
+    arrow.textContent = "\u2193";
+    mark(first, typed, kept && kept[0], "typeBad");
+    mark(second, expected, kept && kept[1], "typeMissed");
+    target.appendChild(first);
+    target.appendChild(arrow);
+    target.appendChild(second);
+  }
+  var shown = document.querySelector("code#typeans");
+  var input = shown ? null : document.querySelector("input#typeans");
+  if (input) {
+    window.name = "";
+    input.maxLength = MAX_TYPED;
+    input.addEventListener("input", function () { window.name = TYPED_PREFIX + input.value; });
+    input.addEventListener("keydown", function (event) {
+      // Enter during an IME composition (Korean, Japanese) only commits the syllable.
+      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) { return; }
+      event.preventDefault();
+      parent.postMessage({type: "sunreeview-card-typed"}, "*");
+    });
+    function active(on) { parent.postMessage({type: "sunreeview-card-input", active: on}, "*"); }
+    input.addEventListener("focus", function () { active(true); });
+    input.addEventListener("blur", function () { active(false); });
+    window.addEventListener("pagehide", function () { active(false); });
+    input.focus({preventScroll: true});
+    active(true);
+  } else if (shown) {
+    var saved = window.name;
+    window.name = "";
+    showDiff(shown, saved.indexOf(TYPED_PREFIX) === 0 ? saved.slice(TYPED_PREFIX.length) : "");
   }
   window.addEventListener("message", function (event) {
     var data = event.data || {};
@@ -276,9 +371,9 @@ class StudyApi:
             return error_response("not_found", 404)
         dark = request.query_params.get("dark") == "1"
         frame_id = request.path_params["frame_id"]
-        # A card frame has an opaque origin and sends no cookie, so its images go through the
-        # frame's own path (see _frame_media) instead of /media/.
-        inner = _FRAME_IMG_SRC.sub(
+        # A card frame has an opaque origin and sends no cookie, so its images and audio go
+        # through the frame's own path (see _frame_media) instead of /media/.
+        inner = _FRAME_MEDIA_SRC.sub(
             lambda m: f"{m.group(1)}/card/frame/{quote(frame_id)}/media/", parts[0]
         )
         document = build_frame_document(inner, parts[1], dark=dark)
@@ -289,12 +384,13 @@ class StudyApi:
         return HTMLResponse(document, headers={"Content-Security-Policy": csp})
 
     async def _frame_media(self, request: Request) -> Response:
-        """An image of the media folder for a card frame. The frame id is the capability: it must
-        be a live frame. Only png, jpg, gif and webp files are served (never SVG or HTML)."""
+        """An image or audio file of the media folder for a card frame. The frame id is the
+        capability: it must be a live frame. Only the types of ``_FRAME_MEDIA_TYPES`` are served
+        (never SVG or HTML). The file response answers range requests, which audio seeking uses."""
         with self._frames_lock:
             known = request.path_params["frame_id"] in self._frames
         name = request.path_params["name"]
-        media_type = _FRAME_IMAGE_TYPES.get(PurePosixPath(name).suffix.lower())
+        media_type = _FRAME_MEDIA_TYPES.get(PurePosixPath(name).suffix.lower())
         backend = self.backend
         if not known or backend is None or media_type is None or "\\" in name or "\x00" in name:
             return error_response("not_found", 404)
