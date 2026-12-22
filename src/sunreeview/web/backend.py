@@ -373,6 +373,14 @@ class StudyActions(Protocol):
         """Turn the card back into a new card."""
         ...
 
+    def extend_limits(self, deck_id: str | None, *, new: int = 0, rev: int = 0) -> dict[str, Any]:
+        """Raise today's new and review limits of the deck and its sub decks ("Study more").
+
+        ``deck_id`` ``None`` means every deck. One undo step. Raise ``BadRequestError`` for a
+        count that is not an integer from 1 to 10000 (at least one of ``new`` and ``rev``).
+        """
+        ...
+
     def set_due(self, card_id: str, spec: str) -> ActionOutcome:
         """Set the due day. ``spec`` is Anki's form: ``3`` (in 3 days), ``0`` (today),
         ``1-7`` (random day in the range), and a trailing ``!`` also sets the interval."""

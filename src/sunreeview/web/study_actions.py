@@ -37,6 +37,8 @@ from sunreeview.web.backend import (
 from sunreeview.web.study_api import StudyApi, _read_json_object, _reject_query
 
 SET_DUE_RE = re.compile(r"\d{1,4}(-\d{1,4})?!?")
+# Same bound as the local backend; a larger value is a typo, not a wish to study more.
+EXTEND_MAX = 10_000
 
 
 def _actions_of(backend: StudyBackend) -> StudyActions:
@@ -138,6 +140,27 @@ def action_routes(study: StudyApi) -> list[Route]:
         outcome = await study._call(_actions_of(backend).set_due, _card_id(data), spec)
         return await with_next(outcome, backend, _deck_id(data))
 
+    async def extend(request: Request, backend: StudyBackend) -> Response:
+        data = await _read_json_object(request)
+        _check_keys(data, set(), {"new", "review", "deck"})
+        counts = {}
+        for key in ("new", "review"):
+            value = data.get(key, 0)
+            if type(value) is not int or not 0 <= value <= EXTEND_MAX:
+                raise BadRequestError(f"{key} must be an integer from 0 to {EXTEND_MAX}.")
+            counts[key] = value
+        if counts["new"] == 0 and counts["review"] == 0:
+            raise BadRequestError("new or review must be above 0.")
+        result = await study._call(
+            _actions_of(backend).extend_limits,
+            _deck_id(data),
+            new=counts["new"],
+            rev=counts["review"],
+        )
+        state = await study._call(backend.next_card, _deck_id(data))
+        body = {"action": "extend", **result, "next": study._state_body(state)}
+        return JSONResponse(body)
+
     async def card_info(request: Request, backend: StudyBackend) -> Response:
         _reject_query(request, {"card_id"})
         values = request.query_params.getlist("card_id")
@@ -159,5 +182,6 @@ def action_routes(study: StudyApi) -> list[Route]:
         mount("/api/study/flag", flag, "POST"),
         mount("/api/study/forget", forget, "POST"),
         mount("/api/study/set_due", set_due, "POST"),
+        mount("/api/study/extend", extend, "POST"),
         mount("/api/study/card_info", card_info, "GET"),
     ]

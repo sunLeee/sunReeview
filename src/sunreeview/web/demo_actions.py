@@ -12,6 +12,7 @@ import random
 import re
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from typing import Any
 
 from sunreeview.ids import note_of_card_key
 from sunreeview.sched.types import Rating
@@ -185,6 +186,10 @@ class DemoActionsBackend(DemoSettingsBackend):
         if card_id not in self._suspended and card_id not in self._buried:
             self._order.append(card_id)
         return ActionOutcome(action="forget", card_id=card_id)
+
+    def extend_limits(self, deck_id: str | None, *, new: int = 0, rev: int = 0) -> dict[str, Any]:
+        """The demo schedule has no daily limits, so there is nothing to raise."""
+        return {"decks": 0, "new": 0, "rev": 0}
 
     def set_due(self, card_id: str, spec: str) -> ActionOutcome:
         card = self._card(card_id)
