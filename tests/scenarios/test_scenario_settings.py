@@ -207,6 +207,16 @@ def test_demo_backend_serves_the_whole_screen() -> None:
         ] == [1.0, 10.0]
 
 
+def test_deck_menu_links_to_the_options_screen() -> None:
+    """The deck "..." menu script points at the options page by deck id."""
+    app = create_app(port=49152, backend=DemoSettingsBackend())
+    for client in web_client_of(app):
+        script = client.get("/static/decks_manage.js")
+        assert script.status_code == 200
+        assert '"/static/options.html?deck=" + encodeURIComponent(deck.id)' in script.text
+        assert client.get("/static/options.html").status_code == 200
+
+
 def test_a_backend_without_settings_answers_501() -> None:
     from sunreeview.web.demo_backend import DemoBackend
 
