@@ -118,8 +118,10 @@ class MediaRewriter:
         return markup
 
 
-def _risky(css: str) -> bool:
-    return bool(_CSS_BAD.search(css)) or "url(" in css.lower() or "@import" in css.lower()
+def _risk_counts(css: str) -> tuple[int, int, int]:
+    """How often the checks below find a risky construct: bad words, url( and @import."""
+    lower = css.lower()
+    return len(_CSS_BAD.findall(css)), lower.count("url("), lower.count("@import")
 
 
 def sanitize_css(css: str, media: MediaRewriter) -> str:
@@ -127,7 +129,9 @@ def sanitize_css(css: str, media: MediaRewriter) -> str:
     if "\\" in css:
         # An escape such as "u\\72l(" must not hide a construct from the checks below.
         decoded = _CSS_ESCAPE.sub(lambda m: chr(min(int(m.group(1), 16), 0x10FFFF)), css)
-        if _risky(decoded) and not _risky(css):
+        # Decoding must not reveal a construct the raw text does not show. Comparing counts
+        # (not "any") also catches an escaped one that sits next to a harmless url().
+        if _risk_counts(decoded) != _risk_counts(css):
             media.warn("css_escape_blocked")
             return ""
     css = _CSS_IMPORT.sub("", css)

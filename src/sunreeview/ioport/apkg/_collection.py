@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import time
 import urllib.parse
 from collections.abc import Iterator
 from contextlib import closing
@@ -30,6 +31,7 @@ from sunreeview.ioport.model import (
     ImportedNotetype,
     ImportLimits,
     ImportNotice,
+    LimitExceededError,
     TooNewError,
 )
 from sunreeview.render.types import CardTemplate, Field
@@ -41,6 +43,11 @@ _DEFAULT_DECK_ID = 1
 _ORIGINAL_STOCK_IMAGE_OCCLUSION = 6
 _MAX_REF_NOTICES = 50
 _NOTE_BATCH = 1000
+# Wall-clock budget of all queries on one collection. The file size limits do not bound the cost
+# of a query: a view named like a table can recurse for hours. SQLite calls the progress handler
+# every _PROGRESS_STEPS virtual machine instructions.
+QUERY_BUDGET_SECONDS = 30.0
+_PROGRESS_STEPS = 100_000
 
 # Media references in field text: tags that load a file, and [sound:...] tags.
 _TAG_REF = re.compile(
@@ -67,8 +74,21 @@ def _unicase(a: str, b: str) -> int:
     return (a > b) - (a < b)
 
 
-def _open_readonly(db_path: Path) -> sqlite3.Connection:
+class _Deadline:
+    """Progress handler of one connection: aborts the running statement after the budget."""
+
+    def __init__(self, seconds: float) -> None:
+        self._end = time.monotonic() + seconds
+        self.expired = False
+
+    def __call__(self) -> int:
+        self.expired = self.expired or time.monotonic() > self._end
+        return int(self.expired)  # a non-zero value makes SQLite stop with "interrupted"
+
+
+def _open_readonly(db_path: Path, deadline: _Deadline) -> sqlite3.Connection:
     con = sqlite3.connect(f"{db_path.as_uri()}?mode=ro&immutable=1", uri=True)
+    con.set_progress_handler(deadline, _PROGRESS_STEPS)
     con.create_collation("unicase", _unicase)
     con.execute("PRAGMA query_only = ON")
     con.execute("PRAGMA trusted_schema = OFF")
@@ -78,17 +98,35 @@ def _open_readonly(db_path: Path) -> sqlite3.Connection:
 def read_collection(db_path: Path, member: str, limits: ImportLimits) -> CollectionData:
     """Read the collection. ``member`` names the archive member, for messages."""
     data = CollectionData()
+    deadline = _Deadline(QUERY_BUDGET_SECONDS)
     try:
-        with closing(_open_readonly(db_path)) as con:
+        with closing(_open_readonly(db_path, deadline)) as con:
             _read(con, member, limits, data)
     except sqlite3.Error as exc:
+        if deadline.expired:
+            raise LimitExceededError(
+                f"{member}: reading the collection took longer than "
+                f"{QUERY_BUDGET_SECONDS:g} seconds",
+                source_ref=member,
+            ) from exc
         raise CorruptPackageError(f"{member}: not a readable collection ({exc})") from exc
     except (RecursionError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise CorruptPackageError(f"{member}: malformed collection data ({exc!r})") from exc
     return data
 
 
+def _reject_views_and_triggers(con: sqlite3.Connection, member: str) -> None:
+    """A real collection has only tables and indexes. A view or trigger can hide a query that
+    never ends or that shadows a table such as ``notes``, so it is refused before any query."""
+    extra = con.execute(
+        "select type from sqlite_master where type not in ('table', 'index') limit 1"
+    ).fetchone()
+    if extra is not None:
+        raise CorruptPackageError(f"{member}: the collection holds a {extra[0]}, not only tables")
+
+
 def _read(con: sqlite3.Connection, member: str, limits: ImportLimits, data: CollectionData) -> None:
+    _reject_views_and_triggers(con, member)
     row = con.execute("select ver, models, decks from col limit 1").fetchone()
     if row is None:
         raise CorruptPackageError(f"{member}: the col table is empty")
@@ -109,7 +147,10 @@ def _read(con: sqlite3.Connection, member: str, limits: ImportLimits, data: Coll
         limits.check("depth", len(path), source_ref=f"{member}:deck {deck_id}")
 
     card_deck = _first_card_decks(con)
-    count = con.execute("select count(*) from notes").fetchone()[0]
+    # Count at most one note above the limit, so a huge table is not scanned to the end.
+    count = con.execute(
+        "select count(*) from (select 1 from notes limit ?)", (limits.max_notes + 1,)
+    ).fetchone()[0]
     limits.check("notes", count, source_ref=member)
     _read_notes(con, member, limits, data, notetypes, deck_rows, card_deck)
     _count_scheduling(con, data, member)
