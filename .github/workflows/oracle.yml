@@ -3,10 +3,16 @@
 # macOS arm64 and ubuntu-22.04 x86_64 must pass. Windows is recorded only.
 name: oracle
 
+# Docs-only changes do not start the 3-OS job. Only top-level *.md files are ignored (in a
+# path filter `*` does not cross `/`): tests/oracle/KNOWN_DIFFS.md is read by a check. Manual
+# runs ignore the filter. If a branch protection rule ever requires "oracle (...)", a skipped
+# run would never report, so drop the filter then.
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "*.md"]
   pull_request:
+    paths-ignore: ["docs/**", "*.md"]
   workflow_dispatch:
 
 permissions:

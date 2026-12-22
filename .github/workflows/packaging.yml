@@ -17,9 +17,15 @@
 name: packaging
 
 on:
+  # Docs-only changes do not start the 4-OS build. Only top-level *.md files are ignored (in a
+  # path filter `*` does not cross `/`): tests/oracle/KNOWN_DIFFS.md is read by a check.
+  # Manual runs ignore the filter. If a branch protection rule ever requires "packaging (...)",
+  # a skipped run would never report, so drop the filter then.
   push:
     branches: [main, "phase1/**"]
+    paths-ignore: ["docs/**", "*.md"]
   pull_request:
+    paths-ignore: ["docs/**", "*.md"]
   workflow_dispatch:
 
 permissions:
@@ -68,27 +74,27 @@ jobs:
           enable-cache: false
 
       - name: Install project, dev tools, build group and the desktop extra
-        run: uv sync --frozen --group build --extra desktop
+        run: uv sync --locked --group build --extra desktop
 
       - name: Portability tests (sqlite3 deterministic functions, zoneinfo with tzdata)
-        run: uv run pytest tests/portability tests/packaging -q
+        run: uv run --no-sync pytest tests/portability tests/packaging -q
 
       - name: Writer lock and CRLF tests (exit check 12; Windows is record only, K10)
         continue-on-error: ${{ runner.os == 'Windows' }}
-        run: uv run pytest -q tests/spec/test_writer_lock.py tests/spec/test_crlf.py
+        run: uv run --no-sync pytest -q tests/spec/test_writer_lock.py tests/spec/test_crlf.py
 
       - name: dulwich installs (exit check 12)
         run: uv run --no-project --with "dulwich~=1.2" python -c "import dulwich; print('dulwich', dulwich.__version__)"
 
       - name: License check (exit check 7)
-        run: uv run python scripts/check_licenses.py
+        run: uv run --no-sync python scripts/check_licenses.py
 
       - name: NOTICE generates
-        run: uv run python scripts/gen_notice.py -o NOTICE.generated
+        run: uv run --no-sync python scripts/gen_notice.py -o NOTICE.generated
 
       - name: Distribution check (exit check 6)
         if: runner.os == 'Linux'
-        run: uv run python scripts/check_dist.py
+        run: uv run --no-sync python scripts/check_dist.py
 
       # The bundle is built in its own venv (uv sync --no-dev), not in the job environment: the
       # job environment has the dev group, whose packages (pytest, PyYAML) must not be in a
