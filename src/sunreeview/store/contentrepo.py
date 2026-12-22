@@ -40,7 +40,7 @@ from sunreeview.events import (
 )
 from sunreeview.events import EventError as _EventError
 from sunreeview.store import gitattributes
-from sunreeview.store.fsutil import replace_file
+from sunreeview.store.fsutil import atomic_write
 from sunreeview.store.profile import Profile
 
 # ---------------------------------------------------------------------------
@@ -668,14 +668,9 @@ class RepoRoot:
         path = self.resolve(rel, create_parents=True)
         if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
             raise RepoPathError(f"refusing to overwrite a non-regular file: {rel!r}")
-        tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
-        try:
-            with open(tmp, "xb") as handle:
-                handle.write(data)
-            replace_file(tmp, path)
-        finally:
-            if os.path.lexists(tmp):
-                os.unlink(tmp)
+        # Not durable on purpose: a git commit follows and the working tree is rebuildable.
+        # 0o666 is the mode ``open`` gives; the umask narrows it as before.
+        atomic_write(path, data, 0o666, durable=False)
         return path
 
     def remove(self, rel: str) -> None:

@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from sunreeview.app.paths import ensure_data_dir
-from sunreeview.app.syncstate import atomic_write
+from sunreeview.store.fsutil import atomic_write
 
 __all__ = ["JOIN_CODE_FILE", "read_join_code", "save_join_code"]
 
