@@ -136,8 +136,11 @@ _FRAME_BASE_CSS = (
 # (not during an IME composition) the question side posts {type: "sunreeview-card-typed"} to the
 # page, which may use it to show the answer. It also posts {type: "sunreeview-card-input",
 # active: bool} when the input gains or loses focus, so the page can leave the focus in the
-# frame. Typed text only ever enters the document with textContent, never as markup, and is
-# cut to MAX_TYPED.
+# frame. Before it takes the focus it posts {type: "sunreeview-card-typein"}, so the page knows
+# a typed answer is coming and does not pull the focus back while the first "active" message is
+# still on its way. The page may also send {type: "sunreeview-focus-input"} to put the focus
+# back into the input (after its frame loaded, or after the page stole the focus). Typed text
+# only ever enters the document with textContent, never as markup, and is cut to MAX_TYPED.
 _FRAME_SCRIPT = """(function () {
   var box = document.getElementById("sr-card");
   var MAX_TYPED = 1000;
@@ -210,6 +213,7 @@ _FRAME_SCRIPT = """(function () {
     input.addEventListener("focus", function () { active(true); });
     input.addEventListener("blur", function () { active(false); });
     window.addEventListener("pagehide", function () { active(false); });
+    parent.postMessage({type: "sunreeview-card-typein"}, "*");
     input.focus({preventScroll: true});
     active(true);
   } else if (shown) {
@@ -219,7 +223,12 @@ _FRAME_SCRIPT = """(function () {
   }
   window.addEventListener("message", function (event) {
     var data = event.data || {};
-    if (event.source !== parent || data.type !== "sunreeview-theme") { return; }
+    if (event.source !== parent) { return; }
+    if (data.type === "sunreeview-focus-input") {
+      if (input) { input.focus({preventScroll: true}); }
+      return;
+    }
+    if (data.type !== "sunreeview-theme") { return; }
     var dark = data.dark === true;
     document.documentElement.classList.toggle("night_mode", dark);
     document.body.classList.toggle("nightMode", dark);
