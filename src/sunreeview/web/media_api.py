@@ -30,9 +30,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from sunreeview.web._guard import backend_error_response, guarded, json_error
 from sunreeview.web.backend import BackendError
-from sunreeview.web.security import BodyTooLargeError, error_response
-from sunreeview.web.study_api import INTERNAL_ERROR_TEXT, json_error
+from sunreeview.web.security import error_response
 
 MEDIA_UPLOAD_PATH = "/api/media"
 # Guess: 8 MiB covers a phone photo. The editor can ask for a smaller picture itself.
@@ -92,6 +92,14 @@ class _Refused(Exception):
         self.status = status
 
 
+def _known_error(exc: Exception) -> Response | None:
+    if isinstance(exc, _Refused):
+        return json_error(exc.code, exc.message, exc.status)
+    if isinstance(exc, BackendError):
+        return backend_error_response(exc)
+    return None
+
+
 class MediaApi:
     """The upload route for one backend (or none: the route answers 501)."""
 
@@ -112,21 +120,14 @@ class MediaApi:
     async def _upload(self, request: Request) -> Response:
         if self._media is None:
             return json_error("not_implemented", "This collection cannot store images yet.", 501)
-        try:
-            return await self._store(request, self._media)
-        except _Refused as exc:
-            return json_error(exc.code, exc.message, exc.status)
-        except BodyTooLargeError:
-            raise  # the security middleware turns this into the 413 answer
-        except BackendError as exc:
-            return JSONResponse(
-                {"error": exc.code, "message": exc.message, "detail": exc.detail},
-                status_code=exc.status,
-            )
-        except Exception:
-            # Never the exception text: it may hold a path of this machine.
-            self._logger.exception("media route failed")
-            return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)
+        media = self._media
+        return await guarded(
+            lambda: self._store(request, media),
+            logger=self._logger,
+            route="media",
+            path=request.url.path,
+            known=_known_error,
+        )
 
     async def _store(self, request: Request, backend: MediaBackend) -> Response:
         if set(request.query_params.keys()) - {"name"}:

@@ -17,8 +17,9 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from sunreeview.web._guard import backend_error_response, guarded, json_error
 from sunreeview.web.backend import BackendError, BadRequestError
-from sunreeview.web.study_api import INTERNAL_ERROR_TEXT, STATIC_DIR, json_error
+from sunreeview.web.study_api import STATIC_DIR
 
 DECK_ALL = "all"
 DECK_ID_MAX = 128
@@ -75,21 +76,23 @@ class StatsApi:
     async def _api(self, request: Request) -> Response:
         if self._stats is None:
             return json_error("not_implemented", "This collection has no statistics yet.", 501)
-        try:
-            deck = _read_deck(request)
-            body = await run_in_threadpool(self._call, deck)
-        except BackendError as exc:
-            return json_error(exc.code, exc.message, exc.status, exc.detail)
-        except Exception:
-            # Never the exception text: it may hold a path of this machine.
-            self._logger.exception("stats route failed")
-            return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)
-        return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+        async def answer() -> Response:
+            body = await run_in_threadpool(self._call, _read_deck(request))
+            return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+        return await guarded(
+            answer, logger=self._logger, route="stats", path=request.url.path, known=_known_error
+        )
 
     def _call(self, deck: str | None) -> dict[str, Any]:
         assert self._stats is not None
         with self._lock:
             return self._stats.stats(deck)
+
+
+def _known_error(exc: Exception) -> Response | None:
+    return backend_error_response(exc) if isinstance(exc, BackendError) else None
 
 
 def _read_deck(request: Request) -> str | None:

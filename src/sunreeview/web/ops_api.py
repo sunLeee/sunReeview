@@ -30,7 +30,8 @@ from sunreeview.app.ops_dispatch import DispatchError
 from sunreeview.ids import GITHUB_ID_RE
 from sunreeview.stats.metrics import CATALOG
 from sunreeview.stats.teacher import OpsReader
-from sunreeview.web.study_api import INTERNAL_ERROR_TEXT, STATIC_DIR, json_error
+from sunreeview.web._guard import guarded, json_error
+from sunreeview.web.study_api import STATIC_DIR
 
 OPS_PAGE = "/ops"
 _PAGE_TYPE = "text/html; charset=utf-8"
@@ -53,6 +54,12 @@ class DispatchLike(Protocol):
     def dispatch(self) -> None: ...
 
     def run_status(self) -> dict[str, Any]: ...
+
+
+def _known_error(exc: Exception) -> Response | None:
+    if isinstance(exc, OpsNotEnabled):
+        return json_error("ops_not_enabled", OPS_OFF_TEXT, 409)
+    return None
 
 
 class OpsApi:
@@ -104,13 +111,13 @@ class OpsApi:
         async def wrapped(request: Request) -> Response:
             if request.query_params:
                 return json_error("bad_request", "This route takes no parameters.", 400)
-            try:
-                return await handler(request)
-            except OpsNotEnabled:
-                return json_error("ops_not_enabled", OPS_OFF_TEXT, 409)
-            except Exception:
-                self._logger.exception("ops route failed: %s", request.url.path)
-                return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)
+            return await guarded(
+                lambda: handler(request),
+                logger=self._logger,
+                route="ops",
+                path=request.url.path,
+                known=_known_error,
+            )
 
         return wrapped
 

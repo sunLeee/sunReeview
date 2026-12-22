@@ -25,14 +25,13 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from sunreeview.sched import config as sc
+from sunreeview.web._guard import guarded, json_error
 from sunreeview.web.backend import BackendError, BadRequestError
-from sunreeview.web.security import BodyTooLargeError
 from sunreeview.web.study_api import (
-    INTERNAL_ERROR_TEXT,
+    _backend_error,
     _read_json_object,
     _reject_query,
     _require_keys,
-    json_error,
 )
 
 _ID_RE = re.compile(r"^[a-z2-7]{12}$")
@@ -206,20 +205,16 @@ class SettingsApi:
     async def _run(self, request: Request, handler: Callable[..., Any]) -> Response:
         if self.backend is None:
             return json_error("backend_unavailable", "No collection is open in this app yet.", 503)
-        try:
-            if not isinstance(self.backend, SettingsBackend):
+        backend = self.backend
+
+        async def run() -> Response:
+            if not isinstance(backend, SettingsBackend):
                 raise SettingsUnavailableError("This collection has no editable settings yet.")
-            return await handler(request, self.backend)
-        except BackendError as exc:
-            return JSONResponse(
-                {"error": exc.code, "message": exc.message, "detail": exc.detail},
-                status_code=exc.status,
-            )
-        except BodyTooLargeError:
-            raise
-        except Exception:
-            self._logger.exception("settings route failed: %s", request.url.path)
-            return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)
+            return await handler(request, backend)
+
+        return await guarded(
+            run, logger=self._logger, route="settings", path=request.url.path, known=_backend_error
+        )
 
     async def _get(self, request: Request) -> Response:
         return await self._run(request, self._do_get)

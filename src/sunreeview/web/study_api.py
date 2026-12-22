@@ -36,6 +36,7 @@ from starlette.routing import Route
 
 from sunreeview.ids import is_card_key
 from sunreeview.sched.types import Rating
+from sunreeview.web._guard import backend_error_response, guarded, json_error
 from sunreeview.web.backend import (
     MS_MAX,
     BackendError,
@@ -49,7 +50,6 @@ from sunreeview.web.security import (
     CARD_ASSET_PREFIX,
     CARD_CSP,
     MEDIA_CSP,
-    BodyTooLargeError,
     card_csp_with_assets,
     error_response,
 )
@@ -61,7 +61,6 @@ IMPORT_PATH_MAX = 4096
 CARD_TOKEN_MAX = 128
 FRAME_CACHE_SIZE = 64
 UPLOAD_NAME_MAX = 100
-INTERNAL_ERROR_TEXT = "Something went wrong. Please try again."
 
 _STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -170,15 +169,14 @@ def clean_upload_name(raw: str) -> str:
     return name or "upload"
 
 
-def json_error(code: str, message: str, status: int, detail: dict[str, Any] | None = None):
-    body: dict[str, Any] = {"error": code, "message": message, "detail": detail}
-    return JSONResponse(body, status_code=status)
-
-
 def _is_json_type(request: Request) -> bool:
     return request.headers.get("content-type", "").split(";")[0].strip().lower() == (
         "application/json"
     )
+
+
+def _backend_error(exc: Exception) -> Response | None:
+    return backend_error_response(exc) if isinstance(exc, BackendError) else None
 
 
 class StudyApi:
@@ -229,19 +227,13 @@ class StudyApi:
                 return json_error(
                     "backend_unavailable", "No collection is open in this app yet.", 503
                 )
-            try:
-                return await handler(request, backend)
-            except BackendError as exc:
-                return JSONResponse(
-                    {"error": exc.code, "message": exc.message, "detail": exc.detail},
-                    status_code=exc.status,
-                )
-            except BodyTooLargeError:
-                raise  # the security middleware turns this into the 413 answer
-            except Exception:
-                # Never the exception text: it may hold a path of this machine.
-                self._logger.exception("study route failed: %s", request.url.path)
-                return json_error("internal_error", INTERNAL_ERROR_TEXT, 500)
+            return await guarded(
+                lambda: handler(request, backend),
+                logger=self._logger,
+                route="study",
+                path=request.url.path,
+                known=_backend_error,
+            )
 
         return wrapped
 

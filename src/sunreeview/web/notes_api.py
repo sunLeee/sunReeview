@@ -32,11 +32,10 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from sunreeview.search import SearchError
+from sunreeview.web._guard import INTERNAL_ERROR_TEXT, guarded
 from sunreeview.web.backend import BackendError, BadRequestError
 from sunreeview.web.search_api import search_error_response
-from sunreeview.web.security import BodyTooLargeError
 from sunreeview.web.study_api import (
-    INTERNAL_ERROR_TEXT,
     _read_json_object,
     _reject_query,
 )
@@ -98,6 +97,14 @@ def notes_error(exc: BackendError) -> JSONResponse:
     if exc.detail:
         body.update(exc.detail)
     return JSONResponse(body, status_code=exc.status, headers=NO_STORE)
+
+
+def _known_error(exc: Exception) -> Response | None:
+    if isinstance(exc, BackendError):
+        return notes_error(exc)
+    if isinstance(exc, SearchError):
+        return search_error_response(exc)
+    return None
 
 
 def _int_param(request: Request, name: str, default: int) -> int:
@@ -170,18 +177,14 @@ class NotesApi:
             backend = self._notes
             if backend is None:
                 return notes_error(_Unavailable("This collection has no note editor yet."))
-            try:
-                return await handler(request, backend)
-            except BackendError as exc:
-                return notes_error(exc)
-            except SearchError as exc:
-                return search_error_response(exc)
-            except BodyTooLargeError:
-                raise  # the security middleware turns this into the 413 answer
-            except Exception:
-                # Never the exception text: it may hold a path of this machine.
-                self._logger.exception("notes route failed: %s", request.url.path)
-                return notes_error(_Internal(INTERNAL_ERROR_TEXT))
+            return await guarded(
+                lambda: handler(request, backend),
+                logger=self._logger,
+                route="notes",
+                path=request.url.path,
+                known=_known_error,
+                internal=lambda: notes_error(_Internal(INTERNAL_ERROR_TEXT)),
+            )
 
         return wrapped
 
