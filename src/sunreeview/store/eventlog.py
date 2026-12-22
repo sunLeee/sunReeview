@@ -648,6 +648,89 @@ class EventLogWriter:
         if not self._open:
             raise WriterLockError("writer is not open")
 
+    def retime_future_lines(self, sent_sizes: Mapping[str, int] | None = None) -> int:
+        """Rewrite the ``ts`` of unsent lines that a wrong clock put in the future (6.2).
+
+        A clock that ran ahead for a while leaves lines whose ``ts`` the server rejects
+        (``E_TS``, more than ``ts_future_ms`` after receipt). Every later line is at least
+        one above the previous ``ts``, so the clock being fixed does not help. The contract
+        lets the app rewrite the ``ts`` of lines that were not sent yet, in order, so this
+        does it: lines whose ``ts`` is beyond half of ``ts_future_ms`` after now get new,
+        strictly increasing values that end at or near now. Order, ``seq`` and every other
+        field stay as they are, and so does each file name.
+
+        ``sent_sizes`` maps an event file name to the number of bytes the server holds. Bytes
+        before that size are never changed. A future line inside them raises ``E_TS``.
+        Returns the number of lines rewritten (0 means nothing was touched). The caller must
+        rebuild the cache afterwards, because the cached rows still hold the old ``ts``.
+        """
+        with self._mutex:
+            self._require_open()
+            return self._retime_locked(sent_sizes or {})
+
+    def _retime_locked(self, sent_sizes: Mapping[str, int]) -> int:
+        now = self._clock()
+        # Half of the allowed lead: the renumbered lines then stay inside the limit.
+        limit = now + self._limits.ts_future_ms // 2
+        if self._last_ts is None or self._last_ts <= limit:
+            return 0
+        # Newest files first, until one holds a line that is fine. Lines only grow in ts, so
+        # the future lines are a suffix of the log.
+        files: list[tuple[Path, list[bytes], list[int]]] = []
+        for name in reversed(list_parts(self._events_dir)):
+            path = self._events_dir / str(name)
+            raw_lines, _ = split_lines(path.read_bytes())
+            stamps = [
+                parse_line(raw, device_id=self._device_id, strict=True, limits=self._limits).ts
+                for raw in raw_lines
+            ]
+            files.append((path, raw_lines, stamps))
+            if any(ts <= limit for ts in stamps):
+                break
+        files.reverse()
+        previous = max((ts for _, _, stamps in files for ts in stamps if ts <= limit), default=None)
+        future = sum(ts > limit for _, _, stamps in files for ts in stamps)
+        first = now - future + 1 if previous is None else max(previous + 1, now - future + 1)
+        check_ts_bounds(first, None, self._limits)
+        if first + future - 1 > now + self._limits.ts_future_ms:
+            raise EventError("E_TS", f"{future} lines do not fit below now plus the allowed lead")
+
+        rewritten: list[tuple[Path, bytes]] = []
+        new_ts = first
+        for path, raw_lines, stamps in files:
+            sent = sent_sizes.get(path.name, 0)
+            offset = 0
+            out: list[bytes] = []
+            changed = False
+            for raw, ts in zip(raw_lines, stamps, strict=True):
+                offset += len(raw) + 1
+                if ts <= limit:
+                    out.append(raw + b"\n")
+                    continue
+                if offset <= sent:
+                    raise EventError(
+                        "E_TS", f"{path.name}: a line in the future was already sent to the server"
+                    )
+                event = parse_line(raw, device_id=self._device_id, strict=True, limits=self._limits)
+                out.append(
+                    serialize_line(
+                        dataclasses.replace(event, ts=new_ts),  # type: ignore[type-var]
+                        device_id=self._device_id,
+                        limits=self._limits,
+                    )
+                )
+                new_ts += 1
+                changed = True
+            if changed:
+                rewritten.append((path, b"".join(out)))
+        # Oldest file first: a crash in between leaves ``ts`` increasing, and a retry finishes.
+        for path, data in rewritten:
+            _write_file_atomic(path, data, durable=self._durable)
+        if rewritten and self._durable:
+            fsync_dir(self._events_dir)
+        self._last_ts = new_ts - 1
+        return future
+
     def _append_locked(self, event: Event) -> AppendResult:
         if event.seq != self._last_seq + 1:
             raise EventError("E_SEQ", f"expected seq {self._last_seq + 1}, got {event.seq}")

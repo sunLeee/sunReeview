@@ -27,7 +27,7 @@ import json
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -157,7 +157,12 @@ def _timestamp(value: object, name: str) -> str:
 
 
 def format_timestamp(moment: datetime) -> str:
-    """Format an aware or naive-UTC ``datetime`` in the profile timestamp form."""
+    """Format an aware or naive-UTC ``datetime`` in the profile timestamp form.
+
+    An aware value is converted to UTC first, so the ``Z`` is never put on local time.
+    """
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(UTC)
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
