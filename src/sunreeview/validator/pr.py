@@ -38,6 +38,11 @@ LABEL_PENDING = "pending-approval"
 LABEL_REJECTED = "rejected"
 MARKER = "sunreeview-validator"
 MAX_PR_FILES = 3_000
+# One submission touches at most about two years of month files per device (plus profile.json
+# and join.json). A pull request far above this is refused before any file is read: a sweep
+# would otherwise spend about two contents calls per path of a pull request that stays open.
+PR_FILES_PER_DEVICE = 24
+DETAIL_MAX_CHARS = 200
 ALLOWED_STATUS = frozenset({"added", "modified"})
 ENROLL_MISSING_TEXT = "가입 코드가 없습니다. 앱의 동기화 화면에서 가입 코드를 입력해 주세요."
 ENROLL_WRONG_TEXT = "가입 코드가 맞지 않습니다. 선생님께 코드를 다시 확인해 주세요."
@@ -65,10 +70,12 @@ class Violation:
     line: int | None = None
 
     def text(self) -> str:
-        where = f" {self.path}" if self.path else ""
-        if self.line:
-            where += f":{self.line}"
-        return f"{self.code}{where}: {self.detail}"
+        """One comment line. Path and detail may quote submitted data: code spans only."""
+        where = f"{self.path}:{self.line}" if self.path and self.line else self.path or ""
+        parts = [self.code]
+        if where:
+            parts.append(_code_span(where))
+        return f"{' '.join(parts)}: {_code_span(self.detail)}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +165,8 @@ class Validator:
         head_sha = str(pr["head"]["sha"])
         _, ref = self.api.get(f"/repos/{self.repo}/git/ref/heads/{self.base}")
         base_sha = str(ref["object"]["sha"])
+        if self._already_rejected(number, pr, head_sha, base_sha):
+            return Outcome(number, "skipped", detail="rejected already at this head and main")
         try:
             course = self._course(base_sha)
             roster = self._roster(base_sha)
@@ -166,17 +175,39 @@ class Validator:
 
         decision = self._decide(pr, head_sha, base_sha, course, roster)
         if decision.violations:
-            self._mark(number, pr, LABEL_REJECTED, LABEL_PENDING, head_sha, decision.violations)
+            self._mark(
+                number, pr, LABEL_REJECTED, LABEL_PENDING, (head_sha, base_sha), decision.violations
+            )
             return Outcome(number, "rejected", sorted({v.code for v in decision.violations}))
         if decision.hold:
-            self._mark(number, pr, LABEL_PENDING, LABEL_REJECTED, head_sha, None)
+            self._mark(number, pr, LABEL_PENDING, LABEL_REJECTED, (head_sha, base_sha), None)
             return Outcome(number, "pending", detail="learner is not on the roster")
         if decision.enroll:
             try:
                 self._enroll(decision.learner_id)
             except cr.RepoFormatError as exc:
                 return Outcome(number, "error", detail=f"roster.yml: {exc.detail}")
-        return self._merge(number, pr, head_sha, decision.learner_id)
+        return self._merge(number, pr, (head_sha, base_sha), decision.learner_id)
+
+    def _already_rejected(
+        self, number: int, pr: dict[str, Any], head_sha: str, base_sha: str
+    ) -> bool:
+        """True when this head was rejected against this ``main`` and the comment says so.
+
+        A rejected pull request stays open until the learner pushes again, so without this a
+        large junk pull request would cost the same API calls on every sweep. A new head or a
+        new ``main`` (roster, course or an earlier merge may change the verdict) is checked
+        again. ``E_STALE`` is never skipped: it may only mean that GitHub had not computed
+        the merge state yet.
+        """
+        if LABEL_REJECTED not in {str(lab.get("name")) for lab in pr.get("labels") or []}:
+            return False
+        marker = _marker(head_sha, base_sha)
+        comments = self.api.pages(f"/repos/{self.repo}/issues/{number}/comments")
+        return any(
+            str(c.get("body", "")).startswith(marker) and "E_STALE" not in str(c.get("body", ""))
+            for c in comments
+        )
 
     def _enroll(self, learner_id: int) -> None:
         """Add the learner to ``roster.yml`` on the base branch (V17), before the merge.
@@ -241,9 +272,14 @@ class Validator:
             )
 
         # -- paths and modes (V01, V02, V03) ----------------------------------
+        file_cap = min(MAX_PR_FILES, course.limits.devices * PR_FILES_PER_DEVICE + 2)
+        announced = pr.get("changed_files")
+        too_many = Violation("E_SIZE", f"the pull request changes more than {file_cap} files")
+        if isinstance(announced, int) and announced > file_cap:
+            return _refuse(uid, too_many)  # no file listing, no contents call
         files = self.api.pages(f"/repos/{self.repo}/pulls/{pr['number']}/files")
-        if len(files) >= MAX_PR_FILES:
-            return _refuse(uid, Violation("E_SIZE", "the pull request changes too many files"))
+        if len(files) > file_cap:
+            return _refuse(uid, too_many)
         problems: list[Violation] = []
         paths: list[str] = []
         join_path = f"learners/{uid}/{join.JOIN_FILE}"
@@ -371,7 +407,7 @@ class Validator:
         pr: dict[str, Any],
         want: str,
         drop: str,
-        head_sha: str,
+        shas: tuple[str, str],
         violations: list[Violation] | None,
     ) -> None:
         have = {str(lab.get("name")) for lab in pr.get("labels") or []}
@@ -385,13 +421,17 @@ class Validator:
             )
         if violations is None:
             return
-        body = _comment_body(head_sha, violations)
+        body = _comment_body(*shas, violations)
         comments = self.api.pages(f"/repos/{self.repo}/issues/{number}/comments")
-        if any(str(c.get("body", "")).strip() == body.strip() for c in comments):
+        # The marker line holds the shas: the same text for a newer main is not posted again.
+        if any(_after_marker(str(c.get("body", ""))) == _after_marker(body) for c in comments):
             return
         self.api.request("POST", f"/repos/{self.repo}/issues/{number}/comments", {"body": body})
 
-    def _merge(self, number: int, pr: dict[str, Any], head_sha: str, learner_id: int) -> Outcome:
+    def _merge(
+        self, number: int, pr: dict[str, Any], shas: tuple[str, str], learner_id: int
+    ) -> Outcome:
+        head_sha = shas[0]
         have = {str(lab.get("name")) for lab in pr.get("labels") or []}
         for stale in (LABEL_REJECTED, LABEL_PENDING):
             if stale in have:
@@ -413,7 +453,7 @@ class Validator:
         if status == 405:
             # ASSUMPTION(S8): 405 means a merge conflict or a not-yet-computed mergeable state.
             violation = Violation("E_STALE", "the pull request cannot be merged now")
-            self._mark(number, pr, LABEL_REJECTED, LABEL_PENDING, head_sha, [violation])
+            self._mark(number, pr, LABEL_REJECTED, LABEL_PENDING, shas, [violation])
             return Outcome(number, "rejected", ["E_STALE"], "not mergeable")
         if not isinstance(data, dict) or data.get("merged") is not True:
             return Outcome(number, "error", detail="merge answer has no merged=true")
@@ -445,10 +485,30 @@ def _full(uid: int, rel: str | None) -> str | None:
     return None if rel is None else f"learners/{uid}/{rel}"
 
 
-def _comment_body(head_sha: str, violations: list[Violation]) -> str:
+def _code_span(text: str) -> str:
+    """``text`` as one inline code span. GitHub makes no mention or link inside a span.
+
+    Backticks and control characters are replaced, and the text is cut, so quoted data of a
+    submission cannot close the span or add lines to the comment.
+    """
+    clean = "".join(" " if ord(c) < 32 or c in "`\x7f\u2028\u2029" else c for c in text)
+    if len(clean) > DETAIL_MAX_CHARS:
+        clean = clean[:DETAIL_MAX_CHARS] + "..."
+    return f"`{clean}`"
+
+
+def _marker(head_sha: str, base_sha: str) -> str:
+    return f"<!-- {MARKER} head={head_sha[:12]} base={base_sha[:12]} -->"
+
+
+def _after_marker(body: str) -> str:
+    return body.partition("\n")[2].strip()
+
+
+def _comment_body(head_sha: str, base_sha: str, violations: list[Violation]) -> str:
     codes = " ".join(sorted({v.code for v in violations}))
     lines = [
-        f"<!-- {MARKER} head={head_sha[:12]} -->",
+        _marker(head_sha, base_sha),
         f"검증기가 이 PR을 거부했습니다. 코드: {codes}",
         "",
     ]

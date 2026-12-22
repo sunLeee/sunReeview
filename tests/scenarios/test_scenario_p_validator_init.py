@@ -28,7 +28,8 @@ def test_v4_skeleton_matches_contract_and_pyz_runs_without_sunreeview(tmp_path):
     assert "tools/validate.pyz" in flow_text
     readme = (folder / "README.md").read_text("utf-8")
     assert "공개" in readme and "roster.yml" in readme and "60일" in readme
-    assert cli_main(["ops", "init-records-repo", str(folder)]) == 1  # not empty: refused
+    again = ["ops", "init-records-repo", str(folder), "--records-repo", REPO]
+    assert cli_main(again) == 1  # not empty: refused
 
     pyz = folder / "tools" / "validate.pyz"
     # -S: no site-packages, so sunreeview of this environment cannot be imported.
