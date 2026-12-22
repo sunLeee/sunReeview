@@ -589,19 +589,29 @@
     return h("div", { class: "stats-head" }, h("h1", {}, t("title")), deckSelect());
   }
 
+  /* Replace the page content but give focus back to the same control (by id), so a
+     keyboard user who changes the deck select does not lose their place. */
+  function swapMain(nodes) {
+    var active = document.activeElement;
+    var focusId = active && active.id && main.contains(active) ? active.id : "";
+    main.replaceChildren.apply(main, nodes);
+    var again = focusId ? document.getElementById(focusId) : null;
+    if (again) { again.focus(); }
+  }
+
   function render() {
     var data = state.data;
     main.className = "stats-main";
     var hasAny = data.today.answers > 0 || data.states.total > 0 ||
       data.daily.some(function (d) { return d.n > 0; });
     if (!hasAny) {
-      main.replaceChildren(head(), h("div", { class: "empty" }, h("h2", {}, t("empty.title")),
-        h("p", {}, t("empty.body"))));
+      swapMain([head(), h("div", { class: "empty" }, h("h2", {}, t("empty.title")),
+        h("p", {}, t("empty.body")))]);
       return;
     }
     var parts = [head()].concat(summary(data), [h("div", { class: "chart-grid" },
       dailyChart(data), heatmapChart(data), buttonsChart(data), statesChart(data), forecastChart(data))]);
-    main.replaceChildren.apply(main, parts);
+    swapMain(parts);
   }
 
   var loadNo = 0;
@@ -616,7 +626,7 @@
     }, function (error) {
       if (mine !== loadNo) { return; }
       main.className = "stats-main";
-      main.replaceChildren(head(), errorNote(error));
+      swapMain([head(), errorNote(error)]);
     });
   }
 
