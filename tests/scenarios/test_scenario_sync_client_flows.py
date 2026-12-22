@@ -349,3 +349,107 @@ def test_c6_expired_token_and_old_token_file_need_a_login_without_refresh(tmp_pa
         assert me.mgr.sync_status()["relogin_required"] is False
         assert me.mgr.sync_now()["sent_lines"] == 1
         assert world.refreshes == 0
+
+
+def test_c6_device_fork_with_the_real_study_backend_open(tmp_path: Path) -> None:
+    """A device fork with the real study backend open moves the lines and rebinds it."""
+    from _local_helpers import TZ, Clock, answer_all, write_v11_apkg
+    from _sync_client_helpers import make_rev
+
+    from sunreeview.app import adopt
+    from sunreeview.app.local_backend import LocalBackend
+
+    world = World()
+    with FakeServer(world) as server:
+        me = Learner(tmp_path, server)
+        me.login()
+        adopt.adopt_local(tmp_path, GITHUB_ID)  # the study code opens the id folder
+        clock = Clock()
+        backend = LocalBackend(tmp_path, now=clock, tz_offset_minutes=TZ)
+        try:
+            backend.import_file(write_v11_apkg(tmp_path / "in.apkg"))
+            me.mgr.local_binder = backend
+            me.consent()
+            assert backend.device_id == DEV_A
+            for _ in range(3):
+                clock.advance(30)
+                answer_all(backend, [3])
+            assert me.mgr.sync_now()["ok"]
+            [(path, shared)] = me.own_files().items()
+
+            # A restored backup of this install took seq 3 for another answer and went on.
+            def other(seq: int) -> bytes:
+                model = ev.parse_line(shared.split(b"\n")[0], device_id=DEV_A)
+                return ev.serialize_line(
+                    make_rev(seq, model.ts + 100_000 + seq, 90 + seq), device_id=DEV_A
+                )
+
+            server_copy = b"\n".join(shared.split(b"\n")[:2]) + b"\n" + other(3) + other(4)
+            world.files[path] = server_copy
+
+            clock.advance(30)
+            answer_all(backend, [3, 3])  # unsent lines on the old id
+            result = me.mgr.sync_now()
+            assert result["ok"] and result["forked"], result["error"]
+            new_device = result["new_device_id"]
+            assert new_device != DEV_A and backend.device_id == new_device
+            assert me.own_files(DEV_A)[path] == server_copy
+
+            # The reopened backend writes on the new id and the next sync is a plain tail.
+            clock.advance(30)
+            answer_all(backend, [3])
+            assert me.mgr.sync_status()["unsent_lines"] == 1
+            assert me.mgr.sync_now()["sent_lines"] == 1
+            assert world.files[path] == server_copy
+        finally:
+            backend.close()
+
+
+def test_c7_cache_after_a_sync_keeps_the_aliases_and_the_deck_cards(tmp_path: Path) -> None:
+    """Lines of another device arrive: the cache is refreshed with the study code's inputs."""
+    from _local_helpers import TZ, Clock, answer_all, write_v11_apkg
+    from _sync_client_helpers import CARD, make_rev
+
+    from sunreeview import ids
+    from sunreeview.app import adopt
+    from sunreeview.app.local_backend import LocalBackend
+    from sunreeview.store import cache as ca
+
+    def cache_view(path: Path) -> tuple[int, str | None, str | None]:
+        """Deck-only card rows and the two hashes the cache keeps of its inputs."""
+        conn = ca.connect(path)
+        try:
+            cards = conn.execute("SELECT count(*) FROM cards WHERE has_state = 0").fetchone()[0]
+            return cards, ca.get_meta(conn, "aliases_sha"), ca.get_meta(conn, "deck_sha")
+        finally:
+            conn.close()
+
+    world = World()
+    with FakeServer(world) as server:
+        me = Learner(tmp_path, server)
+        me.login()
+        adopt.adopt_local(tmp_path, GITHUB_ID)
+        clock = Clock()
+        backend = LocalBackend(tmp_path, now=clock, tz_offset_minutes=TZ)
+        try:
+            backend.import_file(write_v11_apkg(tmp_path / "in.apkg"))
+            me.mgr.local_binder = backend
+            me.consent()
+            clock.advance(30)
+            answer_all(backend, [3])
+            # A card that moved to another note id (a teacher tool wrote aliases.json).
+            moved = ids.Aliases(cards={CARD: "n5xk2r7tq3abcdef-t00000001"})
+            backend.store.repo.write_aliases(moved)
+            backend.rebuild_cache()
+            before = cache_view(me.layout.cache_path)
+            assert before[0] > 0 and before[1] is not None
+
+            other = "d-bbbbbbbbbbbb"
+            line = ev.serialize_line(make_rev(1, 1_797_471_500_000, 5), device_id=other)
+            world.files[f"events/{other}/2026-12.jsonl"] = line
+            result = me.mgr.sync_now()
+            assert result["ok"] and result["received_files"] == 1
+            assert result["cache_updated"] is True
+            assert cache_view(me.layout.cache_path) == before
+        finally:
+            backend.close()
