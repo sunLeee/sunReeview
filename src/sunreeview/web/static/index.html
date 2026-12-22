@@ -11,6 +11,8 @@
        /static/ link would be a 401 by design; img-src allows data:. Keep it equal to favicon.svg. -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='4.6'%20fill='%23fde68a'/%3E%3Cg%20fill='none'%20stroke='%23fde68a'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6.6%2012.6A10%2010%200%200%201%2025.4%2012.6M26.6%209.3L25.4%2012.6L22.4%2010.8'/%3E%3Cpath%20d='M25.4%2019.4A10%2010%200%200%201%206.6%2019.4M5.4%2022.7L6.6%2019.4L9.6%2021.2'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/static/editor/editor.css">
   <link rel="stylesheet" href="/static/decks_manage.css">
   <link rel="stylesheet" href="/static/course.css">
 </head>
@@ -33,6 +35,7 @@
   <main id="main" tabindex="-1"></main>
 
   <div id="toasts" role="status" aria-live="polite"></div>
+  <div id="study-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <dialog id="import-dialog" aria-labelledby="import-title">
     <form method="dialog" class="dialog-body" id="import-form">
@@ -250,9 +253,47 @@
     </form>
   </dialog>
 
+  <dialog id="edit-dialog" aria-labelledby="edit-title" class="wide">
+    <form method="dialog" class="dialog-body" id="edit-form">
+      <div class="dialog-head">
+        <h2 id="edit-title" tabindex="-1">Edit note</h2>
+        <button type="button" class="btn ghost icon-only" id="edit-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div id="edit-fields" class="edit-fields"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="edit-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="edit-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form method="dialog" class="dialog-body" id="delete-form">
+      <div class="dialog-head">
+        <h2 id="delete-title" tabindex="-1">Delete this note?</h2>
+        <button type="button" class="btn ghost icon-only" id="delete-x" data-i18n-label="common.close">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <p id="delete-body"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="delete-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="button" class="btn danger" id="delete-ok">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/static/connection.js"></script>
   <script src="/static/chrome.js"></script>
   <script src="/static/i18n.js"></script>
+  <script src="/static/vendor/katex/katex.min.js"></script>
+  <script src="/static/vendor/katex/contrib/mhchem.min.js"></script>
+  <script src="/static/vendor/katex/contrib/auto-render.min.js"></script>
+  <script src="/static/mathrender.js"></script>
+  <script src="/static/editor/toolbar.js"></script>
+  <script src="/static/editor/editor.js"></script>
   <script src="/static/shortcuts.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/decks_manage.js"></script>

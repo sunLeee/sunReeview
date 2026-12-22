@@ -1114,3 +1114,8 @@ dialog.wide { width: min(720px, calc(100vw - 32px)); }
     .deck-head, .deck-row { grid-template-columns: minmax(0, 1fr) repeat(3, 44px) 44px; }
   }
 }
+
+/* Study screen: the extend buttons of the done screen, and the edit-note dialog. */
+.done .extend-row { margin-top: var(--s2); }
+.edit-fields { display: grid; gap: var(--s3); }
+.edit-field-name { font-weight: 600; font-size: var(--fs-sm); margin-bottom: var(--s1); }
