@@ -221,11 +221,46 @@
     window.setTimeout(function () { live.textContent = text; }, 30);
   }
 
+  // A message stays while the pointer or the keyboard focus is on it. An error never goes
+  // away by itself (WCAG 2.2.1): the user closes it. The same text is shown once.
+  var TOAST_MS = 4000;
+  var TOAST_MAX = 3;
+
   function toast(text, isError) {
     var box = $("toasts");
-    var node = h("div", { class: "toast" + (isError ? " error" : ""), text: text });
+    Array.prototype.slice.call(box.children).forEach(function (old) {
+      if (old.getAttribute("data-text") === text) { old.remove(); }
+    });
+    var node;
+    var timer = null;
+    var left = TOAST_MS;
+    var started = 0;
+    function arm() {
+      window.clearTimeout(timer);
+      if (isError || node.matches(":hover, :focus-within")) { return; }
+      started = Date.now();
+      timer = window.setTimeout(function () { node.remove(); }, left);
+    }
+    function hold() {
+      window.clearTimeout(timer);
+      left = Math.max(1000, left - (started ? Date.now() - started : 0));
+      started = 0;
+    }
+    var close = h("button", {
+      type: "button", class: "toast-x", "aria-label": t("common.close"),
+      onclick: function () { window.clearTimeout(timer); node.remove(); }
+    }, "\u00d7");
+    node = h("div", {
+      class: "toast" + (isError ? " error" : ""), role: isError ? "alert" : null,
+      "data-text": text
+    }, h("span", { class: "toast-text", text: text }), close);
+    node.addEventListener("mouseenter", hold);
+    node.addEventListener("mouseleave", arm);
+    node.addEventListener("focusin", hold);
+    node.addEventListener("focusout", arm);
     box.appendChild(node);
-    window.setTimeout(function () { node.remove(); }, isError ? 7000 : 3500);
+    while (box.children.length > TOAST_MAX) { box.firstElementChild.remove(); }
+    arm();
   }
 
   /* ---------- API ---------- */
