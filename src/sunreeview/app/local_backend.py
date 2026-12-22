@@ -36,6 +36,7 @@ from sunreeview import events as ev
 from sunreeview.app import adopt, trash
 from sunreeview.app.deckstore import (
     DECK_SEP,
+    CardInfo,
     DeckInfo,
     DeckNameTakenError,
     DeckStore,
@@ -356,7 +357,7 @@ class LocalBackend(ActionsMixin, NotesMixin):
         if deck_id is not None and deck_id not in self.store.decks:
             raise NotFoundError("There is no such deck.")
 
-    def _require_card(self, card_id: str):
+    def _require_card(self, card_id: str) -> CardInfo:
         info = self._cards.get(card_id)
         if info is None:
             raise NotFoundError("There is no such card.")
@@ -570,13 +571,13 @@ class LocalBackend(ActionsMixin, NotesMixin):
     def _reader_for(self, path: Path) -> PackageReader:
         kind = detect.detect(path)
         if kind == detect.KIND_APKG:
-            return ApkgReader()
+            return ApkgReader()  # type: ignore[return-value]  # protocol 'extensions' is mutable
         if kind == detect.KIND_TABLE:
-            return TextTableReader()
+            return TextTableReader()  # type: ignore[return-value]  # protocol 'extensions' is mutable
         if kind == detect.KIND_JSON:
-            return JsonDeckReader()
+            return JsonDeckReader()  # type: ignore[return-value]  # protocol 'extensions' is mutable
         if kind == detect.KIND_FOLDER:
-            return FolderReader(ApkgReader())
+            return FolderReader(ApkgReader())  # type: ignore[arg-type]  # protocol 'extensions' is mutable
         raise ImportFailedError(
             "This file type cannot be imported.",
             detail={"code": "E_FORMAT", "source_ref": path.name},

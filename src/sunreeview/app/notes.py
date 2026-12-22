@@ -32,7 +32,7 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sunreeview import events as ev
 from sunreeview import ids
@@ -52,6 +52,11 @@ from sunreeview.render.types import Note as RenderNote
 from sunreeview.store import contentrepo as cr
 from sunreeview.store.fsutil import replace_file
 from sunreeview.web.backend import BackendError, NotFoundError
+
+if TYPE_CHECKING:
+    import sqlite3
+
+    from sunreeview.app.local_backend import LocalBackend, _Snapshot
 
 FIELD_MAX_CHARS = 200_000
 NOTE_MAX_CHARS = 500_000
@@ -409,6 +414,20 @@ class NotesMixin:
         plain_matcher
     )
 
+    # Provided by ``LocalBackend`` (the one definition). Seen by the type checker only, so
+    # nothing here exists at runtime and the real attributes and methods are not shadowed.
+    if TYPE_CHECKING:
+        store: DeckStore
+        _conn: sqlite3.Connection
+        _cards: dict[str, CardInfo]
+        _now: Callable[[], float]
+
+        def _offset_minutes(self, now_epoch: int) -> int: ...
+        def _override(self, op: str, tgt: str, val: Any, **extra: Any) -> int: ...
+        def _snapshot(self) -> _Snapshot: ...
+        def _refresh_universe(self) -> None: ...
+        def _sync_cache(self, *, full: bool = False) -> None: ...
+
     # ----- small helpers --------------------------------------------------------------
 
     def _entry(self, note_id: str) -> NoteEntry:
@@ -598,7 +617,7 @@ class NotesMixin:
 
         engine = getattr(self, "_search_engine", None)
         if engine is None:
-            engine = self._search_engine = engine_for(self)
+            engine = self._search_engine = engine_for(cast("LocalBackend", self))
         found = search_notes(
             engine, q, deck=deck, sort=sort, direction=direction, limit=limit, offset=offset
         )
@@ -661,7 +680,7 @@ class NotesMixin:
         check_cards(nid, values, nt)
         nt = store.notetypes[nt.id_key]
         by_name = {f.name: f.field_id for f in nt.fields}
-        stored = {by_name[name]: text for name, text in values.items()}
+        stored = {cast("str", by_name[name]): text for name, text in values.items()}
         try:
             note = cr.Note(nid, guid, nt.id_key, store._next_pos, stored, clean)
             data = note.dumps().encode("utf-8")
@@ -703,7 +722,7 @@ class NotesMixin:
         clean = entry.note.tags if tags is None else clean_tag_list(tags)
         deck = store.decks[entry.deck_id] if deck_id is None else self._deck_for_write(deck_id)
         by_name = {f.name: f.field_id for f in nt.fields}
-        stored = {by_name[name]: text for name, text in current.items()}
+        stored = {cast("str", by_name[name]): text for name, text in current.items()}
         try:
             note = cr.Note(
                 entry.note.note_id, entry.note.anki_guid, nt.id_key, entry.note.pos, stored, clean
