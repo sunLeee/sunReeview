@@ -868,11 +868,27 @@
     sendThemeToCard();
   }
 
+  // Asks the card frame to focus its type-in box. A frame without one ignores it.
+  function focusFrameInput(frame) {
+    if (frame && frame.contentWindow) {
+      frame.contentWindow.postMessage({ type: "sunreeview-focus-input" }, "*");
+    }
+  }
+
+  // Once the frame has loaded, its type-in box (if it has one) takes the focus. The frame script
+  // already tries once while it runs, but the page moves the focus to a button around the same
+  // time, and a blur handler may pull it out of the frame again: this runs after both.
+  function focusTypeIn(s, frame) {
+    if (study !== s || s.frame !== frame || !s.hasTypeIn || document.querySelector("dialog[open]")) { return; }
+    if (document.activeElement !== frame) { frame.focus({ preventScroll: true }); }
+    focusFrameInput(frame);
+  }
+
   function renderStudy(s) {
     var frame = h("iframe", {
       class: "card-frame pending", title: t("study.frame"), sandbox: "allow-scripts",
       referrerpolicy: "no-referrer", src: frameUrl(s.card.question_url),
-      onload: function () { releaseFrame(s, frame); }
+      onload: function () { releaseFrame(s, frame); focusTypeIn(s, frame); }
     });
     window.setTimeout(function () { releaseFrame(s, frame); }, 2500);
     s.frame = frame;
@@ -893,6 +909,7 @@
       keyHint());
     s.shownAt = performance.now();
     s.frameTyping = false;
+    s.hasTypeIn = false;
     renderActions(s);
     refreshInfo(s);
     // The old card's buttons are gone, so a keyboard user would restart at the page top. A
@@ -961,6 +978,7 @@
     s.frame.style.minHeight = s.frame.offsetHeight + "px";
     s.frame.src = frameUrl(s.card.answer_url);
     s.frameTyping = false;
+    s.hasTypeIn = false;
     renderActions(s);
     // The Show answer button is gone: the rating buttons take the focus, on Good as in Anki.
     var good = s.actions.querySelector('.rate-btn[data-rating="3"]');
@@ -1087,10 +1105,22 @@
     }
     // The learner is typing in the frame: the blur handler must not pull the focus back. The
     // page may already have pulled it before this message came, so take it back.
+    // The frame has a type-in box and is about to focus it. This comes before the focus, so
+    // the blur handler below does not pull the focus out of the frame in the gap before the
+    // first "active" message arrives. The flag lasts until the frame is replaced.
+    if (data.type === "sunreeview-card-typein") {
+      if (study) { study.hasTypeIn = true; }
+      return;
+    }
     if (data.type === "sunreeview-card-input") {
-      if (study) { study.frameTyping = data.active === true; }
-      if (data.active === true && document.activeElement !== frame && !document.querySelector("dialog[open]")) {
-        frame.focus({ preventScroll: true });
+      if (study) {
+        study.frameTyping = data.active === true;
+      }
+      if (data.active === true && !document.querySelector("dialog[open]")) {
+        // The page may have taken the focus back before this message came, and then the box
+        // in the frame is blurred as well: put the focus into the frame and into the box.
+        if (document.activeElement !== frame) { frame.focus({ preventScroll: true }); }
+        focusFrameInput(frame);
       }
       return;
     }
@@ -1673,7 +1703,7 @@
   window.addEventListener("blur", function () {
     window.setTimeout(function () {
       var active = document.activeElement;
-      var typing = !!study && study.frameTyping === true;
+      var typing = !!study && (study.frameTyping === true || study.hasTypeIn === true);
       if (!tabbing && !typing && active && active.classList && active.classList.contains("card-frame")) {
         main.focus({ preventScroll: true });
       }
