@@ -683,7 +683,7 @@ class EventLogWriter:
                 rewritten.append((path, b"".join(out)))
         # Oldest file first: a crash in between leaves ``ts`` increasing, and a retry finishes.
         for path, data in rewritten:
-            _write_file_atomic(path, data, durable=self._durable)
+            atomic_write(path, data, _FILE_MODE, durable=self._durable)
         if rewritten and self._durable:
             fsync_dir(self._events_dir)
         self._last_ts = new_ts - 1
