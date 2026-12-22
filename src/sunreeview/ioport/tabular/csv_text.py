@@ -283,8 +283,9 @@ class _Table:
         if self.is_html is None:
             self.is_html = any(_HTML.search(f[:_HTML_SCAN_CHARS]) for rec in preview for f in rec)
         self.column_len = max([len(labels), *(len(rec) for rec in preview)])
-        self.default_deck = split_deck_name(self.meta.deck, self.limits) if self.meta.deck else None
-        self.default_deck = self.default_deck or default_deck
+        self.default_deck: tuple[str, ...] = (
+            split_deck_name(self.meta.deck, self.limits) if self.meta.deck else None
+        ) or default_deck
         self.meta_cols = {
             c for c in (self.meta.deck_col, self.meta.notetype_col, self.meta.guid_col) if c
         }

@@ -21,7 +21,7 @@ import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from sunreeview import events as ev
 from sunreeview.ids import card_key
@@ -276,7 +276,7 @@ class DemoStats:
         with self._lock:
             if self._image is None:
                 self._build()
-            image = self._image
+            image = cast(bytes, self._image)  # _build() above always sets it
             known = {d.deck_id for d in self._decks()}
             sim_id = None if deck is None else self._sim_ids.get(deck, deck)
         if deck is not None and deck not in known:

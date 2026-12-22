@@ -12,9 +12,10 @@ that is left. The evaluator also checks a deadline between notes.
 from __future__ import annotations
 
 import re
-import re._constants as _c
+import re._constants as _constants
 import re._parser as _p
 import unicodedata
+from typing import Any
 
 from sunreeview.render.textutil import strip_html
 from sunreeview.search.ast import Pattern, SearchError
@@ -27,6 +28,9 @@ MAX_WILDCARDS = 8
 MAX_REGEX_TEXT = 8_000
 MAX_REGEX_TEXT_TWO = 1_000
 MAX_WILDCARD_TEXT = 100_000
+
+# The typeshed stub of re._constants lacks the opcode names, so the module is read as Any.
+_c: Any = _constants
 
 _BLOCK_TAGS = re.compile(r"<br\s*/?>|</?(?:div|p|li|tr|td|h[1-6])\b[^>]*>", re.IGNORECASE)
 
