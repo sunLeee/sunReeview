@@ -54,7 +54,7 @@ def test_serve_starts_and_stops_when_stdout_and_stderr_are_none(tmp_path: Path) 
     finally:
         if proc.poll() is None:
             if sys.platform == "win32":
-                proc.send_signal(signal.CTRL_BREAK_EVENT)  # type: ignore[attr-defined]
+                proc.send_signal(signal.CTRL_BREAK_EVENT)  # type: ignore[attr-defined]  # win32-only attribute
             else:
                 proc.terminate()
         try:
@@ -91,7 +91,7 @@ def test_window_failure_falls_back_to_the_browser_and_logs_it(
     caplog.set_level("ERROR", logger="sunreeview.app.shell")
     stop, thread = threading.Event(), threading.Thread(target=lambda: None)
 
-    shell.run_window(Policy(), tmp_path, stop, thread)  # type: ignore[arg-type]
+    shell.run_window(Policy(), tmp_path, stop, thread)  # type: ignore[arg-type]  # fake policy has only the used attributes
 
     assert opened == [tmp_path]
     assert "the pywebview window failed" in caplog.text

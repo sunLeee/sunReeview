@@ -174,7 +174,7 @@ class WorkflowDispatcher:
         runs = body.get("workflow_runs") if isinstance(body, dict) else None
         if not runs or not isinstance(runs[0], dict) or not isinstance(runs[0].get("id"), int):
             return None
-        return runs[0]  # type: ignore[no-any-return]
+        return runs[0]
 
     def _newest_id(self, repo: str) -> int | None:
         try:

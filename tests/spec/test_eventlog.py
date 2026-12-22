@@ -250,7 +250,7 @@ def _rev(seq: int, ts: int, **kw: object) -> ev.Event:
 
     base = rev(seq, ts)
     assert isinstance(base, ev.Rev)
-    return dataclasses.replace(base, **kw)  # type: ignore[arg-type]
+    return dataclasses.replace(base, **kw)  # type: ignore[arg-type]  # kwargs are test field overrides, not checked by the type
 
 
 def _write_local(tmp_path: Path, events: list[ev.Event], **writer_kw: object) -> Path:
@@ -408,7 +408,7 @@ def test_T13_a_resolved_fork_folds_like_the_server_plus_the_original_unsent_line
             rows = [ev.parse_line(r, device_id=DEV) for r in path.read_bytes().split(b"\n")[:-1]]
             keep = [e for e in rows if e.seq <= sent]
             if keep:
-                server[path.name] = _lines(keep)  # type: ignore[arg-type]
+                server[path.name] = _lines(keep)  # type: ignore[arg-type]  # parsed events may be typed as UnknownEvent
             if (
                 keep
                 and not any(e.seq > sent for e in rows)
@@ -430,17 +430,17 @@ def test_T13_a_resolved_fork_folds_like_the_server_plus_the_original_unsent_line
         ]
         sent_undos = [e for e in unsent if isinstance(e, ev.Undo) and e.tgt <= sent]
         reference = [
-            dataclasses.replace(e, td=DEV) if e in sent_undos else e  # type: ignore[type-var]
+            dataclasses.replace(e, td=DEV) if e in sent_undos else e  # type: ignore[type-var]  # narrowed by the sent_undos membership test
             for e in unsent
         ]
-        want = fo.digest(fo.fold([*server_pairs, *((NEW_DEV, e) for e in reference)]))  # type: ignore[misc]
+        want = fo.digest(fo.fold([*server_pairs, *((NEW_DEV, e) for e in reference)]))  # type: ignore[misc]  # reference mixes Event and UnknownEvent
         lay = layout_of(work)
         result = el.resolve_device_fork(
             lay, DEV, server, new_device_id_=NEW_DEV, limits=ev.Limits(part_bytes=1500)
         )
         got_pairs = _device_pairs(old_dir, DEV) + _device_pairs(lay.events_dir(NEW_DEV), NEW_DEV)
         assert snapshot(old_dir) == server, trial
-        assert fo.digest(fo.fold(got_pairs)) == want, trial  # type: ignore[arg-type]
+        assert fo.digest(fo.fold(got_pairs)) == want, trial  # type: ignore[arg-type]  # pairs may hold UnknownEvent
         log = el.read_device_log(lay.events_dir(NEW_DEV), NEW_DEV) if result.moved_lines else None
         if log is not None:
             assert [e.seq for e in log.events] == list(range(1, len(log.events) + 1))

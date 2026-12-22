@@ -43,7 +43,7 @@ def test_title_follows_the_page_and_survives_bad_reads() -> None:
         ],
         done,
     )
-    follow_page_title(window, done, window.read, interval=0)  # type: ignore[arg-type]
+    follow_page_title(window, done, window.read, interval=0)  # type: ignore[arg-type]  # fake window has only the used methods
     assert window.set_to == [
         "덱 - sunReeview",
         "통계 - sunReeview",

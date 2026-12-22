@@ -31,7 +31,7 @@ FIX_B = "d-phonebbbb222"
 
 
 def run(records: Path, level: str, **kw: object) -> vf.VerifyReport:
-    return vf.verify(records, level, now_ms=NOW_MS, **kw)  # type: ignore[arg-type]
+    return vf.verify(records, level, now_ms=NOW_MS, **kw)  # type: ignore[arg-type]  # kwargs are forwarded as given by the test
 
 
 def fresh(tmp_path: Path) -> Path:

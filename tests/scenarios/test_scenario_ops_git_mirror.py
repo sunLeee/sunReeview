@@ -96,7 +96,7 @@ def reader_for(folder: Path) -> OpsReader:
 @contextmanager
 def dashboard(folder: Path, mirror: object | None = None) -> Iterator[tuple[TestClient, OpsReader]]:
     reader = reader_for(folder)
-    app = create_app(port=PORT, ops=reader, ops_mirror=mirror)  # type: ignore[arg-type]
+    app = create_app(port=PORT, ops=reader, ops_mirror=mirror)  # type: ignore[arg-type]  # fake mirror has only the used methods
     with TestClient(app, base_url=ORIGIN) as client:
         launch = app.state.policy.tokens.launch_value
         assert client.get(f"/?launch={launch}", follow_redirects=False).status_code == 303
@@ -364,7 +364,7 @@ def test_o4_hostile_tarballs_are_refused_and_change_nothing(
         limits=rs.MirrorLimits(max_download=2000),
     )  # fmt: skip
     fake_api.body = tar_bytes(good, SHA1)
-    assert small.refresh().error.code == rs.E_TOO_LARGE  # type: ignore[union-attr]
+    assert small.refresh().error.code == rs.E_TOO_LARGE  # type: ignore[union-attr]  # error is set when the refresh fails
     # a good snapshot after the attacks still works
     fake_api.body = tar_bytes(good, SHA1)
     assert mirror.refresh().status == "unchanged" and mirror.status()["error"] is None

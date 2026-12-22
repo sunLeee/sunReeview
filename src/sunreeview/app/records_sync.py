@@ -36,8 +36,9 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from http.client import HTTPMessage
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import IO, Any, BinaryIO
 
 from sunreeview.store.fsutil import CREATE_NO_WINDOW, replace_file
 
@@ -142,9 +143,10 @@ class GithubTarball:
             headers["Authorization"] = f"Bearer {self._token}"
         opener = urllib.request.build_opener(_NoAuthOnRedirect())
         try:
-            return opener.open(  # type: ignore[no-any-return]
+            response: BinaryIO = opener.open(
                 urllib.request.Request(url, headers=headers), timeout=self._timeout
             )
+            return response
         except urllib.error.HTTPError as exc:
             if exc.code in (403, 429) and exc.headers.get("X-RateLimit-Remaining") == "0":
                 raise MirrorError(E_RATE, "GitHub rate limit reached; try again later.") from None
@@ -156,7 +158,15 @@ class GithubTarball:
 class _NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
     """The tarball URL redirects to another host: do not forward the token there."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if (
             new is not None
@@ -302,7 +312,9 @@ class RecordsMirror:
 
     # ----- git ---------------------------------------------------------------------------
 
-    def _run_git(self, git: str, *args: str, cwd: Path | None = None, ok: tuple[int, ...] = (0,)):  # type: ignore[no-untyped-def]
+    def _run_git(
+        self, git: str, *args: str, cwd: Path | None = None, ok: tuple[int, ...] = (0,)
+    ) -> subprocess.CompletedProcess[str]:
         cmd = [
             git,
             "-c",
@@ -427,7 +439,7 @@ class RecordsMirror:
         top: str | None = None
         merged_at: int | None = None
         try:
-            tar = tarfile.open(fileobj=_LimitedReader(raw, lim.max_download), mode="r|gz")  # type: ignore[call-overload]
+            tar = tarfile.open(fileobj=_LimitedReader(raw, lim.max_download), mode="r|gz")  # type: ignore[call-overload]  # stream mode needs only read()
             with tar:
                 for member in tar:
                     parts = _clean_parts(member.name)

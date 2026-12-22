@@ -135,7 +135,7 @@ def search_notes(
     if direction not in ("asc", "desc"):
         raise ValueError("dir must be asc or desc")
     try:
-        lim = LIMIT_DEFAULT if limit in (None, "") else int(limit)  # type: ignore[arg-type]
+        lim = LIMIT_DEFAULT if limit is None or limit == "" else int(limit)
         off = int(offset or 0)
     except (TypeError, ValueError):
         raise ValueError("limit and offset must be whole numbers") from None

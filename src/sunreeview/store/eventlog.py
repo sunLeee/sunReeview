@@ -1121,7 +1121,7 @@ def resolve_device_fork(
 
     with EventLogWriter(layout, new_id, limits=limits, durable=durable) as writer:
         existing = read_device_log(layout.events_dir(new_id), new_id, strict=False, limits=limits)
-        have = [serialize_line(e, device_id=new_id, limits=limits) for e in existing.events]  # type: ignore[arg-type]
+        have = [serialize_line(e, device_id=new_id, limits=limits) for e in existing.events]  # type: ignore[arg-type]  # serialize_line takes Event; UnknownEvent is not expected here
         if have != expected[: len(have)]:
             raise EventError("E_PATH", f"device id {new_id} already holds other lines")
         for event in new_events[len(have) :]:

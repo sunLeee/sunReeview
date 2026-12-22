@@ -35,7 +35,7 @@ from sunreeview.store import rebuild as rb
 
 def error_code(call: object) -> str:
     with pytest.raises(pf.ProfileError) as info:
-        call()  # type: ignore[operator]
+        call()  # type: ignore[operator]  # call is a callable passed as object
     return info.value.code
 
 

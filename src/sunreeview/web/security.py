@@ -480,6 +480,6 @@ class SecurityMiddleware:
                 headers.setdefault("X-Content-Type-Options", "nosniff")
                 headers.setdefault("Referrer-Policy", "no-referrer")
                 headers.setdefault("Cache-Control", "no-store")
-            await send(message)  # type: ignore[arg-type]
+            await send(message)
 
         return wrapped

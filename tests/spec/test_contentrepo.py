@@ -47,9 +47,9 @@ def put(repo: cr.ContentRepo, guid: str, deck: str = "net", **kw: object) -> cr.
     return repo.put_note(
         deck,
         guid=guid,
-        notetype=kw.pop("notetype", NTID),  # type: ignore[arg-type]
-        fields=kw.pop("fields", {FIELD: f"front of {guid!r}"}),  # type: ignore[arg-type]
-        **kw,  # type: ignore[arg-type]
+        notetype=kw.pop("notetype", NTID),  # type: ignore[arg-type]  # kwargs are test overrides, not checked by the type
+        fields=kw.pop("fields", {FIELD: f"front of {guid!r}"}),  # type: ignore[arg-type]  # kwargs are test overrides, not checked by the type
+        **kw,  # type: ignore[arg-type]  # kwargs are test overrides, not checked by the type
     )
 
 
@@ -254,7 +254,7 @@ def test_T18_changes_must_be_regular_files_in_the_learner_folder() -> None:
     assert cr.check_learner_change(part, "100644") == "event"
     for mode in ["120000", "160000", "100755", "040000", None, ""]:
         with pytest.raises(cr.RepoPathError) as info:
-            cr.check_learner_change(EVENT_FILE, mode)  # type: ignore[arg-type]
+            cr.check_learner_change(EVENT_FILE, mode)  # type: ignore[arg-type]  # deliberately wrong mode values to test validation
         assert info.value.code == "E_PATH"
 
 

@@ -28,7 +28,7 @@ def layout(tmp_path: Path) -> LocalLayout:
 
 def writer(tmp_path: Path, **kw: object) -> EventLogWriter:
     """An unopened writer with a fixed clock; ``with`` opens it and takes the lock."""
-    return EventLogWriter(layout(tmp_path), DEV, clock=lambda: T_DEC, **kw)  # type: ignore[arg-type]
+    return EventLogWriter(layout(tmp_path), DEV, clock=lambda: T_DEC, **kw)  # type: ignore[arg-type]  # kwargs are forwarded as given by the test
 
 
 def review(seq: int, ts: int, card: str | None = None) -> ev.Rev:

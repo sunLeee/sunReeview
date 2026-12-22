@@ -77,14 +77,14 @@ def test_page_is_private_and_unique_and_argv_and_logs_hold_no_value(
             CHROME,
             policy,
             tmp_path,
-            popen=fake_popen,  # type: ignore[arg-type]
+            popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         )
         policy.tokens.reissue_launch()
         _process2, page2 = appwindow.start_app_window(
             CHROME,
             policy,
             tmp_path,
-            popen=fake_popen,  # type: ignore[arg-type]
+            popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         )
 
     folder = tmp_path / appwindow.LAUNCH_PAGE_DIR_NAME
@@ -145,7 +145,7 @@ def test_page_is_deleted_when_the_value_is_spent_and_when_the_window_closes(
         tmp_path,
         threading.Event(),
         server_thread,
-        popen=fake_popen,  # type: ignore[arg-type]
+        popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         window_counter=lambda pid: None,
     )
     closer.join()
@@ -161,7 +161,7 @@ def test_page_is_deleted_when_the_value_is_spent_and_when_the_window_closes(
         tmp_path,
         stop_now,
         server_thread,
-        popen=fake_popen,  # type: ignore[arg-type]
+        popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         window_counter=lambda pid: None,
     )
     assert _pages(tmp_path) == []
@@ -176,7 +176,7 @@ def test_page_is_deleted_when_the_value_is_spent_and_when_the_window_closes(
             CHROME,
             _policy(),
             tmp_path,
-            popen=broken_popen,  # type: ignore[arg-type]
+            popen=broken_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         )
     assert _pages(tmp_path) == []
 
@@ -205,7 +205,7 @@ def test_stale_pages_of_an_earlier_run_are_removed_at_start(tmp_path: Path) -> N
         tmp_path,
         stop_now,
         server_thread,
-        popen=fake_popen,  # type: ignore[arg-type]
+        popen=fake_popen,  # type: ignore[arg-type]  # fake Popen has only the used methods
         window_counter=lambda pid: None,
     )
     assert seen_at_popen == [False]
@@ -228,7 +228,7 @@ def test_extra_window_page_is_deleted_once_its_value_is_spent(
     monkeypatch.setattr(
         appwindow,
         "start_app_window",
-        lambda exe, pol, data_dir: real_start(exe, pol, data_dir, popen=fake_popen),  # type: ignore[arg-type]
+        lambda exe, pol, data_dir: real_start(exe, pol, data_dir, popen=fake_popen),  # type: ignore[arg-type]  # fake Popen has only the used methods
     )
     appwindow.open_extra_window(CHROME, policy, tmp_path)
     assert len(started) == 1 and len(_pages(tmp_path)) == 1

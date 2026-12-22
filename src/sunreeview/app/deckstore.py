@@ -520,7 +520,10 @@ class DeckStore:
             name = cr.normalize_media_name(item.name)
             if len(name.encode("utf-8")) > cr.MEDIA_NAME_MAX_BYTES:
                 raise cr.RepoPathError("media name is too long")
-            data = item.data if item.data is not None else item.data_path.read_bytes()  # type: ignore[union-attr]
+            if item.data is not None:
+                data = item.data
+            else:
+                data = item.data_path.read_bytes()  # type: ignore[union-attr]  # one of data, data_path is set
             if self.media.exists(name):
                 if (
                     hashlib.sha1(self.media.read_bytes(name), usedforsecurity=False).hexdigest()

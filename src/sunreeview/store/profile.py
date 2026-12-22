@@ -150,7 +150,8 @@ def _timestamp(value: object, name: str) -> str:
     if match is None:
         raise _err(name, "must look like 2026-12-17T01:23:45Z")
     try:
-        datetime(*(int(g) for g in match.groups()))  # type: ignore[arg-type]
+        year, month, day, hour, minute, second = (int(g) for g in match.groups())
+        datetime(year, month, day, hour, minute, second)
     except ValueError:
         raise _err(name, "is not a real calendar time") from None
     return value

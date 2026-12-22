@@ -38,7 +38,7 @@ def crt_text_mode(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
         real_flags = (flags & ~FAKE_BINARY) | (
             getattr(os, "O_BINARY", 0) if flags & FAKE_BINARY else 0
         )
-        fd = real_open(path, real_flags, mode, **kw)  # type: ignore[arg-type]
+        fd = real_open(path, real_flags, mode, **kw)  # type: ignore[arg-type]  # path is an object in this fake os.open
         (binary_fds.add if flags & FAKE_BINARY else binary_fds.discard)(fd)
         return fd
 
@@ -128,7 +128,7 @@ def test_replace_retries_on_windows_only_and_a_directory_flush_is_skipped(
         if blocked["left"]:
             blocked["left"] -= 1
             raise PermissionError(13, "in use")
-        real_replace(a, b)  # type: ignore[arg-type]
+        real_replace(a, b)  # type: ignore[arg-type]  # a and b are paths in this fake os.replace
 
     monkeypatch.setattr(os, "replace", flaky)
 

@@ -13,8 +13,10 @@ import io
 import logging
 import sys
 import threading
+from io import TextIOWrapper
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import cast
 
 LOG_DIR_NAME = "logs"
 LOG_FILE_NAME = "app.log"
@@ -27,8 +29,11 @@ _FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 class _LfRotatingFileHandler(RotatingFileHandler):
     """Rotating log file that always ends lines with LF (Windows would write CR LF)."""
 
-    def _open(self):  # type: ignore[no-untyped-def]
-        return open(self.baseFilename, self.mode, encoding=self.encoding, newline="\n")
+    def _open(self) -> TextIOWrapper:
+        # open() with a variable mode is typed IO[Any]; the mode here is always text
+        return cast(
+            TextIOWrapper, open(self.baseFilename, self.mode, encoding=self.encoding, newline="\n")
+        )
 
 
 class LogStream(io.TextIOBase):
@@ -82,9 +87,9 @@ def ensure_std_streams() -> None:
         logging.getLogger("sunreeview").addHandler(logging.NullHandler())
     logger = logging.getLogger(STREAM_LOGGER)
     if sys.stdout is None:
-        sys.stdout = LogStream(logger, logging.INFO)  # type: ignore[unreachable]
+        sys.stdout = LogStream(logger, logging.INFO)  # type: ignore[unreachable]  # None without a console
     if sys.stderr is None:
-        sys.stderr = LogStream(logger, logging.WARNING)  # type: ignore[unreachable]
+        sys.stderr = LogStream(logger, logging.WARNING)  # type: ignore[unreachable]  # None without a console
 
 
 def log_path(data_dir: Path) -> Path:

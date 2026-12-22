@@ -111,9 +111,9 @@ def test_clean_stop_on_windows_is_ctrl_break_and_the_server_listens_for_it(monke
 
     monkeypatch.setattr(_app_helpers, "IS_WINDOWS", True)
     monkeypatch.setattr(signal, "CTRL_BREAK_EVENT", 1234, raising=False)
-    ask_to_stop(FakeProc())  # type: ignore[arg-type]
+    ask_to_stop(FakeProc())  # type: ignore[arg-type]  # fake proc has only the used methods
     monkeypatch.setattr(_app_helpers, "IS_WINDOWS", False)
-    ask_to_stop(FakeProc(), interrupt=True)  # type: ignore[arg-type]
+    ask_to_stop(FakeProc(), interrupt=True)  # type: ignore[arg-type]  # fake proc has only the used methods
     assert sent == [1234, signal.SIGINT]
 
     handlers: dict[int, object] = {}
@@ -122,5 +122,5 @@ def test_clean_stop_on_windows_is_ctrl_break_and_the_server_listens_for_it(monke
     stop = threading.Event()
     server._install_signal_handlers(stop)
     assert {signal.SIGINT, signal.SIGTERM, 21} <= set(handlers)
-    handlers[21](21, None)  # type: ignore[operator]
+    handlers[21](21, None)  # type: ignore[operator]  # handler is stored as object
     assert stop.is_set()
