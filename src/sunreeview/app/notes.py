@@ -30,25 +30,31 @@ import re
 import shutil
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from sunreeview import events as ev
 from sunreeview import ids
 from sunreeview.app.deckstore import (
+    DECK_SEP,
     CardInfo,
     DeckInfo,
     DeckStore,
+    DeckStoreError,
     NoteEntry,
     _clean_tags,
     _notetype_signature,
+    deck_path_of,
 )
 from sunreeview.ioport.model import ImportedNotetype
 from sunreeview.render.engine import render_card
 from sunreeview.render.textutil import field_is_empty, strip_html
 from sunreeview.render.types import CardTemplate, Field, Notetype, RenderError
 from sunreeview.render.types import Note as RenderNote
+from sunreeview.sched import daycount
+from sunreeview.sched.queue import QueueCard
+from sunreeview.sched.types import CardState
 from sunreeview.store import contentrepo as cr
 from sunreeview.store.fsutil import replace_file
 from sunreeview.web.backend import BackendError, NotFoundError
@@ -63,8 +69,21 @@ LIST_LIMIT_MAX = 500
 SORTS = ("field", "created", "due", "ivl", "random")
 BULK_OPS = ("add_tag", "remove_tag", "move", "suspend", "unsuspend", "delete")
 DEFAULT_DECK_NAME = "Default"
+DECK_NAME_MAX_CHARS = 500
 _CARD_STATES = ("new", "learn", "review", "relearn")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+@dataclass(frozen=True, slots=True)
+class _PageView:
+    """The card states of the cards of one page of notes (not of the whole collection)."""
+
+    now_epoch: int
+    cards: dict[str, QueueCard]
+    flags: dict[str, int]
+
+
+_SQL_CHUNK = 400  # stays far below the SQLite limit on bound variables
 
 
 # ----- errors -------------------------------------------------------------------------
@@ -487,6 +506,28 @@ class NotesMixin:
             return store.ensure_deck((DEFAULT_DECK_NAME,))
         raise NoteValidationError("E_UNKNOWN_DECK", "There is no such deck.")
 
+    def create_deck(self, name: Any) -> dict[str, Any]:
+        """Create an empty deck (``A::B`` also creates ``A``). An existing name is not an error.
+
+        The name is matched ignoring case, so ``a::b`` next to a deck ``A`` does not make a
+        second ``a``. Returns ``{"deck_id", "name", "created"}``.
+        """
+        if not isinstance(name, str) or len(name) > DECK_NAME_MAX_CHARS or _CTRL.search(name):
+            raise NoteValidationError("E_DECK_NAME", "The deck name is not valid.")
+        path = tuple(p.strip() for p in name.split(DECK_SEP))
+        if not all(path):
+            raise NoteValidationError("E_DECK_NAME", "The name must not have an empty part.")
+        store: DeckStore = self.store
+        path = store.match_case(deck_path_of(path))
+        existing = store.find_deck(path, fold=True)
+        try:
+            deck = existing or store.ensure_deck(path)
+        except DeckStoreError as exc:
+            raise NoteValidationError("E_DECK_NAME", f"The deck cannot be made: {exc}") from exc
+        if existing is None:
+            self._after_edit()
+        return {"deck_id": deck.deck_id, "name": deck.name, "created": existing is None}
+
     def _tag_register(self, nid: str | None = None) -> dict[str, dict[str, bool]]:
         sql = 'SELECT note, name, "on" FROM tags'
         args: tuple[str, ...] = ()
@@ -495,6 +536,16 @@ class NotesMixin:
         reg: dict[str, dict[str, bool]] = defaultdict(dict)
         for note, name, on in self._conn.execute(sql, args):
             reg[note][name] = bool(on)
+        return reg
+
+    def _tag_register_of(self, note_ids: Sequence[str]) -> dict[str, dict[str, bool]]:
+        reg: dict[str, dict[str, bool]] = defaultdict(dict)
+        for at in range(0, len(note_ids), _SQL_CHUNK):
+            part = list(note_ids[at : at + _SQL_CHUNK])
+            marks = ",".join("?" * len(part))
+            sql = f'SELECT note, name, "on" FROM tags WHERE note IN ({marks})'
+            for note, name, on in self._conn.execute(sql, part):
+                reg[note][name] = bool(on)
         return reg
 
     @staticmethod
@@ -512,17 +563,75 @@ class NotesMixin:
     # ----- view -----------------------------------------------------------------------
 
     def _cards_by_note(self) -> dict[str, list[CardInfo]]:
+        # Built once per card universe. ``_refresh_universe`` replaces ``self._cards`` with a
+        # new dict after every change, so the identity of that dict is the cache key.
+        cached = getattr(self, "_by_note_cache", None)
+        if cached is not None and cached[0] is self._cards:
+            return cached[1]
         out: dict[str, list[CardInfo]] = defaultdict(list)
         for info in self._cards.values():
             out[info.note_id].append(info)
         for infos in out.values():
             infos.sort(key=lambda c: c.ord)
+        self._by_note_cache = (self._cards, out)
         return out
+
+    def _page_view(self, note_ids: Sequence[str]) -> _PageView:
+        """The states of the cards of ``note_ids``, read for these cards only.
+
+        It gives the same card states as ``_snapshot`` does for them, without folding the
+        whole collection on every page request.
+        """
+        by_note = self._cards_by_note()
+        now_epoch = int(self._now())
+        offset = self._offset_minutes(now_epoch)
+        today = daycount.learner_today(
+            now_epoch, self._sched_cfg(self._cfg_values(), offset, None)
+        ).isoformat()
+        keys = [
+            i.card_key
+            for nid in note_ids
+            for i in by_note.get(nid, ())
+            if i.card_key not in self._broken
+        ]
+        rows: dict[str, tuple[Any, ...]] = {}
+        for at in range(0, len(keys), _SQL_CHUNK):
+            part = keys[at : at + _SQL_CHUNK]
+            marks = ",".join("?" * len(part))
+            for key, *rest in self._conn.execute(
+                "SELECT card_key, sched, susp, bury_day, flag, reps, lapses FROM cards"
+                f" WHERE card_key IN ({marks})",
+                part,
+            ):
+                rows[key] = tuple(rest)
+        cards: dict[str, QueueCard] = {}
+        flags: dict[str, int] = {}
+        for key in keys:
+            info = self._cards[key]
+            sched, susp, bury_day, flag, reps, lapses = rows.get(
+                key, (None, None, None, None, 0, 0)
+            )
+            if sched:
+                state = CardState.from_after(json.loads(sched), reps=reps, lapses=lapses)
+            else:
+                pos = self.store.notes[info.note_id].note.pos
+                state = replace(CardState.new_card(pos), reps=reps, lapses=lapses)
+            cards[key] = QueueCard(
+                card_key=key,
+                note_id=info.note_id,
+                deck_id=info.deck_id,
+                state=state,
+                ord=info.ord,
+                suspended=bool(susp),
+                buried=bury_day == today,
+            )
+            flags[key] = flag or 0
+        return _PageView(now_epoch, cards, flags)
 
     def _note_json(
         self,
         entry: NoteEntry,
-        snap: Any,
+        snap: _PageView,
         infos: Sequence[CardInfo],
         register: Mapping[str, bool],
         offset: int,
@@ -560,7 +669,7 @@ class NotesMixin:
 
     def get_note(self, note_id: str) -> dict[str, Any]:
         entry = self._entry(note_id)
-        snap = self._snapshot()
+        snap = self._page_view([note_id])
         infos = self._cards_by_note().get(note_id, [])
         offset = self._offset_minutes(snap.now_epoch)
         return self._note_json(
@@ -603,10 +712,12 @@ class NotesMixin:
             engine, q, deck=deck, sort=sort, direction=direction, limit=limit, offset=offset
         )
         total, page = found.total, found.note_ids
-        snap = self._snapshot()
+        # Only the cards and tags of this page are read, so a page costs the same at 30k
+        # notes as at 300 (after the search).
+        snap = self._page_view(page)
         by_note = self._cards_by_note()
         offset_min = self._offset_minutes(snap.now_epoch)
-        register = self._tag_register()
+        register = self._tag_register_of(page)
         items = [
             self._note_json(
                 store.notes[nid],
