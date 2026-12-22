@@ -784,7 +784,7 @@ class ContentRepo(RepoRoot):
         return self._index(self._walk_notes(fail), fail)
 
     @staticmethod
-    def _index(walk: Iterable[tuple[str, str, Note]], problem: Callable[[str], None]) -> NoteIndex:
+    def _index(walk: Iterable[tuple[str, str, Note]], problem: Problem) -> NoteIndex:
         index = NoteIndex()
         for _slug, rel, note in walk:
             if note.note_id in index.paths:

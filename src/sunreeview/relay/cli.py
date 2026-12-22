@@ -25,13 +25,12 @@ def build(config: RelayConfig):  # noqa: ANN201 - returns a Starlette app
     from sunreeview.relay.repo import RecordsClone
 
     credentials: GitCredentials = NoCredentials()
-    needs_app = config.github_installation_id and config.github_private_key_path
     if not config.github_client_id or config.github_client_secret_file is None:
         raise ConfigError("github_client_id and github_client_secret_file are required")
     # github_auth.py belongs to another lane; it is imported only here.
     from sunreeview.relay import github_auth
 
-    if needs_app:
+    if config.github_installation_id and config.github_private_key_path:
         credentials = github_auth.InstallationCredentials(
             app_id=config.github_app_id,
             client_id=config.github_client_id,

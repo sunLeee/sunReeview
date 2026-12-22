@@ -101,6 +101,7 @@ class Transport(Protocol):
         on_ack: AckFn,
     ) -> str:
         """Send. ``done``, or ``stale`` when the state must be read again."""
+        ...
 
     def fetch(self, path: str) -> bytes: ...
 
