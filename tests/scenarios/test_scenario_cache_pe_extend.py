@@ -94,3 +94,24 @@ def test_study_more_adds_cards_beyond_the_daily_limit_and_undo_takes_it_back(
     backend.undo()
     assert backend.next_card().card is None
     backend.close()
+
+
+def test_a_restart_with_a_right_clock_moves_back_lines_a_wrong_clock_wrote(
+    tmp_path: Path,
+) -> None:
+    """A laptop clock that ran ahead for one session leaves no line the server would refuse."""
+    right = Clock()
+    ahead = Clock(right.t + 4 * 365 * 86_400)
+    backend = _open(tmp_path, ahead)
+    backend.import_file(write_v11_apkg(tmp_path / "in.apkg"))
+    answer_all(backend, [3, 3])
+    digest = backend.cache_digest()
+    backend.close()
+
+    backend = _open(tmp_path, right)  # the clock is right again: the start repairs the log
+    now_ms = int(right() * 1000)
+    newest = backend._conn.execute("SELECT max(ts) FROM events").fetchone()[0]
+    assert newest <= now_ms + 1000
+    assert backend.cache_digest() == digest  # same answers, only their ts moved
+    assert backend.next_card().card is not None
+    backend.close()

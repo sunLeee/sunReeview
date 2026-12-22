@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -45,7 +46,8 @@ from sunreeview.app.deckstore import (
 )
 from sunreeview.app.local_actions import ActionsMixin
 from sunreeview.app.notes import NotesMixin
-from sunreeview.app.syncstate import DeviceInfo
+from sunreeview.app.syncstate import DeviceInfo, SyncState
+from sunreeview.events import EventError
 from sunreeview.ids import new_device_id
 from sunreeview.ioport.apkg.reader import ApkgReader
 from sunreeview.ioport.model import (
@@ -119,6 +121,9 @@ class _Snapshot:
     tokens: dict[str, str]
 
 
+logger = logging.getLogger(__name__)
+
+
 class LocalBackend(ActionsMixin, NotesMixin):
     """``StudyBackend`` on real files, plus the actions of the study screen."""
 
@@ -144,12 +149,38 @@ class LocalBackend(ActionsMixin, NotesMixin):
         self._writer = EventLogWriter(
             self.layout, self.device_id, clock=lambda: int(self._now() * 1000)
         ).open()
+        retimed = self._retime_future_lines()
         self._conn = _connect(self.layout.cache_path)
         self._broken: set[str] = set()
         self._study_root: str | None = None
         self._undo_groups: dict[int, list[int]] = {}
         self._refresh_universe()
-        self._open_cache()
+        self._open_cache(full=retimed > 0)
+
+    def _retime_future_lines(self) -> int:
+        """Pull unsent lines back from a wrong clock before the cache is read from them.
+
+        A clock that ran ahead leaves lines the server would reject (``E_TS``) and every
+        later line stays above them. Only lines the server does not hold are rewritten. If
+        a future line is already on the server, the writer refuses and the learner is left
+        with a log line, not a crash. Returns how many lines were rewritten; the caller must
+        then fold the cache again, because cached rows still hold the old ``ts``.
+        """
+        sstate = SyncState.load(self.layout.sync_state_path)
+        prefix = f"events/{self.device_id}/"
+        sent = {
+            path[len(prefix) :]: entry.size
+            for path, entry in sstate.files.items()
+            if path.startswith(prefix)
+        }
+        try:
+            count = self._writer.retime_future_lines(sent)
+        except EventError as err:
+            logger.warning("clock: future lines were not moved back: %s", err)
+            return 0
+        if count:
+            logger.warning("clock: %d unsent lines were moved back to the present", count)
+        return count
 
     # ----- lifecycle and cache --------------------------------------------------------
 
@@ -172,8 +203,9 @@ class LocalBackend(ActionsMixin, NotesMixin):
         self._writer = EventLogWriter(
             self.layout, self.device_id, clock=lambda: int(self._now() * 1000)
         ).open()
+        retimed = self._retime_future_lines()
         self._conn = _connect(self.layout.cache_path)
-        self._open_cache()
+        self._open_cache(full=retimed > 0)
 
     def __enter__(self) -> LocalBackend:
         return self
@@ -198,14 +230,14 @@ class LocalBackend(ActionsMixin, NotesMixin):
             full=full,
         )
 
-    def _open_cache(self) -> None:
+    def _open_cache(self, *, full: bool = False) -> None:
         """First sync after the cache file is opened. A damaged file is set aside and rebuilt.
 
         The cache is disposable (the event files are the truth), so a file that SQLite cannot
         read must not stop the app from starting. A busy database is not damage: let it raise.
         """
         try:
-            self._sync_cache()
+            self._sync_cache(full=full)
         except sqlite3.DatabaseError as exc:
             if "locked" in str(exc) or "busy" in str(exc):
                 raise
