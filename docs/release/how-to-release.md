@@ -59,6 +59,8 @@ scripts/verify_local.sh --bundle   # 위 전부 + .app 빌드, smoke_bundle, dmg
 
 - 기본(`--quick` 포함): `ruff check`와 `ruff format --check`(`ci.yml`과 같은 대상 `src tests scripts packaging`), `uv run pytest -q`(oracle 시험은 제외).
   `packaging.yml`의 portability, 쓰기 잠금, CRLF 시험은 이 pytest에 이미 들어 있습니다.
+- 기본(`--quick` 포함)은 `uv run pyright`(`src`, basic 모드)의 마지막 줄도 `INFO`로 보여 줍니다. 실패로 세지 않습니다.
+  `ci.yml`에서도 `continue-on-error: true`인 경고 단계입니다. 기존 오류가 남아 있어 필수로 만들지 않았습니다.
 - 기본(`--quick` 제외): `scripts/check_serve.py`, `scripts/check_licenses.py`, `scripts/gen_notice.py`, `scripts/check_dist.py`.
   `check_serve.py`는 워크플로에는 없고 위 "릴리스 순서" 2번에 있던 점검입니다. `check_dist.py`는 워크플로에서는 Linux에서만 돌았습니다.
 - `--bundle`: `packaging/build.py --app --probe`(tzdata, zstandard 확인 포함)로 `sunReeview.app` 빌드와 헤드리스 시작 확인,
