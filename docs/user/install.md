@@ -32,6 +32,8 @@ uv tool install --editable .
 
 앱에 서명이 없어서 처음에는 "열 수 없습니다"가 나옵니다.
 앱을 우클릭하고 "열기"를 고른 뒤 대화상자에서 다시 "열기"를 누릅니다.
+최신 macOS에서는 대화상자에 "열기"가 없을 수 있습니다. 그러면 "완료"를 누르고
+시스템 설정, "개인정보 보호 및 보안"으로 갑니다. 아래쪽의 "그래도 열기"를 누르고 한 번 더 "열기"를 누릅니다.
 창을 닫으면 앱이 완전히 끝납니다. 이미 열려 있을 때 다시 실행하면 그 창이 앞으로 옵니다.
 
 ### Windows
@@ -146,4 +148,13 @@ uv run --no-sync python packaging/build.py --app --out-dir /tmp/sr-build
 | Linux | `~/.local/share/sunreeview` (`XDG_DATA_HOME`가 있으면 그 아래) |
 
 앱의 로그는 이 폴더의 `logs/app.log`입니다.
+덱과 기록은 아래 이름으로 들어 있습니다.
+
+| 이름 | 내용 |
+|---|---|
+| `local/deck/` | 가져온 덱, 노트, 노트 유형 |
+| `local/learners/1/records/` | 동기화 전의 학습 기록(`events/`) |
+| `local/learners/1/cache.sqlite` | 기록에서 다시 만드는 캐시 |
+| `sunreeview/<GitHub 숫자 id>/` | 동기화에 동의한 뒤의 학습자 폴더. 안의 `records/`와 `cache.sqlite`는 위와 같습니다. |
+
 학습 기록은 이 폴더에 덧붙이기만 합니다. 폴더를 통째로 복사하면 백업이 됩니다.
