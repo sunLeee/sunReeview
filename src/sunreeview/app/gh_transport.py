@@ -40,7 +40,6 @@ Only the standard library is used.
 from __future__ import annotations
 
 import base64
-import json
 import random
 import re
 import time
@@ -52,10 +51,10 @@ from typing import Any
 from sunreeview.app.devflow import (
     Http,
     HttpResponse,
-    NetworkError,
     ReloginRequired,
     urllib_http,
 )
+from sunreeview.app.transport_retry import call_with_retry, error_dict, json_bytes
 
 __all__ = [
     "GITHUB_API_BASE",
@@ -68,8 +67,6 @@ __all__ = [
 
 GITHUB_API_BASE = "https://api.github.com"
 API_VERSION = "2022-11-28"
-MAX_RETRIES = 5
-RETRY_AFTER_CAP_S = 300.0
 FORK_WAIT_TRIES = 30
 FORK_WAIT_S = 2.0
 COMMIT_TRIES = 4
@@ -97,8 +94,7 @@ class ForkGone(Exception):
     """The fork or its learner branch is missing. The caller makes it again and tries again."""
 
 
-def _err(code: str, detail: str, **extra: Any) -> dict[str, Any]:
-    return {"code": code, "detail": detail, **extra}
+_err = error_dict
 
 
 @dataclass(slots=True)
@@ -181,7 +177,7 @@ class ForkPrTransport:
         }
         data: bytes | None = None
         if body is not None:
-            data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            data = json_bytes(body)
             headers["Content-Type"] = "application/json"
         return self._http(method, self._api + path, headers, data)
 
@@ -197,30 +193,18 @@ class ForkPrTransport:
             return "rate limit" in _message(response).lower()
         return False
 
-    def _delay(self, attempt: int, response: HttpResponse | None) -> float:
-        if response is not None:
-            wait = response.headers.get("retry-after", "").strip()
-            if wait.isdigit():
-                return min(float(wait), RETRY_AFTER_CAP_S)
-        return float(2**attempt) * self._rng.uniform(0.5, 1.5)
-
     def _call(
         self, method: str, path: str, body: Any = None, *, accept: str | None = None
     ) -> HttpResponse:
         """``_request`` with the retry rule: 429, rate-limit 403, 5xx and no answer wait."""
-        response: HttpResponse | None = None
-        for attempt in range(MAX_RETRIES + 1):
-            try:
-                response = self._request(method, path, body, accept=accept)
-            except NetworkError:
-                response = None
-            if response is not None and not self._is_throttle(response):
-                return response
-            if attempt < MAX_RETRIES:
-                self._sleep(self._delay(attempt, response))
-        status = response.status if response is not None else None
-        raise TransportAbort(
-            _err("E_BUSY", "GitHub did not answer; the lines stay local", status=status)
+        return call_with_retry(
+            lambda: self._request(method, path, body, accept=accept),
+            self._is_throttle,
+            self._sleep,
+            self._rng,
+            lambda status: TransportAbort(
+                _err("E_BUSY", "GitHub did not answer; the lines stay local", status=status)
+            ),
         )
 
     @staticmethod
