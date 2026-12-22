@@ -27,29 +27,33 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from sunreeview.store.fsutil import CREATE_NO_WINDOW
 
 # The relay lane owns auth.py and credentials.py. Until they are merged, the same public
 # names are declared here so that this module imports on its own.
-try:
+if TYPE_CHECKING:
     from sunreeview.relay.auth import Authenticator, AuthError
-except ImportError:  # pragma: no cover - used only before the relay lane is merged
-
-    class AuthError(Exception):  # type: ignore[no-redef]
-        """The token is bad."""
-
-    class Authenticator(Protocol):  # type: ignore[no-redef]
-        def authenticate(self, token: str) -> int: ...
-
-
-try:
     from sunreeview.relay.credentials import GitCredentials
-except ImportError:  # pragma: no cover - used only before the relay lane is merged
+else:
+    # Runtime fallback; the type checker sees only the real classes above.
+    try:
+        from sunreeview.relay.auth import Authenticator, AuthError
+    except ImportError:  # pragma: no cover - used only before the relay lane is merged
 
-    class GitCredentials(Protocol):  # type: ignore[no-redef]
-        def git_env(self) -> dict[str, str]: ...
+        class AuthError(Exception):
+            """The token is bad."""
+
+        class Authenticator(Protocol):
+            def authenticate(self, token: str) -> int: ...
+
+    try:
+        from sunreeview.relay.credentials import GitCredentials
+    except ImportError:  # pragma: no cover - used only before the relay lane is merged
+
+        class GitCredentials(Protocol):
+            def git_env(self) -> dict[str, str]: ...
 
 
 DEFAULT_API_BASE = "https://api.github.com"

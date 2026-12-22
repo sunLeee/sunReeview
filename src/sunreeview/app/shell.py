@@ -165,6 +165,10 @@ def run_serve(args: argparse.Namespace) -> int:
 
 
 def _webview2_registered() -> bool:  # pragma: no cover - Windows only
+    # Narrows the type checker to Windows, where winreg has these names; the caller already
+    # checks the platform.
+    if sys.platform != "win32":
+        return False
     import winreg
 
     guid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -265,7 +269,7 @@ def _install_cocoa_signals(stop: threading.Event) -> None:  # pragma: no cover -
     normally (final sync, lock release, ``instance.json`` removed).
     """
     try:
-        from PyObjCTools import MachSignals  # type: ignore[import-not-found]
+        from PyObjCTools import MachSignals  # type: ignore[import-not-found]  # macOS-only, optional
     except ImportError:
         logger.debug("PyObjC is not available; signals stay with Python")
         return
@@ -286,8 +290,8 @@ def _cocoa_title_reader(window: Any) -> Callable[[], str | None]:  # pragma: no 
     needs. The function uses pywebview's internal ``BrowserView`` registry; a failure is logged
     once by ``follow_page_title`` and the window then keeps its fixed title.
     """
-    from PyObjCTools import AppHelper  # type: ignore[import-not-found]
-    from webview.platforms.cocoa import BrowserView  # type: ignore[import-not-found]
+    from PyObjCTools import AppHelper  # type: ignore[import-not-found]  # macOS-only, optional
+    from webview.platforms.cocoa import BrowserView  # type: ignore[import-not-found]  # pywebview is optional
 
     def read() -> str | None:
         box: list[str | BaseException] = []
@@ -360,7 +364,7 @@ def _run_webview(
 ) -> bool:
     """Show the app in a pywebview window. False when no window could be made."""
     try:
-        import webview  # type: ignore[import-not-found]
+        import webview  # type: ignore[import-not-found]  # pywebview is optional
     except ImportError:
         logger.warning("pywebview is not installed")
         return False

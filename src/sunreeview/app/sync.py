@@ -198,6 +198,7 @@ class Transport(Protocol):
         on_ack: AckFn,
     ) -> str:
         """Send. ``done``, or ``stale`` when the state must be read again."""
+        ...
 
     def fetch(self, path: str) -> bytes: ...
 
@@ -840,8 +841,10 @@ class SyncManager:
     def _review_status(self, sstate: SyncState) -> dict[str, Any]:
         """Profile P values for the sync screen: waiting PR, merged, rejection codes."""
         pr = sstate.pr or {}
-        labels = pr.get("labels") if isinstance(pr.get("labels"), list) else []
-        codes = pr.get("codes") if isinstance(pr.get("codes"), list) else []
+        raw_labels = pr.get("labels")
+        labels = raw_labels if isinstance(raw_labels, list) else []
+        raw_codes = pr.get("codes")
+        codes = raw_codes if isinstance(raw_codes, list) else []
         is_open = pr.get("state") == "open"
         return {
             "transport": self._tr.kind,
@@ -887,7 +890,11 @@ class SyncManager:
         else:
             state = "sync_on" if raw.get("sync_enabled") else "sync_off"
         error = raw.get("last_error")
-        code = error.get("code") if isinstance(error, dict) else None
+        code = None
+        detail = ""
+        if isinstance(error, dict):
+            code = error.get("code")
+            detail = str(error.get("detail", ""))
         sealed = 0
         if gid is not None:
             layout = self._layout(gid)
@@ -900,7 +907,7 @@ class SyncManager:
             "last_sync_at": raw.get("last_sync_at"),
             "pending_lines": raw.get("unsent_lines", 0) if state == "sync_on" else 0,
             "sealed_lines": sealed,
-            "error": {"code": code, "message": str(error.get("detail", ""))} if code else None,
+            "error": {"code": code, "message": detail} if code else None,
             "online": code != "E_NETWORK",
             "syncing": bool(raw.get("syncing")),
             "transport": raw.get("transport"),
