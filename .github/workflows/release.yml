@@ -29,8 +29,38 @@ env:
   PYTHON_VERSION: "3.11"
 
 jobs:
+  # The same lint and test commands as ci.yml, on one OS: a tag never builds a draft from a
+  # commit whose suite is red, still running or never ran. The other two OSes of ci.yml are
+  # not repeated here.
+  test:
+    name: test (ubuntu-22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+
+      - name: Sync dependencies
+        run: uv sync --locked
+
+      - name: Lint (ruff check)
+        run: uv run --no-sync ruff check src tests scripts packaging
+
+      - name: Format check (ruff format --check)
+        run: uv run --no-sync ruff format --check src tests scripts packaging
+
+      - name: Tests (oracle tests are deselected)
+        run: uv run --no-sync pytest -q
+
   bundle:
     name: bundle (${{ matrix.label }})
+    needs: test
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -81,10 +111,10 @@ jobs:
           fi
 
       - name: Install project, dev tools, build group and the desktop extra
-        run: uv sync --frozen --group build --extra desktop
+        run: uv sync --locked --group build --extra desktop
 
       - name: License check
-        run: uv run python scripts/check_licenses.py
+        run: uv run --no-sync python scripts/check_licenses.py
 
       # Same script and options as packaging.yml, without --probe: the probe adds a second
       # executable that must not ship. The script starts the bundle headless and needs /health.
